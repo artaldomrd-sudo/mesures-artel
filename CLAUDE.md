@@ -3839,6 +3839,22 @@ apartada, que lleva a Transportes». Maqueta validada: https://claude.ai/artifac
   (tres caminos, parada obligatoria, lote, paradas mezcladas, «Lo traje» con inventario y vencimiento, «Ya lo compré», oficina → chofer).
   Deploy de functions pendiente de Dylan (`solicitudMaterialPush`, `coordinadorInformeDiario`, `coordinadorInformeAhora`).
 
+### Notificaciones del Panel: el mensaje completo y «Ver conversación» a LA obra (2026-11-28)
+
+Dylan: «quiero abrir la notificación y entender de una qué se marcó como problema; "Ver conversación" me lleva a Instalación pero a
+nada en específico». En `ops/index.html`: `mensajesHTML(cms)` pinta los mensajes sin atender (los 3 últimos) como mini conversación
+(`.n-msg`: quién, hora, texto y FOTOS en miniatura `.n-fotos`, PDF como enlace; un mensaje que es solo «📷» dice «📷 N fotos» y las
+muestra); una tarjeta por pedido/trabajo con todos sus mensajes («3 mensajes de Miki»), campo `n.html` que `renderNotifs` inserta sin
+escapar. `urlObra(col, id)`: trabajo → `instalacion.html?job=<id>`; pedido → su trabajo abierto en `instCache` si lo tiene, si no
+`instalacion.html?order=<id>`; lo usan las tarjetas de mensajes, «Problema reportado por el chofer/instalador» y «Entrega en parte».
+`ops/instalacion.html`: `abrirPorEnlace` lee `?job=`/`?order=` al arrancar (y los quita de la dirección con `replaceState`);
+`intentarAbrirPorEnlace()` al final de `renderTodo` abre el panel del trabajo (`abrirJob`) y baja al hilo, o para un pedido abre su
+trabajo (`jobsDeOrden`) o la pestaña «Por agendar» con la tarjeta `#ord-<id>` resaltada. Servidor (`functions/`):
+`avisarComentarioInstalador(nuevos, lugar, docData, urlObra)` → el push de un mensaje abre esa obra (`?order=` desde el trigger de
+`orders`, `?job=` desde el de `instalaciones`) también para gerencia, y el cuerpo dice «📷 N fotos» cuando el mensaje trae fotos.
+`sw.js` (área cuaderno) abre la URL tal cual (`clients.openWindow`), no se tocó. Probado el render de la tarjeta con el código real
+(`ops/_prueba-tarjeta.html`, borrada). Deploy pendiente: `enviarNotificacionPedido`, `enviarNotificacionComentarioInstalacion`.
+
 ### Trabajos con Claude a medias (`sesionesClaude`, 2026-11-01)
 
 Dylan: «empiezo algo en una sesión de Claude y lo dejo varios días sin retomar, no es sostenible». `herramientas/sesiones-claude/sync.js`

@@ -116,7 +116,8 @@ function comentariosNuevos(before, after) {
 // asignados, a todos los instaladores); si lo escribió un instalador → a gerencia (rol admin).
 // Nunca al autor. El Panel de Control (ops/index.html) muestra además los del instalador en su centro
 // de notificaciones; ops/instalacion.html muestra el hilo completo y los no leídos.
-async function avisarComentarioInstalador(nuevos, lugar, docData) {
+// `urlObra` (2026-11-28): el push abre directamente esa obra en Instalación (?job= / ?order=), también para gerencia.
+async function avisarComentarioInstalador(nuevos, lugar, docData, urlObra) {
     for (const c of nuevos) {
         const autor = (c && c.email) || '';
         const texto = String((c && c.texto) || '').slice(0, 140);
@@ -128,10 +129,12 @@ async function avisarComentarioInstalador(nuevos, lugar, docData) {
             let tokens = await tokensPorRol('instalador', 'ayudante');
             if (asig.length) tokens = tokens.filter((t) => asig.includes(t.email));
             tokens = tokens.filter((t) => t.email !== autor);
-            await pushATokens(tokens, '💬 ' + ((c && c.nombre) || 'Oficina') + ' te escribió', lugar + ': ' + texto, 'ops/instalacion.html');
+            await pushATokens(tokens, '💬 ' + ((c && c.nombre) || 'Oficina') + ' te escribió', lugar + ': ' + texto, urlObra || 'ops/instalacion.html');
         } else {
             const tokens = (await tokensPorRol('admin')).filter((t) => t.email !== autor);
-            await pushATokens(tokens, '💬 ' + ((c && c.nombre) || 'Instalador') + ' escribió en obra', lugar + ': ' + texto, 'ops/index.html');
+            const nFotos = Array.isArray(c && c.fotos) ? c.fotos.length : 0;
+            const cuerpo = lugar + ': ' + (texto && texto !== '📷' ? texto : '') + (nFotos ? (texto && texto !== '📷' ? ' · ' : '') + '📷 ' + nFotos + ' foto' + (nFotos > 1 ? 's' : '') : '');
+            await pushATokens(tokens, '💬 ' + ((c && c.nombre) || 'Instalador') + ' escribió en obra', cuerpo, urlObra || 'ops/index.html');
         }
     }
 }
@@ -809,7 +812,7 @@ exports.enviarNotificacionPedido = onDocumentWritten('orders/{id}', async (event
     }
 
     // 4) Comentario nuevo del instalador en una obra ("Obras asignadas" de ops/instalacion.html) → gerencia.
-    await avisarComentarioInstalador(comentariosNuevos(before, after), lugar, after);
+    await avisarComentarioInstalador(comentariosNuevos(before, after), lugar, after, 'ops/instalacion.html?order=' + encodeURIComponent(event.params.id));
 });
 
 // Comentario nuevo del instalador en un trabajo del calendario (colección `instalaciones`) → gerencia.
@@ -818,7 +821,7 @@ exports.enviarNotificacionComentarioInstalacion = onDocumentWritten('instalacion
     if (!after) return;
     const before = event.data.before.exists ? event.data.before.data() : {};
     const lugar = [after.cliente, after.obra].filter(Boolean).join(' — ') || 'Trabajo de instalación';
-    await avisarComentarioInstalador(comentariosNuevos(before, after), lugar, after);
+    await avisarComentarioInstalador(comentariosNuevos(before, after), lugar, after, 'ops/instalacion.html?job=' + encodeURIComponent(event.params.id));
 });
 
 // Recordatorios programados: cada 5 minutos revisa citas e instalaciones que tengan un

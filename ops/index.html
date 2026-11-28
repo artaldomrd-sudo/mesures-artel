@@ -42,6 +42,14 @@
     .notif-body b { color: var(--artal-blue); font-size: 12.5px; }
     .notif-body .txt { font-size: 11.5px; color: #556; margin-top: 2px; line-height: 1.4; word-break: break-word;  white-space: pre-line; }
     .notif-actions { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+    /* Mensajes de la obra dentro de la tarjeta (2026-11-28, Dylan: «abrir la notificación y entender de una qué pasó»): cada mensaje con
+       quién, hora, texto y sus fotos en miniatura (tocar = abrir grande). */
+    .n-msg { margin-top: 5px; padding: 6px 8px; background: #f6f8fa; border-radius: 8px; font-size: 12px; color: #223; line-height: 1.4; }
+    .n-msg .n-quien { font-size: 11px; color: #667; }
+    .n-msg .n-texto { white-space: pre-line; word-break: break-word; }
+    .n-fotos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+    .n-fotos img { width: 72px; height: 72px; object-fit: cover; border-radius: 7px; border: 1.5px solid #d7dee6; display: block; }
+    .n-fotos a.n-doc { display: inline-block; padding: 7px 9px; border: 1.5px solid #d7dee6; border-radius: 7px; font-size: 11.5px; color: var(--artal-blue); background: #fff; text-decoration: none; }
     .notif-actions button, .notif-actions a { border: none; border-radius: 6px; padding: 5px 9px; font-weight: bold; font-size: 11px; cursor: pointer; font-family: 'Arimo'; text-decoration: none; display: inline-block; }
     .n-ver { background: var(--artal-blue); color: #fff; }
     .n-done { background: #2ecc71; color: #fff; }
@@ -242,6 +250,26 @@
         return arr.slice(vistos).filter(cm => cm && cm.deRol !== 'gerencia');
     };
     const claveEmail = (em) => String(em || '').replace(/[.@]/g, '_');
+    // Los mensajes sin atender como mini conversación (los 3 últimos): quién, hora, texto y fotos. Un mensaje que es solo foto ya no
+    // se ve como «📷»: se ven las fotos.
+    const horaMsg = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; };
+    const mensajesHTML = (cms) => {
+        const lista = cms.slice(-3);
+        return (cms.length > 3 ? `<div class="n-msg" style="color:#889;">… ${cms.length - 3} mensaje${cms.length - 3 > 1 ? 's' : ''} anterior${cms.length - 3 > 1 ? 'es' : ''} sin atender</div>` : '') + lista.map(cm => {
+            const fotos = (Array.isArray(cm.fotos) ? cm.fotos : []).filter(f => f && f.url);
+            const texto = String(cm.texto || '').trim();
+            const soloFoto = !texto || texto === '📷';
+            const fotosHtml = fotos.length ? `<div class="n-fotos">${fotos.map(f => (f.tipo === 'pdf' || f.tipo === 'archivo' || /\.pdf($|\?)/i.test(f.url)) ? `<a class="n-doc" href="${esc(f.url)}" target="_blank" rel="noopener">📎 ${esc(f.nombre || 'archivo')}</a>` : `<a href="${esc(f.url)}" target="_blank" rel="noopener" title="Abrir la foto"><img src="${esc(f.url)}" alt="foto"></a>`).join('')}</div>` : '';
+            return `<div class="n-msg"><div class="n-quien"><b>${esc(cm.nombre || 'Instalador')}</b>${cm.fecha ? ' · ' + esc(horaMsg(cm.fecha)) : ''}</div>${soloFoto ? (fotos.length ? `<div class="n-texto">📷 ${fotos.length} foto${fotos.length > 1 ? 's' : ''}</div>` : '') : `<div class="n-texto">${esc(texto)}</div>`}${fotosHtml}</div>`;
+        }).join('');
+    };
+    // Enlace a LA obra en Instalación (antes «Ver conversación» abría Instalación sin destino): el trabajo del calendario, o el trabajo
+    // abierto del pedido si lo tiene, o la tarjeta del pedido en «Por agendar».
+    const urlObra = (col, id) => {
+        if (col === 'instalaciones') return `instalacion.html?job=${encodeURIComponent(id)}`;
+        const j = instCache.find(({ j }) => j && (j.orderId === id || (Array.isArray(j.orderIds) && j.orderIds.includes(id))) && j.estado !== 'completado');
+        return j ? `instalacion.html?job=${encodeURIComponent(j.id)}` : `instalacion.html?order=${encodeURIComponent(id)}`;
+    };
     // Caja de respuesta dentro de la tarjeta: contestar desde el Panel sin ir a Instalación. El
     // instalador recibe push y ve el mensaje en su hilo; al responder queda atendido.
     const respuestaHTML = (col, id) => `<div style="display:flex;gap:5px;margin-top:6px;width:100%;"><input type="text" id="resp-${col}-${id}" placeholder="Responder al instalador…" style="flex:1;min-width:0;border:1.5px solid #d7dee6;border-radius:6px;padding:5px 8px;font-family:'Arimo';font-size:12px;" onkeydown="if(event.key==='Enter'){notifResponder('${col}','${id}');}"><button class="n-ver" style="background:#6c5ce7" onclick="notifResponder('${col}','${id}')">Enviar</button></div>`;
@@ -315,7 +343,7 @@
                         const quien = [s.por, s.fecha ? new Date(s.fecha).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join(' · ');
                         const txt = [[ref, it.tipo].filter(Boolean).join(' · '), partes.join(' · '), quien].filter(Boolean).join('\n');
                         N.push({ key: `it:${id}:${field}:${iid}:${huella(s.comentario)}`, tipo: 'tarea', ic, titulo, sub: lugar, txt,
-                            acciones: `<a class="n-ver" href="#" onclick="notifVer('${id}');return false;">Ver hoja</a><button class="n-done" onclick="notifAtenderItem('${id}','${field}','${iid}')">Marcar atendido</button>` });
+                            acciones: `<a class="n-ver" href="#" onclick="notifVer('${id}');return false;">Ver hoja</a><a class="n-ver" href="${urlObra('orders', id)}">Ver conversación</a><button class="n-done" onclick="notifAtenderItem('${id}','${field}','${iid}')">Marcar atendido</button>` });
                     }
                 });
             });
@@ -326,13 +354,16 @@
                 const fab = faltaEnFabrica(o); const txtFab = fab.length ? partesTxt(o, fab) : (o.entregaFaltan || '');
                 if (txtFab) N.push({ key: `ep:${id}:${huella(txtFab)}`, tipo: 'tarea', ic: '📦', titulo: 'Entrega en parte — falta material en fábrica', sub: lugar,
                     txt: `Falta: ${txtFab}\n${(o.recepcionInstalador || {}).nombre ? 'Recibió ' + (o.recepcionInstalador || {}).nombre + ' · ' : ''}${o.destino === 'interno' ? 'fábrica interna' : 'ALUCUFEL'} aún no lo marcó listo`,
-                    acciones: `<a class="n-ver" href="#" onclick="notifVer('${id}');return false;">Ver hoja</a><button class="n-done" onclick="notifPedirFechaFabrica('${id}')">Pedir fecha a fábrica</button><button class="n-done" style="background:#8a93a0" onclick="notifEntregaParcialOk('${id}')">Ya lo sé</button>` });
+                    acciones: `<a class="n-ver" href="#" onclick="notifVer('${id}');return false;">Ver hoja</a><a class="n-ver" href="${urlObra('orders', id)}">Ver conversación</a><button class="n-done" onclick="notifPedirFechaFabrica('${id}')">Pedir fecha a fábrica</button><button class="n-done" style="background:#8a93a0" onclick="notifEntregaParcialOk('${id}')">Ya lo sé</button>` });
             }
             // 2b) Comentarios del instalador en la obra (pestaña "Por agendar"), sin atender.
-            comentariosSinAtender(o).forEach(cm => {
-                N.push({ key: `cm:orders:${id}:${cm.fecha || huella(cm.texto)}`, tipo: 'tarea', ic: '💬', titulo: 'Mensaje de ' + (cm.nombre || 'instalador'), sub: lugar, txt: cm.texto || '',
-                    acciones: `<a class="n-ver" href="#" onclick="notifVer('${id}');return false;">Ver hoja</a><a class="n-ver" href="instalacion.html">Ver conversación</a><button class="n-done" onclick="notifAtenderComentarios('orders','${id}')">Marcar atendido</button>${respuestaHTML('orders', id)}` });
-            });
+            // Una tarjeta por pedido con TODOS sus mensajes sin atender (antes una por mensaje, y la foto no se veía).
+            const cmsO = comentariosSinAtender(o);
+            if (cmsO.length) {
+                const ult = cmsO[cmsO.length - 1];
+                N.push({ key: `cm:orders:${id}:${ult.fecha || huella(ult.texto)}`, tipo: 'tarea', ic: '💬', titulo: (cmsO.length > 1 ? cmsO.length + ' mensajes de ' : 'Mensaje de ') + (ult.nombre || 'instalador'), sub: lugar, txt: '', html: mensajesHTML(cmsO),
+                    acciones: `<a class="n-ver" href="${urlObra('orders', id)}">Ver conversación</a><a class="n-ver" href="#" onclick="notifVer('${id}');return false;">Ver hoja</a><button class="n-done" onclick="notifAtenderComentarios('orders','${id}')">Marcar atendido</button>${respuestaHTML('orders', id)}` });
+            }
             // 3) Cotización costeada por el contratista → falta armar/enviar el precio al cliente.
             if (o.status === 'costeada') {
                 N.push({ key: `cot:${id}`, tipo: 'tarea', ic: '💵', titulo: 'Cotización costeada — falta enviar al cliente', sub: lugar, txt: '',
@@ -376,10 +407,12 @@
         // 3b) Comentarios del instalador en trabajos del calendario (colección instalaciones), sin atender.
         instCache.forEach(({ id, j }) => {
             const lugar = (j.cliente || 'Sin cliente') + (j.obra ? ' — ' + j.obra : '');
-            comentariosSinAtender(j).forEach(cm => {
-                N.push({ key: `cm:instalaciones:${id}:${cm.fecha || huella(cm.texto)}`, tipo: 'tarea', ic: '💬', titulo: 'Mensaje de ' + (cm.nombre || 'instalador'), sub: lugar, txt: cm.texto || '',
-                    acciones: `<a class="n-ver" href="instalacion.html">Ver conversación</a><button class="n-done" onclick="notifAtenderComentarios('instalaciones','${id}')">Marcar atendido</button>${respuestaHTML('instalaciones', id)}` });
-            });
+            const cmsJ = comentariosSinAtender(j);
+            if (cmsJ.length) {
+                const ult = cmsJ[cmsJ.length - 1];
+                N.push({ key: `cm:instalaciones:${id}:${ult.fecha || huella(ult.texto)}`, tipo: 'tarea', ic: '💬', titulo: (cmsJ.length > 1 ? cmsJ.length + ' mensajes de ' : 'Mensaje de ') + (ult.nombre || 'instalador'), sub: lugar, txt: '', html: mensajesHTML(cmsJ),
+                    acciones: `<a class="n-ver" href="${urlObra('instalaciones', id)}">Ver conversación</a><button class="n-done" onclick="notifAtenderComentarios('instalaciones','${id}')">Marcar atendido</button>${respuestaHTML('instalaciones', id)}` });
+            }
         });
         // 3f) Pedidos de material del equipo (solicitudesMaterial, 2026-11-01): a gerencia solo le llegan los URGENTES («hoy») que la
         //     oficina todavía no marcó «Visto»; el resto se gestiona en el tablero (Sara compras / Roosevelt inventario).
@@ -435,7 +468,7 @@
             <span class="notif-ic">${n.ic}</span>
             <div class="notif-body">
                 <b>${esc(n.titulo)}</b>${n.sub ? ` <span style="color:#889;font-size:12px;">· ${esc(n.sub)}</span>` : ''}
-                ${n.txt ? `<div class="txt">${esc(n.txt)}</div>` : ''}
+                ${n.txt ? `<div class="txt">${esc(n.txt)}</div>` : ''}${n.html || ''}
                 ${n.acciones ? `<div class="notif-actions">${n.acciones}</div>` : ''}
             </div>
             ${n.key ? `<button class="notif-x" title="Quitar de mi pantalla (solo para mí)" onclick="notifOcultar('${esc(n.key)}')">✕</button>` : ''}

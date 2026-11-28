@@ -1166,7 +1166,7 @@
         if (yaParcialInst) borde = 'style="border-left-color:#e67e22;"';
         else if (esParcialFab) borde = 'style="border-left-color:#f39c12;"';
         return `
-        <div class="order-card" ${borde}>
+        <div class="order-card" id="ord-${id}" ${borde}>
             <div class="order-head"><b>${esc(o.cliente) || 'Sin cliente'} — ${esc(o.obra)}${pryChipHTML(esCompra ? idsProyectoObra(ordersCache, { cliente: o.cliente, obra: o.obra, ids: [o.pedidoVinculadoId] }) : idProyectoDe(o))}</b></div>
             <div class="order-meta">
                 ${metaLine}${vincATxt}${comprasVincHtml}
@@ -1225,6 +1225,33 @@
     // Nº de proyecto de un trabajo: el de su pedido (orderId/orderIds/pedidoReferenciaId); sin enlace, el de la misma obra.
     const pryDeJob = (j) => idsProyectoObra(ordersCache, { cliente: j.cliente, obra: j.obra, ids: [j.orderId, j.pedidoReferenciaId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])] });
     const ordenesDeJob = (j) => [...new Set([j.orderId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])].filter(Boolean))];
+    // Abrir una obra por enlace (2026-11-28, Dylan: «Ver conversación me lleva a Instalación pero a nada en específico»): el Panel y el
+    // push llegan con ?job=<trabajo> o ?order=<pedido>. Trabajo → se abre su panel con el hilo a la vista. Pedido → su trabajo abierto si
+    // lo tiene; si no, la tarjeta del pedido en «Por agendar». El parámetro se quita de la dirección para que un refresco no lo repita.
+    const abrirPorEnlace = (() => {
+        const q = new URLSearchParams(location.search); const job = q.get('job'), order = q.get('order');
+        if (job || order) { q.delete('job'); q.delete('order'); const qs = q.toString(); history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }
+        return { job, order, hecho: !job && !order };
+    })();
+    function intentarAbrirPorEnlace() {
+        if (abrirPorEnlace.hecho) return;
+        const irAlHilo = (col, id) => setTimeout(() => { const el = document.getElementById('hilo-' + col + '-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 250);
+        if (abrirPorEnlace.job) {
+            if (!allJobs.length) return;
+            abrirPorEnlace.hecho = true;
+            if (allJobs.some(j => j.id === abrirPorEnlace.job)) { abrirJob(abrirPorEnlace.job); irAlHilo('instalaciones', abrirPorEnlace.job); }
+            return;
+        }
+        if (abrirPorEnlace.order) {
+            if (!allJobs.length && !ordersCache.length) return;
+            const j = jobsDeOrden(abrirPorEnlace.order).find(x => x.estado !== 'completado') || jobsDeOrden(abrirPorEnlace.order)[0];
+            if (j) { abrirPorEnlace.hecho = true; abrirJob(j.id); irAlHilo('instalaciones', j.id); return; }
+            if (!ordersCache.some(o => o.id === abrirPorEnlace.order)) return;   // todavía no llegó el pedido
+            abrirPorEnlace.hecho = true;
+            setTab('inst');
+            setTimeout(() => { const el = document.getElementById('ord-' + abrirPorEnlace.order); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.style.outline = '3px solid #f1c40f'; setTimeout(() => { el.style.outline = ''; }, 4000); } irAlHilo('orders', abrirPorEnlace.order); }, 200);
+        }
+    }
     function renderTodo() {
         // Un pedido cuenta como "agendado" en cuanto tiene CUALQUIER trabajo (con o sin fecha): el trabajo automático de fábrica
         // («sin fecha») ya es el trabajo del pedido y «Agendar» le pone fecha en vez de crear otro (A7, 2026-10-01; antes solo
@@ -1235,6 +1262,7 @@
         renderPorInstalar();
         renderBadges();
         if (tabActual === 'hist') renderHistorial();
+        intentarAbrirPorEnlace();
     }
 
     // Historial: trabajos COMPLETADOS (validados), los más recientes primero. Instaladores y ayudantes
