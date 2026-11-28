@@ -517,7 +517,8 @@ exports.mensajePush = onDocumentWritten('mensajes/{id}', async (event) => {
 // rrhhConfig/solicitudesMaterial { compras:[emails de oficina: Sara y Dylan], chofer:[emails] }.
 //   · Pedido NUEVO → push a la oficina (compras). Anny queda fuera a propósito (Dylan 2026-11-02).
 //   · pedido_proveedor → quien pidió («la oficina lo pidió al proveedor X»).
-//   · chofer → al chofer (lo compra o lo retira en su ruta; ve los adjuntos en el tablero) y a quien pidió.
+//   · chofer → al chofer (lo compra o lo retira en su ruta; lo ve en Transportes dentro de su parada) y a quien pidió.
+//   · oficina (2026-11-28, «lo compra la oficina») → a la persona que se lo quedó (compraOficina.email), salvo que sea quien decidió.
 //   · recogido → quien pidió + oficina. entregada / rechazada → quien pidió. cancelada → oficina. Nunca al autor del cambio.
 exports.solicitudMaterialPush = onDocumentWritten('solicitudesMaterial/{id}', async (event) => {
     const after = event.data.after.exists ? event.data.after.data() : null; if (!after) return;
@@ -601,7 +602,8 @@ exports.solicitudMaterialPush = onDocumentWritten('solicitudesMaterial/{id}', as
         const prov = after.proveedor && after.proveedor.nombre ? after.proveedor.nombre : 'el proveedor';
         const TXT = {
             pedido_proveedor: `📲 ${porNombre} lo pidió a ${prov}. Te avisamos cuando el chofer lo traiga.`,
-            chofer: `🚚 Para el chofer: ${after.notaChofer || (after.proveedor ? 'retirar en ' + prov : 'comprarlo en la próxima ruta')}${Array.isArray(after.fotos) && after.fotos.length ? ' · factura u orden adjunta' : ''}`,
+            chofer: `🚚 Lo busca el chofer${(after.parada && after.parada.nombre) || after.proveedor ? ' en ' + ((after.parada && after.parada.nombre) || prov) : ''}${after.notaChofer ? ' · ' + after.notaChofer : ''}${Array.isArray(after.fotos) && after.fotos.length ? ' · factura u orden adjunta' : ''}`,
+            oficina: `🏢 Te toca comprar: ${nombre} × ${cant}${after.compraOficina && after.compraOficina.lugar ? ' · ' + after.compraOficina.lugar : ''} · pidió ${quien}`,
             recogido: `📦 Recogido${after.recogidoPor ? ' por ' + after.recogidoPor : ''}. Pronto se entrega.`,
             entregada: `✅ Llegó${after.entradaInventario ? ': entró al inventario (' + after.entradaInventario.cantidad + ')' : ''}${after.recogidoPor ? ' · lo trajo ' + after.recogidoPor : ''}.`,
             rechazada: `✖ No se compra${after.rechazoMotivo ? ': ' + after.rechazoMotivo : ''}`,
@@ -618,12 +620,18 @@ exports.solicitudMaterialPush = onDocumentWritten('solicitudesMaterial/{id}', as
             if (Number(after.loteN) > 1 && Number(after.loteIndice) > 0) return;
             dest = choferes;
             if (Number(after.loteN) > 1) titulo = `🚚 ${after.loteN} pedidos para buscar`;
+        } else if (after.estado === 'oficina') {
+            // «Lo compra la oficina»: UN aviso a quien se lo quedó (por lote), nunca al que decidió si es la misma persona.
+            if (Number(after.loteN) > 1 && Number(after.loteIndice) > 0) return;
+            dest = [bajo(after.compraOficina && after.compraOficina.email)];
+            titulo = Number(after.loteN) > 1 ? `🏢 Te toca comprar ${after.loteN} cosas` : `🏢 Te toca comprar: ${nombre} × ${cant}`;
         } else if (after.estado === 'entregada') dest = [...solicitante, ...oficina];
         else if (after.estado === 'cancelada') dest = oficina;
         else if (['rechazada', 'recogido', 'lista'].includes(after.estado)) dest = solicitante;
         else return;   // pedido_proveedor, vista, comprando: sin aviso
         dest = [...new Set(dest.filter((e) => e && e !== actor))];
-        const cuerpoF = after.estado === 'chofer' && Number(after.loteN) > 1 ? `Mira «🚚 Lista para el chofer» en Pedidos de material.${after.notaChofer ? ' ' + after.notaChofer : ''}` : cuerpo;
+        const cuerpoF = after.estado === 'chofer' && Number(after.loteN) > 1 ? `Están en Transportes, en «Para buscar»${(after.parada && after.parada.nombre) ? ' · parada ' + after.parada.nombre : ''}.${after.notaChofer ? ' ' + after.notaChofer : ''}`
+            : after.estado === 'oficina' && Number(after.loteN) > 1 ? `Las ves arriba de Pedidos de material, en «Te toca comprar»${after.compraOficina && after.compraOficina.lugar ? ' · ' + after.compraOficina.lugar : ''}.` : cuerpo;
         for (const em of dest) { try { await enviarPushUsuario(em, titulo, cuerpoF.slice(0, 160), url); } catch (_) { } }
     } catch (e) { console.error('solicitudMaterialPush', event.params.id, e); }
 });

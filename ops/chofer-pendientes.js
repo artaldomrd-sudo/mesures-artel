@@ -45,9 +45,45 @@ export function pestanaDe(o) {
     if (o.entregado === true) return restoPendiente(o).length ? (o.restoEnRuta === true ? 'ruta' : 'espera') : 'entregado';
     return o.enRuta === true ? 'ruta' : 'espera';
 }
-// Resumen para la banda de Instalación: lo que el chofer tiene que buscar ahora.
-export function pendientesChofer(orders) {
-    const r = { compras: [], pedidos: [], restos: [] };
+// Pedidos de material del equipo que la oficina pasó al chofer (2026-11-28, Dylan: «es el mismo tipo de proceso que las compras
+// directas»). Se agrupan en la MISMA parada que las compras: `parada` elegida al pasarlo al chofer, o el proveedor al que se pagó.
+export const paradaMaterial = (s) => (s && s.parada && s.parada.nombre) || (s && s.proveedor && s.proveedor.nombre) || '';
+const normParada = (x) => String(x || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+// Palabras que identifican un sitio («jaraba», «suplax», «euroamerica»): ≥ 4 letras y sin genéricos. La oficina escribe el proveedor de
+// una compra directa a mano («jaraba import», «Jaraba») y el material trae el nombre de la lista («Edwin Jaraba (Jaraba Import)»): con
+// una palabra significativa en común van a la MISMA parada.
+const GENERICAS = new Set(['import', 'imports', 'importadora', 'ferreteria', 'almacen', 'tienda', 'suplidor', 'proveedor', 'comercial', 'grupo', 'casa', 'centro', 'srl', 'eirl', 'dominicana', 'republica', 'santo', 'domingo', 'terrenas']);
+const palabrasSitio = (x) => normParada(x).split(' ').filter(w => w.length >= 4 && !GENERICAS.has(w));
+// Paradas (sitios) con lo que hay que buscar en cada una: compras directas (`orders`) + material (`solicitudesMaterial` en «chofer»).
+export function paradasParaBuscar(compras, material) {
+    const paradas = [];
+    const add = (nombres, kind, x) => {
+        const textos = (Array.isArray(nombres) ? nombres : [nombres]).map(n => String(n || '').trim()).filter(Boolean);
+        const claves = new Set(textos.map(normParada)), palabras = new Set(textos.flatMap(palabrasSitio));
+        let pa = paradas.find(p => [...claves].some(c => p.claves.has(c)) || [...palabras].some(w => p.palabras.has(w)));
+        if (!pa) { pa = { key: textos[0] ? normParada(textos[0]) : 'sin sitio', nombre: textos[0] || 'Sitio sin indicar', claves: new Set(), palabras: new Set(), compras: [], material: [] }; paradas.push(pa); }
+        claves.forEach(c => pa.claves.add(c)); palabras.forEach(w => pa.palabras.add(w));
+        if (kind === 'material' && textos[0]) pa.nombre = textos[0];   // el nombre de la lista de proveedores («Jaraba Import») gana al texto libre de la compra («jaraba»)
+        pa[kind].push(x);
+    };
+    (compras || []).forEach(o => add(o.proveedor, 'compras', o));
+    (material || []).forEach(s => add([paradaMaterial(s), ...((s.parada && Array.isArray(s.parada.alias)) ? s.parada.alias : [])], 'material', s));
+    return paradas.sort((a, b) => (b.compras.length + b.material.length) - (a.compras.length + a.material.length));
+}
+// Una frase para la banda de inicio y Mi día: «6 cosas en 3 paradas: Jaraba, Suplax, Euroamerica».
+export function resumenParaBuscar(p) {
+    const paradas = paradasParaBuscar(p.compras, p.material || []);
+    const cosas = p.compras.length + (p.material || []).length;
+    const nombres = paradas.map(x => x.nombre).slice(0, 3).join(', ') + (paradas.length > 3 ? '…' : '');
+    const partes = [];
+    if (cosas) partes.push(`${cosas} cosa${cosas > 1 ? 's' : ''} en ${paradas.length} parada${paradas.length > 1 ? 's' : ''}${nombres ? ': ' + nombres : ''}`);
+    if (p.restos.length) partes.push(`${p.restos.length} resto${p.restos.length > 1 ? 's' : ''} listo${p.restos.length > 1 ? 's' : ''} en fábrica`);
+    if (p.pedidos.length) partes.push(`${p.pedidos.length} pedido${p.pedidos.length > 1 ? 's' : ''} listo${p.pedidos.length > 1 ? 's' : ''} para cargar`);
+    return { cosas, paradas, total: cosas + p.restos.length + p.pedidos.length, txt: partes.join(' · ') };
+}
+// Resumen para la banda de Instalación y Mi día: lo que el chofer tiene que buscar ahora (pedidos de fábrica + compras + material).
+export function pendientesChofer(orders, material) {
+    const r = { compras: [], pedidos: [], restos: [], material: (material || []).filter(s => s && s.estado === 'chofer') };
     orders.forEach(o => {
         if (pestanaDe(o) !== 'espera') return;
         if (o.docType === 'COMPRA_DIRECTA') r.compras.push(o);

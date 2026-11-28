@@ -50,6 +50,13 @@
     details.mas.fab-int summary { font-size: 13.5px; }
     .fi-row { background: #fff; border-radius: 10px; padding: 9px 12px; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13.5px; }
     .fi-row button { background: transparent; border: 1.5px solid #cfd8e3; color: var(--artal-blue); border-radius: 8px; padding: 7px 10px; font-weight: bold; font-family: 'Arimo'; cursor: pointer; min-height: 36px; white-space: nowrap; }
+    /* Pedido de material del equipo dentro de su parada (2026-11-28) */
+    .mat-card { padding: 10px 12px; border-left: 4px solid #8e44ad; }
+    .mc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+    .mc-que { font-size: 15px; font-weight: bold; color: #1b2733; flex: 1; min-width: 160px; } .mc-que span { font-weight: normal; }
+    .mc-tag { font-size: 11.5px; font-weight: bold; color: #8e44ad; white-space: nowrap; } .mc-urg { font-size: 11.5px; font-weight: bold; color: #c0392b; white-space: nowrap; }
+    .mc-sub { font-size: 13px; color: #556; margin-top: 3px; }
+    .mc-adj { margin-top: 6px; font-size: 12.5px; }
     /* Aviso: pedidos en ruta hace rato sin marcar entregado */
     .aviso-ruta { background: #fff4e5; border: 1.5px solid #f0b429; border-left: 5px solid #e67e22; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; color: #8a5b0e; }
     .aviso-ruta .t { font-weight: bold; font-size: 14.5px; margin-bottom: 6px; }
@@ -155,7 +162,11 @@
     import { db } from './firebase-config.js';
     import './mensajeria-widget.js';   // botón flotante ✉️ de Mensajería ARTAL
     import { collection, query, where, onSnapshot, doc, updateDoc, getDoc, getDocs, addDoc, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
-    import { restoPendiente, restoTxt, fotoPartes, pestanaDe } from './chofer-pendientes.js';
+    import { restoPendiente, restoTxt, fotoPartes, pestanaDe, paradasParaBuscar } from './chofer-pendientes.js';
+    // Pedidos de material del equipo que la oficina pasó al chofer (2026-11-28): van en «Para buscar», en la misma parada que las
+    // compras directas; se cierran con «Lo traje» (el mismo formulario del tablero de pedidos: inventario, precio, factura).
+    import { montarAcciones, nombreDe, cantidadTxt, paradaDe } from './solicitudes-material.js?v=20261128';
+    import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js?v=20261112b';
     import { itemsDe, listasFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
     import { borrarConRegistro } from './papelera.js';
     import { viaDe, envioTxt, VIAS, marcarEntregado } from './envios.js';
@@ -327,6 +338,20 @@
             </div>
         </div>`;
     }
+    // Tarjeta compacta de un pedido de material del equipo dentro de su parada: qué, cuánto, quién lo pidió, si ya está pagado,
+    // adjuntos (pedido pagado / factura) y un solo botón «Lo traje».
+    function materialCardHTML(s) {
+        const quien = (s.pedidoPor && s.pedidoPor.nombre) || 'el equipo';
+        const pagado = !!s.pagoValidado;
+        const nota = [pagado ? 'ya pagado: mostrar el pedido pagado' : 'comprar y traer la factura', s.notaChofer ? '«' + s.notaChofer + '»' : '', s.obra ? 'obra ' + s.obra : ''].filter(Boolean).join(' · ');
+        return `<div class="order-card mat-card">
+            <div class="mc-top"><div class="mc-que">${esc(nombreDe(s))} <span>× ${esc(cantidadTxt(s))}</span></div><span class="mc-tag">Material</span>${s.urgencia === 'hoy' ? '<span class="mc-urg">🔥 Hoy</span>' : ''}</div>
+            <div class="mc-sub">Pidió <b>${esc(quien)}</b> · ${esc(nota)}</div>
+            <div class="mc-adj">${fotosThumbsHTML(s.fotos, { coleccion: 'solicitudesMaterial', id: s.id, puedeBorrar: false })}${fotoAddBtnHTML({ coleccion: 'solicitudesMaterial', id: s.id, label: pagado ? '📎 Foto del recibo' : '📎 Factura de compra (foto)', pdf: true })}</div>
+            <div class="cc-acts"><button class="cc-ok" onclick="solForm('${s.id}','entregada')">✅ Lo traje</button></div>
+            <div id="sol-form-${s.id}"></div>
+        </div>`;
+    }
     // Fila compacta para lo que sigue en fábrica interna sin marcar listo (plegado; solo si la oficina lo pide).
     function fabricaInternaRowHTML(id, o) {
         return `<div class="fi-row"><div><b>${esc(o.cliente || 'Sin cliente')} — ${esc(o.obra || '')}</b><div style="font-size:12.5px;color:#667;">${esc(etiquetaPedido(o))} · ${esc(o.totalItems) || 0} ítems</div></div><button onclick="marcarEnRuta('${id}')">Ya lo tengo · En ruta</button></div>`;
@@ -335,6 +360,7 @@
     let signaturePads = {};
     let currentTab = 'espera';
     let allDocs = [];
+    let matChofer = [];   // solicitudesMaterial en «chofer» (lo busca el chofer)
 
     window.setTab = function (tab) {
         currentTab = tab;
@@ -409,6 +435,7 @@
         // Pestaña de cada pedido (chofer-pendientes.js): un pedido entregado con «resto por recoger» vuelve a En espera / En ruta.
         const tabDe = (d) => pestanaDe(d.data());
         const cuenta = { espera: 0, ruta: 0, entregado: 0 }; docs.forEach(d => { const t = tabDe(d); if (t) cuenta[t]++; });
+        cuenta.espera += matChofer.length;   // el material del equipo también es algo que buscar
         document.getElementById('tab-espera').textContent = `En espera (${cuenta.espera})`;
         document.getElementById('tab-ruta').textContent = `En ruta (${cuenta.ruta})`;
         let filtrados = docs.filter(d => tabDe(d) === currentTab);
@@ -430,7 +457,7 @@
             list.innerHTML = html;
             return;
         }
-        if (!filtrados.length) {
+        if (!filtrados.length && !(currentTab === 'espera' && matChofer.length)) {
             list.innerHTML = currentTab === 'entregado' ? '<p class="empty">No hay pedidos entregados todavía.</p>'
                 : currentTab === 'ruta' ? '<p class="empty">No hay pedidos en ruta ahora mismo.</p>'
                 : '<p class="empty">No hay pedidos en espera.</p>';
@@ -446,10 +473,17 @@
             const sinListo = (d) => ['pendiente_fabrica', 'en_fabrica'].includes(d.data().status);
             const pedidos = filtrados.filter(d => d.data().docType !== 'COMPRA_DIRECTA' && d.data().entregado !== true && !sinListo(d));
             const internos = filtrados.filter(d => d.data().docType !== 'COMPRA_DIRECTA' && d.data().entregado !== true && sinListo(d));
-            const paradas = new Map();
-            compras.forEach(d => { const k = normTxt(d.data().proveedor) || 'sin proveedor'; if (!paradas.has(k)) paradas.set(k, { nombre: d.data().proveedor || 'Proveedor sin indicar', docs: [] }); paradas.get(k).docs.push(d); });
-            const comprasHtml = compras.length ? `<div class="dia-sep" style="font-size:14px;">🛒 Para buscar · ${paradas.size} parada${paradas.size > 1 ? 's' : ''} · ${compras.length} compra${compras.length > 1 ? 's' : ''}</div>`
-                + [...paradas.values()].sort((a, b) => b.docs.length - a.docs.length).map(pa => { const enEspera = pa.docs.filter(d => d.data().enRuta !== true); return `<div class="parada"><div class="pa-t">📍 ${esc(pa.nombre)}<small>${pa.docs.length} cosa${pa.docs.length > 1 ? 's' : ''} que buscar aquí: ${esc(pa.docs.map(d => d.data().cliente || 'Sin cliente').filter((v, i, arr) => arr.indexOf(v) === i).join(', '))}</small></div>${enEspera.length > 1 ? `<button onclick="marcarEnRuta('${enEspera[0].id}', ${JSON.stringify(enEspera.slice(1).map(d => d.id)).replace(/"/g, '&quot;')})">🚚 En ruta con las ${enEspera.length}</button>` : ''}</div>` + pa.docs.map(d => orderCardHTML(d.id, d.data())).join(''); }).join('') : '';
+            // Paradas (sitios): compras directas + pedidos de material del equipo en la MISMA parada (chofer-pendientes.js, 2026-11-28).
+            const paradas = paradasParaBuscar(compras.map(d => ({ id: d.id, ...d.data(), _doc: d })), matChofer);
+            const nCosas = compras.length + matChofer.length;
+            const comprasHtml = nCosas ? `<div class="dia-sep" style="font-size:14px;">🛒 Para buscar · ${paradas.length} parada${paradas.length > 1 ? 's' : ''} · ${nCosas} cosa${nCosas > 1 ? 's' : ''}</div>`
+                + paradas.map(pa => {
+                    const enEspera = pa.compras.filter(o => o.enRuta !== true);
+                    const quienes = [...new Set([...pa.compras.map(o => o.cliente || 'Sin cliente'), ...pa.material.map(s => (s.pedidoPor && s.pedidoPor.nombre) || 'equipo')])].join(', ');
+                    const det = [pa.compras.length ? `${pa.compras.length} compra${pa.compras.length > 1 ? 's' : ''} directa${pa.compras.length > 1 ? 's' : ''}` : '', pa.material.length ? `${pa.material.length} de material del equipo` : ''].filter(Boolean).join(' · ');
+                    return `<div class="parada"><div class="pa-t">📍 ${esc(pa.nombre)}<small>${det} · para: ${esc(quienes)}</small></div>${enEspera.length > 1 ? `<button onclick="marcarEnRuta('${enEspera[0].id}', ${JSON.stringify(enEspera.slice(1).map(o => o.id)).replace(/"/g, '&quot;')})">🚚 En ruta con las ${enEspera.length} compras</button>` : ''}</div>`
+                        + pa.compras.map(o => orderCardHTML(o.id, o._doc.data())).join('') + pa.material.map(s => materialCardHTML(s)).join('');
+                }).join('') : '';
             const internosHtml = internos.length ? `<details class="mas fab-int"><summary>🏭 Todavía en fábrica interna (${internos.length}) · no hay nada que buscar, salvo que la oficina te lo pida</summary>${internos.map(d => fabricaInternaRowHTML(d.id, d.data())).join('')}</details>` : '';
             list.innerHTML = comprasHtml + sec('📦 Resto por recoger en fábrica', restos) + sec('🚚 Pedidos listos para cargar', pedidos) + internosHtml;
         } else list.innerHTML = filtrados.map(d => orderCardHTML(d.id, d.data())).join('');
@@ -471,6 +505,10 @@
     onSnapshot(q, (snap) => render(snap.docs), (err) => {
         document.getElementById('orders-list').innerHTML = '<p class="empty">Error cargando pedidos: ' + err.message + '</p>';
     });
+    // Pedidos de material que la oficina pasó al chofer: misma sección «Para buscar», por parada. «Lo traje» usa el formulario del
+    // tablero de pedidos (montarAcciones → solForm): entra al inventario con la unidad convertida, precio y factura.
+    onSnapshot(query(collection(db, 'solicitudesMaterial'), where('estado', '==', 'chofer')), (snap) => { matChofer = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.estado === 'chofer'); render(allDocs); }, () => { });
+    montarAcciones({ usuario, getSolicitud: (id) => matChofer.find(s => s.id === id), getTodas: () => matChofer });
     setInterval(renderAvisoRuta, 60 * 1000);   // reevalúa el aviso de "en ruta 4h+" aunque no lleguen cambios
 
     // El chofer marca "En ruta" apenas recoge el pedido — puramente informativo (no bloquea ni

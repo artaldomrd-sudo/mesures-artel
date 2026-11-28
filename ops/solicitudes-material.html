@@ -32,6 +32,14 @@
     .filtro button { background: #fff; border: 1.5px solid #dde3ea; border-radius: 100px; padding: 6px 12px; font-size: 12.5px; font-family: 'Arimo'; cursor: pointer; color: #334; }
     .filtro button.on { background: var(--artal-blue, #0A3D62); color: #fff; border-color: var(--artal-blue, #0A3D62); }
     .empty { color: #889; text-align: center; padding: 30px 10px; }
+    /* «Te toca comprar» (2026-11-28): lo que esta persona de la oficina se quedó para comprar ella misma. */
+    .toca { background: #fff; border: 2px solid #1e7d4f; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+    .toca-h { display: flex; justify-content: space-between; align-items: baseline; color: #1e7d4f; font-size: 15px; }
+    .toca-h span { font-size: 12.5px; color: #667; }
+    .toca-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid #eef1f4; padding: 8px 0; }
+    .toca-row b { font-size: 13.5px; } .toca-sub { font-size: 12.5px; color: #667; margin-top: 2px; }
+    .toca-row button { background: #1e7d4f; color: #fff; border: 0; border-radius: 10px; padding: 10px 12px; font-family: 'Arimo'; font-weight: bold; font-size: 13px; white-space: nowrap; min-height: 44px; cursor: pointer; }
+    .toca-pie { font-size: 12px; color: #889; text-align: center; margin-top: 6px; }
     textarea#lc-txt { width: 100%; box-sizing: border-box; min-height: 220px; padding: 10px; border: 1.5px solid #ddd; border-radius: 8px; font-family: 'Arimo'; font-size: 13.5px; }
     /* Móvil (auditoría 2026-11-12): nada que se toque por debajo de 16 px (iOS hace zoom) ni botón por debajo de 40 px; chips ≥ 12 px. */
     @media (max-width: 640px) {
@@ -66,6 +74,7 @@
         </div>
     </div>
     <div class="cfg-box" id="cfg-box"></div>
+    <div id="toca-comprar"></div>
     <div class="kpis" id="kpis"></div>
     <div class="tabs">
         <button class="tab-btn active" id="tab-abiertas" onclick="setTab('abiertas')">Pendientes</button>
@@ -79,7 +88,8 @@
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <b id="sel-n" style="flex:1;min-width:140px;"></b>
             <button onclick="abrirLote('proveedor')" style="background:#2980b9;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-family:'Arimo';font-weight:bold;cursor:pointer;">📲 Pedir al proveedor</button>
-            <button onclick="abrirLote('chofer')" style="background:#8e44ad;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-family:'Arimo';font-weight:bold;cursor:pointer;">🚚 Al chofer</button>
+            <button onclick="abrirLote('chofer')" style="background:#8e44ad;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-family:'Arimo';font-weight:bold;cursor:pointer;">🚚 Chofer</button>
+            <button onclick="abrirLote('oficina')" style="background:#1e7d4f;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-family:'Arimo';font-weight:bold;cursor:pointer;">🏢 Oficina</button>
             <button onclick="selLimpiar()" style="background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.5);border-radius:8px;padding:9px 12px;font-family:'Arimo';cursor:pointer;">Quitar</button>
         </div>
     </div>
@@ -117,7 +127,7 @@
     import { enableNotifications } from './notifications.js';
     import { db } from './firebase-config.js';
     import { collection, doc, onSnapshot, setDoc } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
-    import { montarPedir, montarAcciones, escucharConfig, escucharProveedores, escucharSolicitudes, solicitudCardHTML, esGestor, rolEn, configActual, ABIERTOS, POR_DECIDIR, listaChoferTxt, proveedoresActuales, mensajeProveedorVarios, proveedorPorDefecto, pedirVariosAlProveedor, pasarVariosAlChofer, telWa, nombreDe, cantidadTxt } from './solicitudes-material.js?v=20261111';
+    import { montarPedir, montarAcciones, escucharConfig, escucharProveedores, escucharSolicitudes, solicitudCardHTML, esGestor, rolEn, configActual, ABIERTOS, POR_DECIDIR, listaChoferTxt, proveedoresActuales, mensajeProveedorVarios, proveedorPorDefecto, pedirVariosAlProveedor, pasarVariosAlChofer, compraOficinaVarios, paradaOpciones, paradaDesde, PARADA_LIBRE, materialDeOficina, telWa, nombreDe, cantidadTxt, hace } from './solicitudes-material.js?v=20261128';
 
     // Equipo de obra (chofer/instalador/ayudante) ve todo y pide; la oficina (Sara entra por permiso de página; Dylan) decide:
     // pedir al proveedor por WhatsApp o pasar al chofer. El chofer (rol chofer o lista `chofer` de la config) marca «Lo traje».
@@ -135,7 +145,9 @@
     const matchItem = (txt) => { const t = (txt || '').trim().toLowerCase(); if (!t) return null; return items.find(it => labelItem(it).toLowerCase() === t) || null; };
 
     montarPedir({ usuario, getItem: (id) => items.find(it => it.id === id) || null, matchItem, onCreada: () => setTab('abiertas') });
-    montarAcciones({ usuario, getSolicitud: (id) => solicitudes.find(s => s.id === id), getTodas: () => solicitudes });
+    // Quién puede quedarse una compra «la compra la oficina»: la lista Oficina de «⚙️ Quién atiende» (nombres de `equipo`).
+    const personasOficina = () => (configActual().compras || []).map(e => { const p = equipo.find(x => String(x.email).toLowerCase() === String(e).toLowerCase()); return { email: String(e), nombre: (p && p.nombre) || String(e).split('@')[0] }; });
+    montarAcciones({ usuario, getSolicitud: (id) => solicitudes.find(s => s.id === id), getTodas: () => solicitudes, getPersonas: personasOficina });
     escucharProveedores(() => { });
     escucharConfig(() => { gestor = esGestor(usuario); chofer = rolEn(usuario).chofer; pintarRol(); render(); });
     escucharSolicitudes((arr) => { solicitudes = arr; render(); });
@@ -166,14 +178,20 @@
             `<div class="kpi"><div class="n">${sinVer.length}</div><div class="l">Por decidir</div></div>` +
             `<div class="kpi"><div class="n">${abiertas.filter(s => s.estado === 'pedido_proveedor').length}</div><div class="l">Con el proveedor</div></div>` +
             `<div class="kpi ${abiertas.some(s => ['por_pagar', 'pagado'].includes(s.estado)) ? 'hoy' : ''}"><div class="n">${abiertas.filter(s => ['por_pagar', 'pagado'].includes(s.estado)).length}</div><div class="l">Por pagar / validar</div></div>` +
-            `<div class="kpi"><div class="n">${abiertas.filter(s => s.estado === 'chofer').length}</div><div class="l">Para el chofer</div></div>`;
+            `<div class="kpi"><div class="n">${abiertas.filter(s => s.estado === 'chofer').length}</div><div class="l">Lo busca el chofer</div></div>` +
+            `<div class="kpi"><div class="n">${abiertas.filter(s => s.estado === 'oficina').length}</div><div class="l">Compra la oficina</div></div>`;
+        // «Te toca comprar» (2026-11-28): lo que esta persona se quedó para comprar ella misma, arriba de todo, con un solo toque.
+        const mias = materialDeOficina(abiertas, usuario.email);
+        document.getElementById('toca-comprar').innerHTML = mias.length ? `<div class="toca"><div class="toca-h"><b>🛍️ Te toca comprar</b><span>${mias.length} cosa${mias.length > 1 ? 's' : ''}</span></div>${mias.map(s => `<div class="toca-row"><div><b>${esc(nombreDe(s))} × ${esc(cantidadTxt(s))}</b><div class="toca-sub">${s.compraOficina && s.compraOficina.lugar ? esc(s.compraOficina.lugar) : '<span style="color:#c0392b">sin sitio</span>'} · para ${esc(s.pedidoPor ? s.pedidoPor.nombre : '')}${s.compraOficina && s.compraOficina.fechaISO ? ' · ' + esc(hace(s.compraOficina.fechaISO)) : ''}</div></div><button onclick="tocaComprado('${s.id}')">Ya lo compré</button></div>`).join('')}<div class="toca-pie">¿No puedes? En la tarjeta del pedido: «🚚 Mejor lo busca el chofer».</div></div>` : '';
         document.getElementById('tab-abiertas').textContent = `Pendientes (${abiertas.length})`;
         let lista = tab === 'abiertas' ? abiertas : tab === 'entregadas' ? solicitudes.filter(s => s.estado === 'entregada') : solicitudes.filter(s => ['rechazada', 'cancelada'].includes(s.estado));
         const personas = [...new Set(lista.map(s => s.pedidoPor && s.pedidoPor.nombre).filter(Boolean))];
-        const chips = [['todas', 'Todas'], ['hoy', '🔥 Hoy'], ['pago', '💳 Por pagar / validar'], ['chofer', '🚚 Para el chofer'], ['mias', 'Las mías'], ...personas.map(p => ['p:' + p, p])];
+        const chips = [['todas', 'Todas'], ['hoy', '🔥 Hoy'], ['decidir', '🙋 Por decidir'], ['pago', '💳 Por pagar / validar'], ['chofer', '🚚 Lo busca el chofer'], ['oficina', '🏢 Compra la oficina'], ['mias', 'Las mías'], ...personas.map(p => ['p:' + p, p])];
         document.getElementById('filtro').innerHTML = chips.map(([k, t]) => `<button class="${filtro === k ? 'on' : ''}" onclick="setFiltro('${esc(k)}')">${esc(t)}</button>`).join('');
         if (filtro === 'hoy') lista = lista.filter(s => s.urgencia === 'hoy');
         else if (filtro === 'chofer') lista = lista.filter(s => s.estado === 'chofer');
+        else if (filtro === 'oficina') lista = lista.filter(s => s.estado === 'oficina');
+        else if (filtro === 'decidir') lista = lista.filter(s => POR_DECIDIR.includes(s.estado));
         else if (filtro === 'pago') lista = lista.filter(s => ['por_pagar', 'pagado'].includes(s.estado));
         else if (filtro === 'mias') lista = lista.filter(s => s.pedidoPor && s.pedidoPor.email === usuario.email);
         else if (filtro.startsWith('p:')) lista = lista.filter(s => s.pedidoPor && s.pedidoPor.nombre === filtro.slice(2));
@@ -231,20 +249,44 @@
                     catch (e) { alert('No se pudo marcar: ' + (e.message || e)); } finally { ok.disabled = false; }
                 };
             };
+        } else if (modo === 'oficina') {
+            const pers = personasOficina(); if (!pers.some(p => p.email.toLowerCase() === String(usuario.email).toLowerCase())) pers.unshift({ email: usuario.email, nombre: usuario.nombre });
+            document.getElementById('lote-tit').textContent = `🏢 La oficina compra ${lista.length > 1 ? 'estos ' + lista.length : 'esto'}`;
+            document.getElementById('lote-cuerpo').innerHTML = `<label style="font-size:12px;">¿Quién lo compra?</label><select id="lote-quien" style="${inpL}background:#fff;">${pers.map(p => `<option value="${esc(p.email)}" ${p.email.toLowerCase() === String(usuario.email).toLowerCase() ? 'selected' : ''}>${esc(p.nombre)}${p.email.toLowerCase() === String(usuario.email).toLowerCase() ? ' (yo)' : ''}</option>`).join('')}</select>
+                <label style="font-size:12px;">¿Dónde? (opcional, vale para todos)</label><input id="lote-lugar" placeholder="Ej: Supermercado Lindo, ferretería del pueblo" style="${inpL}">
+                <div style="font-size:11.5px;color:#778;">A quien compra le llega un aviso y lo ve arriba de su tablero en «Te toca comprar». Cuando lo tenga toca «Ya lo compré»: entra al inventario y se avisa a quien lo pidió. No sale en Transportes ni en Mi día.</div>`;
+            ok.textContent = 'Lo compra la oficina'; ok.style.background = '#1e7d4f';
+            ok.onclick = async () => {
+                const p = pers.find(x => x.email === document.getElementById('lote-quien').value); if (!p) { alert('Elige quién lo compra.'); return; }
+                ok.disabled = true;
+                try { await compraOficinaVarios(lista.map(s => s.id), p, document.getElementById('lote-lugar').value, usuario); document.getElementById('lote-ov').style.display = 'none'; window.selLimpiar(); }
+                catch (e) { alert('No se pudo: ' + (e.message || e)); } finally { ok.disabled = false; }
+            };
         } else {
-            document.getElementById('lote-tit').textContent = `🚚 Pasar ${lista.length} al chofer`;
-            document.getElementById('lote-cuerpo').innerHTML = `<label style="font-size:12px;">Dónde comprarlo y qué pedir exactamente (vale para todos)</label><input id="lote-nota" placeholder="Ej: ferretería de la 27, pedir por la referencia" style="${inpL}">
-                <div style="font-size:11.5px;color:#778;">El chofer los ve juntos en «🚚 Lista para el chofer». Cuando los tenga, marca «Lo traje».</div>`;
+            const provs = proveedoresActuales(); const defecto = proveedorPorDefecto(lista, provs);
+            document.getElementById('lote-tit').textContent = `🚚 ${lista.length > 1 ? 'Los ' + lista.length + ' los busca' : 'Lo busca'} el chofer`;
+            document.getElementById('lote-cuerpo').innerHTML = `<label style="font-size:12px;">¿Dónde los compra o los retira? <span style="color:#c0392b">obligatorio</span>${defecto ? ' <span style="font-weight:normal;color:#27ae60">· el del inventario para estas piezas</span>' : ''}</label>
+                <select id="lote-parada" style="${inpL}background:#fff;" onchange="document.getElementById('lote-paradaotro').style.display = this.value === 'otro' ? '' : 'none'">${paradaOpciones(provs, defecto).map(([v, t, on]) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+                <input id="lote-paradaotro" placeholder="Nombre del sitio (ej: Ferretería La 27)" style="${inpL}display:none;">
+                <label style="font-size:12px;">Qué pedir exactamente (opcional, vale para todos)</label><input id="lote-nota" placeholder="Ej: pedir por la referencia" style="${inpL}">
+                <div style="font-size:11.5px;color:#778;">Aparecen en Transportes dentro de esa parada, junto a las compras directas; al chofer le llega un solo aviso. Cuando los tenga marca «Lo traje».</div>`;
             ok.textContent = 'Pasar al chofer'; ok.style.background = '#8e44ad';
             ok.onclick = async () => {
+                const parada = paradaDesde(document.getElementById('lote-parada').value, provs, document.getElementById('lote-paradaotro').value);
+                if (!parada) { alert('Elige dónde los compra o los retira el chofer (o «' + PARADA_LIBRE + '»).'); return; }
                 ok.disabled = true;
-                try { await pasarVariosAlChofer(lista.map(s => s.id), document.getElementById('lote-nota').value, usuario); document.getElementById('lote-ov').style.display = 'none'; window.selLimpiar(); }
+                try { await pasarVariosAlChofer(lista.map(s => s.id), document.getElementById('lote-nota').value, usuario, parada); document.getElementById('lote-ov').style.display = 'none'; window.selLimpiar(); }
                 catch (e) { alert('No se pudo: ' + (e.message || e)); } finally { ok.disabled = false; }
             };
         }
         document.getElementById('lote-ov').style.display = 'flex';
     };
 
+    window.tocaComprado = (id) => {
+        if (tab !== 'abiertas' || !['todas', 'oficina', 'mias'].includes(filtro)) { tab = 'abiertas'; filtro = 'oficina'; ['abiertas', 'entregadas', 'cerradas'].forEach(k => document.getElementById('tab-' + k).classList.toggle('active', k === 'abiertas')); render(); }
+        const card = document.getElementById('sol-' + id); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.solForm(id, 'entregada');
+    };
     // --- Lista de compras ---
     window.abrirListaCompras = () => {
         const txt = listaChoferTxt(solicitudes);

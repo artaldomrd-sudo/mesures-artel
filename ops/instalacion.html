@@ -620,28 +620,23 @@
     // pantalla principal, cuántas compras, restos de fábrica y pedidos listos esperan en Transportes, más los pedidos de material
     // que la oficina le pasó. Un toque abre Transportes. Misma regla que Transportes (chofer-pendientes.js).
     if (usuario.roles.includes('chofer')) {
-        const { pendientesChofer } = await import('./chofer-pendientes.js');
+        const { pendientesChofer, resumenParaBuscar } = await import('./chofer-pendientes.js');
         const { collection: col_, query: q_, where: w_, onSnapshot: on_ } = await import('https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js');
         const { db: db_ } = await import('./firebase-config.js');
         let ordsBanda = [], matBanda = [];
         const pintarBanda = () => {
-            const p = pendientesChofer(ordsBanda); const el = document.getElementById('banda-chofer'); if (!el) return;
-            const n = p.compras.length + p.restos.length + p.pedidos.length + matBanda.length;
-            if (!n) { el.style.display = 'none'; return; }
-            const prov = [...new Set(p.compras.map(o => o.proveedor).filter(Boolean))].slice(0, 3).join(', ');
-            const linea = [
-                p.compras.length ? `🛒 <b>${p.compras.length} compra${p.compras.length > 1 ? 's' : ''}</b> para buscar${prov ? ' (' + prov + ')' : ''}` : '',
-                p.restos.length ? `📦 <b>${p.restos.length} resto${p.restos.length > 1 ? 's' : ''}</b> listo${p.restos.length > 1 ? 's' : ''} en fábrica` : '',
-                p.pedidos.length ? `🚚 <b>${p.pedidos.length} pedido${p.pedidos.length > 1 ? 's' : ''}</b> listo${p.pedidos.length > 1 ? 's' : ''} para cargar` : '',
-                matBanda.length ? `🙋 <b>${matBanda.length}</b> pedido${matBanda.length > 1 ? 's' : ''} de material para comprar o retirar` : ''
-            ].filter(Boolean).join(' · ');
-            el.innerHTML = `<div style="font-size:15px;font-weight:bold;">🚚 Tienes cosas para buscar</div><div style="font-size:13.5px;margin-top:4px;line-height:1.5;">${linea}</div><div style="font-size:12.5px;margin-top:6px;font-weight:bold;color:#a0521c;">Abrir Transportes →</div>`;
+            // Compras directas y pedidos de material del equipo cuentan juntos, por PARADA (2026-11-28: «es el mismo tipo de proceso»).
+            const p = pendientesChofer(ordsBanda, matBanda); const el = document.getElementById('banda-chofer'); if (!el) return;
+            const r = resumenParaBuscar(p);
+            if (!r.total) { el.style.display = 'none'; return; }
+            const det = [p.compras.length ? `${p.compras.length} compra${p.compras.length > 1 ? 's' : ''} directa${p.compras.length > 1 ? 's' : ''}` : '', p.material.length ? `${p.material.length} pedido${p.material.length > 1 ? 's' : ''} de material del equipo` : ''].filter(Boolean).join(' · ');
+            el.innerHTML = `<div style="font-size:15px;font-weight:bold;">🚚 Tienes cosas para buscar</div><div style="font-size:13.5px;margin-top:4px;line-height:1.5;">${esc(r.txt)}</div>${det ? `<div style="font-size:12.5px;color:#7a5a3a;margin-top:2px;">${esc(det)}</div>` : ''}<div style="font-size:12.5px;margin-top:6px;font-weight:bold;color:#a0521c;">Abrir Transportes →</div>`;
             el.style.display = 'block';
         };
         on_(q_(col_(db_, 'orders'), w_('status', 'in', ['listo_para_cargar', 'parcialmente_listo', 'parcialmente_instalado', 'pendiente_fabrica', 'en_fabrica'])), (snap) => { ordsBanda = snap.docs.map(d => ({ id: d.id, ...d.data() })); pintarBanda(); }, () => { });
-        on_(q_(col_(db_, 'solicitudesMaterial'), w_('estado', '==', 'chofer')), (snap) => { matBanda = snap.docs.map(d => d.data()); pintarBanda(); }, () => { });
-        const bandaEl = document.getElementById('banda-chofer');
-        if (bandaEl) bandaEl.addEventListener('click', (e) => { if (matBanda.length && !pendientesChofer(ordsBanda).compras.length && !pendientesChofer(ordsBanda).restos.length && !pendientesChofer(ordsBanda).pedidos.length) { e.preventDefault(); location.href = 'solicitudes-material.html'; } });
+        on_(q_(col_(db_, 'solicitudesMaterial'), w_('estado', '==', 'chofer')), (snap) => { matBanda = snap.docs.map(d => ({ id: d.id, ...d.data() })); pintarBanda(); }, () => { });
+        // La banda siempre abre Transportes: ahí está todo lo que hay que buscar, también el material del equipo (antes mandaba al
+        // tablero de pedidos si solo había material; Dylan 2026-11-28).
     }
     const esAdmin = usuario.roles.includes('admin');
     // "Oficina" = gestiona la agenda sin ser del equipo de obra: admin, o quien entra por permiso de página sin rol

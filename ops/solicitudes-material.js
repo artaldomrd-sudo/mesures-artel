@@ -17,16 +17,16 @@ import {
 import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js?v=20261112b';
 
 export const COL = 'solicitudesMaterial';
-export const ESTADOS = ['pedida', 'pedido_proveedor', 'por_pagar', 'pagado', 'chofer', 'recogido', 'entregada', 'rechazada', 'cancelada', 'vista', 'comprando', 'lista'];
+export const ESTADOS = ['pedida', 'pedido_proveedor', 'por_pagar', 'pagado', 'chofer', 'oficina', 'recogido', 'entregada', 'rechazada', 'cancelada', 'vista', 'comprando', 'lista'];
 export const POR_DECIDIR = ['pedida', 'vista', 'comprando'];
-export const ABIERTOS = ['pedida', 'pedido_proveedor', 'por_pagar', 'pagado', 'chofer', 'recogido', 'vista', 'comprando', 'lista'];
+export const ABIERTOS = ['pedida', 'pedido_proveedor', 'por_pagar', 'pagado', 'chofer', 'oficina', 'recogido', 'vista', 'comprando', 'lista'];   // 10 justos: el `in` de Firestore no admite más
 export const ESTADO_TXT = {
-    pedida: 'Pedida', pedido_proveedor: 'Cotización pedida al proveedor', por_pagar: 'Por pagar', pagado: 'Pagado: falta validar', chofer: 'Para el chofer', recogido: 'Recogido',
+    pedida: 'Pedida', pedido_proveedor: 'Cotización pedida al proveedor', por_pagar: 'Por pagar', pagado: 'Pagado: falta validar', chofer: 'Lo busca el chofer', oficina: 'La compra la oficina', recogido: 'Recogido',
     entregada: 'Entregada', rechazada: 'No se compra', cancelada: 'Cancelada',
     vista: 'Vista por la oficina', comprando: 'Comprando', lista: 'Lista para recoger'
 };
-export const ESTADO_ICO = { pedida: '🙋', pedido_proveedor: '📲', por_pagar: '💳', pagado: '🧾', chofer: '🚚', recogido: '📦', entregada: '✅', rechazada: '✖', cancelada: '↩', vista: '👀', comprando: '🛒', lista: '📦' };
-export const ESTADO_COLOR = { pedida: '#e67e22', pedido_proveedor: '#2980b9', por_pagar: '#c0392b', pagado: '#d35400', chofer: '#8e44ad', recogido: '#16a085', entregada: '#27ae60', rechazada: '#c0392b', cancelada: '#95a5a6', vista: '#2980b9', comprando: '#8e44ad', lista: '#16a085' };
+export const ESTADO_ICO = { pedida: '🙋', pedido_proveedor: '📲', por_pagar: '💳', pagado: '🧾', chofer: '🚚', oficina: '🏢', recogido: '📦', entregada: '✅', rechazada: '✖', cancelada: '↩', vista: '👀', comprando: '🛒', lista: '📦' };
+export const ESTADO_COLOR = { pedida: '#e67e22', pedido_proveedor: '#2980b9', por_pagar: '#c0392b', pagado: '#d35400', chofer: '#8e44ad', oficina: '#1e7d4f', recogido: '#16a085', entregada: '#27ae60', rechazada: '#c0392b', cancelada: '#95a5a6', vista: '#2980b9', comprando: '#8e44ad', lista: '#16a085' };
 export const URGENCIAS = { hoy: '🔥 Hoy (no puedo seguir sin esto)', semana: '📅 Esta semana', cuando: '🕓 Cuando se pueda' };
 export const URGENCIA_CORTA = { hoy: '🔥 Hoy', semana: '📅 Esta semana', cuando: '🕓 Cuando se pueda' };
 // Unidades de pedido (lo que se cuenta o el empaque): la lista fija + lo que diga el ítem del inventario (unidad o empaque).
@@ -87,6 +87,29 @@ export function factorInventario(s, item) {
 export const nombreDe = (s) => (s.itemTipo ? s.itemTipo + (s.itemColor ? ' — ' + s.itemColor : '') : (s.texto || 'Sin nombre'));
 export const cantidadTxt = (s) => `${Number(s.cantidad) || 0}${s.unidad ? ' ' + s.unidad : ''}`;
 const telWa = (t) => { const d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? '1' + d : d; };
+// ---------- tres caminos (Dylan 2026-11-28: «los pedidos que Roosevelt hace deben aparecer en "Tienes cosas para buscar" junto con
+// las compras directas, es el mismo proceso; y administración debe poder elegir comprarlo nosotros, p. ej. Inés en el supermercado»).
+// Un pedido en «Pedida» se decide con UNA pregunta, «¿Cómo se consigue?»: 📲 proveedor por WhatsApp (como siempre) · 🚚 lo busca el
+// chofer, SIEMPRE con el sitio (`parada`), para que Transportes lo agrupe en la misma parada que las compras directas · 🏢 lo compra
+// la oficina (`compraOficina` = quién y dónde), que lo cierra con «Ya lo compré». La parada de un pedido pagado al proveedor es ese
+// proveedor. Lo de la oficina nunca sale en Transportes, la banda de inicio ni Mi día (no es tarea del chofer).
+export const PARADA_LIBRE = 'Donde él vea';
+export const paradaDe = (s) => (s && s.parada && s.parada.nombre) || (s && s.proveedor && s.proveedor.nombre) || '';
+export const materialParaBuscar = (sols) => (sols || []).filter(x => x && x.estado === 'chofer');
+export const materialDeOficina = (sols, email) => (sols || []).filter(x => x && x.estado === 'oficina' && (!email || String((x.compraOficina && x.compraOficina.email) || '').toLowerCase() === String(email).toLowerCase()));
+// Opciones del selector «¿Dónde lo busca?»: proveedores con teléfono + otro sitio + sin sitio fijo. `def` = id preseleccionado.
+export function paradaOpciones(provs, def) {
+    return [['', '— ¿dónde lo compra o lo retira? —'], ...provs.map(p => [p.id, p.nombre]), ['otro', 'Otro sitio…'], ['libre', PARADA_LIBRE + ' (sin sitio fijo)']].map(([v, t]) => [v, t, v === def]);
+}
+export function paradaDesde(valor, provs, otroNombre) {
+    if (valor === 'libre') return { id: null, nombre: PARADA_LIBRE };
+    if (valor === 'otro') { const n = String(otroNombre || '').trim(); return n ? { id: null, nombre: n } : null; }
+    // La parada se llama como la EMPRESA («Jaraba Import»), que es como la oficina escribe el proveedor en una compra directa; el nombre
+    // de la persona queda como alias para que Transportes junte las dos cosas en la misma parada.
+    const p = provs.find(x => x.id === valor); if (!p) return null;
+    const corto = (p.nombreCorto || p.nombre).replace(/\s*\(.*\)$/, ''); const alias = [corto, p.empresa || ''].filter(Boolean);
+    return { id: p.id, nombre: p.empresa || corto, alias };
+}
 
 // ---------- configuración de quién atiende (provisional; editable en el tablero por gerencia) ----------
 // rrhhConfig/solicitudesMaterial = { compras: [oficina], pagos: [emails], chofer: [emails], inventario: [encargados de almacén] }.
@@ -126,7 +149,7 @@ let provCache = [];
 export function escucharProveedores(onChange) {
     return onSnapshot(doc(db, 'rrhhConfig', 'contratistasExternos'), (s) => {
         const l = s.exists() && Array.isArray(s.data().lista) ? s.data().lista : [];
-        provCache = l.filter(p => p && p.activo !== false && p.nombre).map(p => ({ id: p.id || p.nombre, nombre: p.nombre + (p.empresa && p.empresa !== p.nombre ? ' (' + p.empresa + ')' : ''), telefono: p.telefono || '' }));
+        provCache = l.filter(p => p && p.activo !== false && p.nombre).map(p => ({ id: p.id || p.nombre, nombre: p.nombre + (p.empresa && p.empresa !== p.nombre ? ' (' + p.empresa + ')' : ''), nombreCorto: p.nombre, empresa: p.empresa || '', telefono: p.telefono || '' }));
         onChange && onChange(provCache);
     }, () => { onChange && onChange(provCache); });
 }
@@ -177,7 +200,7 @@ export async function sumarse(id, usuario, cantidad) {
 export async function cambiarEstado(id, estado, usuario, extra = {}, nota = '') {
     if (!ESTADOS.includes(estado)) throw new Error('Estado inválido');
     const cambios = { estado, [estado + 'Fecha']: ahoraISO(), historial: arrayUnion(entradaHistorial(estado, usuario, nota)), ...extra };
-    if (['pedido_proveedor', 'chofer', 'rechazada'].includes(estado) && !extra.atiende) cambios.atiende = { nombre: usuario.nombre || '', email: usuario.email || '' };
+    if (['pedido_proveedor', 'chofer', 'oficina', 'rechazada'].includes(estado) && !extra.atiende) cambios.atiende = { nombre: usuario.nombre || '', email: usuario.email || '' };
     await updateDoc(doc(db, COL, id), cambios);
 }
 // ---- CORRECCIONES (Dylan 2026-11-04, caso puntas PH2 dentro del lote de Jaraba con 2 unidades en vez de 2 cajas: «todo está
@@ -389,14 +412,17 @@ export function solicitudCardHTML(s, opts) {
     const estadoLinea = `<span style="display:inline-block;background:${color};color:#fff;border-radius:100px;padding:3px 10px;font-size:12px;font-weight:bold;">${ESTADO_ICO[s.estado] || ''} ${esc(ESTADO_TXT[s.estado] || s.estado)}</span>` +
         (s.atiende && s.atiende.nombre && s.estado !== 'pedida' ? ` <span style="font-size:12px;color:#556">· ${esc(s.atiende.nombre)}</span>` : '') +
         (ult && ult.fechaISO ? ` <span style="font-size:12px;color:#889">· ${hace(ult.fechaISO)}</span>` : '');
-    const puedeAdjuntar = ((opts.gestor || opts.chofer) && ['pedido_proveedor', 'chofer', 'recogido'].includes(s.estado)) || ((opts.gestor || opts.pagos) && s.estado === 'por_pagar');
+    const puedeAdjuntar = ((opts.gestor || opts.chofer) && ['pedido_proveedor', 'chofer', 'recogido'].includes(s.estado)) || (opts.gestor && s.estado === 'oficina') || ((opts.gestor || opts.pagos) && s.estado === 'por_pagar');
     // Lo que se sube depende del estado y MUEVE el pedido (functions): cotización → por pagar; comprobante → pagado.
-    const LBL_SUBIR = { pedido_proveedor: '📎 Subir la cotización del proveedor (se manda a pagar)', por_pagar: '📎 Subir comprobante de pago o pedido pagado', chofer: '📎 Factura de compra (foto)', recogido: '📎 Factura de compra (foto)' };
+    const LBL_SUBIR = { pedido_proveedor: '📎 Subir la cotización del proveedor (se manda a pagar)', por_pagar: '📎 Subir comprobante de pago o pedido pagado', chofer: '📎 Factura de compra (foto)', oficina: '📎 Factura de compra (foto)', recogido: '📎 Factura de compra (foto)' };
     const docsLinks = (arr, t) => Array.isArray(arr) && arr.length ? `${t}: ${arr.map(f => `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.nombre || 'ver')}</a>`).join(' · ')}` : '';
     const detalle = [
         s.nota ? `📝 ${esc(s.nota)}` : '', s.obra ? `🏗️ ${esc(s.obra)}` : '',
         s.proveedor && s.proveedor.nombre ? `📲 Pedido a ${esc(s.proveedor.nombre)}${s.proveedor.telefono ? ' · ' + esc(s.proveedor.telefono) : ''}` : '',
+        s.estado === 'chofer' && s.parada && s.parada.nombre && !(s.proveedor && s.proveedor.nombre) ? `📍 Lo busca el chofer en <b>${esc(s.parada.nombre)}</b>` : '',
         s.notaChofer ? `🚚 Para el chofer: ${esc(s.notaChofer)}` : '',
+        s.compraOficina && s.compraOficina.nombre ? `🏢 La compra <b>${esc(s.compraOficina.nombre)}</b>${s.compraOficina.lugar ? ' en ' + esc(s.compraOficina.lugar) : ''}${s.compraOficina.nota ? ' · ' + esc(s.compraOficina.nota) : ''}` : '',
+        s.compradoPor ? `🛍️ Comprado por ${esc(s.compradoPor)}` : '',
         s.precio != null && s.precio !== '' ? `💲 RD$ ${Number(s.precio).toLocaleString('es-DO')}` : '',
         s.estado === 'rechazada' && s.rechazoMotivo ? `✖ Motivo: ${esc(s.rechazoMotivo)}` : '',
         s.estadoManual && s.estadoManual.a === s.estado ? `⚙️ Estado corregido a mano por ${esc(s.estadoManual.por || '')}${s.estadoManual.nota ? ': ' + esc(s.estadoManual.nota) : ''}` : '',
@@ -417,6 +443,7 @@ export function solicitudCardHTML(s, opts) {
         if (mia && s.estado === 'pedida') acciones += `<button onclick="solCancelar('${s.id}')" style="background:transparent;color:#888;border:1.5px solid #ddd;border-radius:8px;padding:8px 12px;font-size:13px;font-family:inherit;cursor:pointer;">Ya no hace falta</button>`;
         acciones += accionesHTML(s, opts);
     }
+    const pregunta = opts.gestor && POR_DECIDIR.includes(s.estado) ? `<div style="font-size:13px;font-weight:bold;color:#35424f;margin-top:10px;border-top:1px solid #eef1f4;padding-top:10px;">¿Cómo se consigue?</div>` : '';
     // Corrección manual (Dylan 2026-11-04: «cambiar el estado directamente de la plataforma»): la oficina puede poner
     // cualquier estado, también reabrir una entregada/cancelada por error. No mueve inventario ni abre WhatsApp.
     const bGris = (txt, fn, title) => `<button onclick="${fn}" title="${esc(title || '')}" style="background:transparent;color:#667;border:1.5px dashed #c5ccd6;border-radius:8px;padding:8px 12px;font-size:13px;font-family:inherit;cursor:pointer;">${txt}</button>`;
@@ -440,7 +467,7 @@ export function solicitudCardHTML(s, opts) {
         <div style="font-size:12.5px;color:#667;margin-top:3px;">${mia ? 'Pediste tú' : 'Pidió ' + esc(quien)}${sum} · ${esc(fechaCorta(s.fechaISO))}</div>
         <div style="margin-top:6px;">${estadoLinea}</div>
         ${detalle}${adjuntos}
-        ${acciones ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">${acciones}</div>` : ''}
+        ${pregunta}${acciones ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:${pregunta ? 6 : 10}px;">${acciones}</div>` : ''}
         ${correcciones ? `<details class="mas"><summary>Corregir</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${correcciones}</div></details>` : ''}
         <div id="sol-form-${s.id}"></div>
     </div>`;
@@ -450,11 +477,16 @@ function accionesHTML(s, opts) {
     let h = '';
     if (opts.gestor) {
         if (['pedida', 'vista', 'comprando'].includes(s.estado)) {
-            h += b('📲 Pedir al proveedor', `solForm('${s.id}','proveedor')`, '#2980b9', 'Abre WhatsApp con el pedido al proveedor');
-            h += b('🚚 Pasar al chofer', `solForm('${s.id}','chofer')`, '#8e44ad', 'Se compra en persona: el chofer lo trae en su próxima ruta');
+            h += b('📲 Proveedor (WhatsApp)', `solForm('${s.id}','proveedor')`, '#2980b9', 'Pide cotización al proveedor por WhatsApp; el chofer lo retira cuando esté pagado');
+            h += b('🚚 Lo busca el chofer', `solForm('${s.id}','chofer')`, '#8e44ad', 'Se compra o se retira en persona: aparece en Transportes, en la parada que elijas');
+            h += b('🏢 Lo compra la oficina', `solForm('${s.id}','oficina')`, '#1e7d4f', 'Lo compra alguien de la oficina (supermercado, ferretería del pueblo…)');
             h += b('✖ No se compra', `solForm('${s.id}','rechazada')`, '#c0392b');
         }
-        if (s.estado === 'pedido_proveedor') h += b('🚚 Sin pago anticipado: lo compra el chofer', `solForm('${s.id}','chofer')`, '#8e44ad', 'Se paga al retirarlo: el chofer sube la factura');
+        if (s.estado === 'oficina') {
+            h += b('✅ Ya lo compré', `solForm('${s.id}','entregada')`, '#1e7d4f', 'Ya está aquí: entra al inventario y se avisa a quien lo pidió');
+            h += b('🚚 Mejor lo busca el chofer', `solForm('${s.id}','chofer')`, '#8e44ad', 'La oficina no lo pudo comprar: pasa a Transportes');
+        }
+        if (s.estado === 'pedido_proveedor') h += b('🚚 Sin pago anticipado: lo busca el chofer', `solForm('${s.id}','chofer')`, '#8e44ad', 'Se paga al retirarlo: el chofer sube la factura');
         if (s.estado === 'pagado') h += b('✅ Validar: listo para recoger', `solValidar('${s.id}')`, '#27ae60', 'El pago y su comprobante validan el pedido: pasa al chofer');
         if (['pedido_proveedor', 'lista'].includes(s.estado)) h += b('✅ Ya llegó', `solForm('${s.id}','entregada')`, '#27ae60', 'Lo trajo el proveedor o lo recogió la oficina');
     }
@@ -465,8 +497,10 @@ function accionesHTML(s, opts) {
 }
 
 // Handlers del tablero y de «Mis pedidos». `getSolicitud(id)` devuelve el doc en caché.
-export function montarAcciones({ usuario, getSolicitud, getTodas }) {
+export function montarAcciones({ usuario, getSolicitud, getTodas, getPersonas }) {
     const todas = () => (typeof getTodas === 'function' ? getTodas() : []) || [];
+    // Quién puede quedarse una compra de oficina: la lista `compras` de la configuración + quien está decidiendo (nombres de `equipo`).
+    const personas = () => { const l = (typeof getPersonas === 'function' ? getPersonas() : []) || []; const yo = { email: usuario.email || '', nombre: usuario.nombre || '' }; return [yo, ...l.filter(p => p && p.email && String(p.email).toLowerCase() !== String(yo.email).toLowerCase())]; };
     const inp = (id, ph, type = 'text', val = '') => `<input type="${type}" id="${id}" placeholder="${esc(ph)}" value="${esc(val)}" style="width:100%;box-sizing:border-box;padding:9px;border:1.5px solid #ddd;border-radius:8px;font-size:14px;font-family:inherit;">`;
     const sel = (id, opciones, val, onchange = '') => `<select id="${id}" ${onchange ? `onchange="${onchange}"` : ''} style="width:100%;box-sizing:border-box;padding:9px;border:1.5px solid #ddd;border-radius:8px;font-size:14px;font-family:inherit;background:#fff;">${opciones.map(([v, t]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
     const caja = (id, inner, okTxt, okFn, okBg) => `<div style="background:#f6f8fa;border-radius:10px;padding:10px 12px;margin-top:10px;display:grid;gap:8px;">${inner}
@@ -495,10 +529,24 @@ export function montarAcciones({ usuario, getSolicitud, getTodas }) {
                 <div style="font-size:12.5px;color:#778;">Se abre WhatsApp con el texto; al volver confirma «Sí, lo envié». La cotización se sube después con 📎.</div>`,
                 'Abrir WhatsApp', `solOkProveedor('${id}')`, '#2980b9');
         } else if (tipo === 'chofer') {
-            box.innerHTML = caja(id, `<div style="font-size:13px;font-weight:bold;color:#0A3D62;">🚚 ${s.estado === 'pedido_proveedor' ? 'Enviar al chofer para retirarlo' : 'Pasar directo al chofer'}</div>
-                <label style="font-size:12px;">${s.estado === 'pedido_proveedor' ? 'Dónde lo retira y qué debe presentar' : 'Dónde comprarlo y qué pedir exactamente'}</label>${inp('sf-nc-' + id, s.estado === 'pedido_proveedor' ? 'Ej: en el proveedor, ya está pagado; mostrar la orden adjunta' : 'Ej: ferretería de la 27, pedir la caja de 100', 'text', s.notaChofer || '')}
-                <div style="font-size:11.5px;color:#778;">Al chofer le llega un aviso. Lo trae en su próxima ruta y marca «Recogido». ${(Array.isArray(s.fotos) && s.fotos.length) ? 'Verá los adjuntos.' : 'Si hay factura u orden de compra, adjúntala en la tarjeta antes o después.'}</div>`,
+            // Dónde (parada) OBLIGATORIO: así Transportes lo pone en la misma parada que las compras directas (Dylan 2026-11-28).
+            const provs = proveedoresActuales();
+            const defecto = (s.proveedor && s.proveedor.id && provs.some(p => p.id === s.proveedor.id)) ? s.proveedor.id : proveedorPorDefecto([s], provs);
+            const desdeProv = s.estado === 'pedido_proveedor';
+            box.innerHTML = caja(id, `<div style="font-size:13px;font-weight:bold;color:#0A3D62;">🚚 ${desdeProv ? 'Lo retira el chofer (sin pago anticipado)' : s.estado === 'oficina' ? 'Mejor lo busca el chofer' : 'Lo busca el chofer'}</div>
+                <label style="font-size:12px;">¿Dónde lo compra o lo retira? <span style="color:#c0392b">obligatorio</span>${defecto ? ' <span style="font-weight:normal;color:#27ae60">· el del inventario para esta pieza</span>' : (s.itemProveedor ? ` <span style="font-weight:normal;color:#b9770e">· el inventario dice «${esc(s.itemProveedor)}», no está en la lista</span>` : '')}</label>
+                ${sel('sf-parada-' + id, paradaOpciones(provs, defecto).map(([v, t]) => [v, t]), defecto || '', `document.getElementById('sf-paradaotro-${id}').style.display = this.value === 'otro' ? '' : 'none'`)}
+                <div id="sf-paradaotro-${id}" style="display:none;">${inp('sf-paradanom-' + id, 'Nombre del sitio (ej: Ferretería La 27)')}</div>
+                <label style="font-size:12px;">Qué pedir exactamente (opcional)</label>${inp('sf-nc-' + id, desdeProv ? 'Ej: ya está pedido a su nombre; mostrar la orden adjunta' : 'Ej: la caja de 100, la negra mate', 'text', s.notaChofer || '')}
+                <div style="font-size:11.5px;color:#778;">Aparece en Transportes dentro de esa parada, junto a las compras directas; al chofer le llega un aviso. Cuando lo tenga en Las Terrenas marca «Lo traje». ${(Array.isArray(s.fotos) && s.fotos.length) ? 'Verá los adjuntos.' : 'Si hay factura u orden de compra, adjúntala en la tarjeta antes o después.'}</div>`,
                 'Pasar al chofer', `solOkChofer('${id}')`, '#8e44ad');
+        } else if (tipo === 'oficina') {
+            const pers = personas();
+            box.innerHTML = caja(id, `<div style="font-size:13px;font-weight:bold;color:#1e7d4f;">🏢 Lo compra la oficina</div>
+                <label style="font-size:12px;">¿Quién lo compra?</label>${sel('sf-of-quien-' + id, pers.map(p => [p.email, p.nombre + (p.email === (usuario.email || '') ? ' (yo)' : '')]), usuario.email || '')}
+                <label style="font-size:12px;">¿Dónde? (opcional)</label>${inp('sf-of-lugar-' + id, 'Ej: Supermercado Lindo, ferretería del pueblo', 'text', (s.compraOficina && s.compraOficina.lugar) || '')}
+                <div style="font-size:11.5px;color:#778;">Le llega un aviso a quien compra y lo ve arriba de su tablero en «Te toca comprar». Cuando lo tenga toca «Ya lo compré»: entra al inventario y se avisa a quien lo pidió. No sale en Transportes ni en Mi día.</div>`,
+                'Lo compra la oficina', `solOkOficina('${id}')`, '#1e7d4f');
         } else if (tipo === 'recogido') {
             box.innerHTML = caja(id, `<div style="font-size:13px;font-weight:bold;color:#0A3D62;">📦 Recogido / comprado</div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><div><label style="font-size:12px;">Precio pagado (RD$, opcional)</label>${inp('sf-precio-' + id, '0', 'number', s.precio != null ? String(s.precio) : '')}</div><div><label style="font-size:12px;">Nota (opcional)</label>${inp('sf-nr-' + id, 'Ej: solo había 80')}</div></div>
@@ -506,7 +554,7 @@ export function montarAcciones({ usuario, getSolicitud, getTodas }) {
                 'Marcar recogido', `solOkRecogido('${id}')`, '#16a085');
         } else if (tipo === 'entregada') {
             const conInv = !!s.itemId;
-            box.innerHTML = caja(id, `<div style="font-size:13px;font-weight:bold;color:#0A3D62;">✅ ${s.estado === 'chofer' ? 'Lo traje' : 'Ya llegó'}: ${esc(nombreDe(s))}</div>
+            box.innerHTML = caja(id, `<div style="font-size:13px;font-weight:bold;color:#0A3D62;">✅ ${s.estado === 'chofer' ? 'Lo traje' : s.estado === 'oficina' ? 'Ya lo compré' : 'Ya llegó'}: ${esc(nombreDe(s))}</div>
                 <div style="font-size:12.5px;color:#334;">Se pidió: <b>${esc(cantidadTxt(s))}</b></div>
                 ${conInv ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;"><input type="checkbox" id="sf-inv-${id}" checked onchange="document.getElementById('sf-invrow-${id}').style.display = this.checked ? '' : 'none'"> Entra al almacén (inventario)</label>
                 <div id="sf-invrow-${id}" style="display:grid;gap:6px;"><div><label style="font-size:12px;" id="sf-invcant-lbl-${id}">Entran al inventario</label>${inp('sf-invcant-' + id, '', 'number', '')}</div>
@@ -541,7 +589,7 @@ export function montarAcciones({ usuario, getSolicitud, getTodas }) {
                 <label style="font-size:12px;">Motivo</label>${inp('sf-desh-' + id, 'Ej: la cotización incluía una pieza que no va')}`,
                 'Deshacer', `solOkDeshacer('${id}')`, '#b9770e');
         } else if (tipo === 'estado') {
-            const opciones = ['pedida', 'pedido_proveedor', 'por_pagar', 'pagado', 'chofer', 'entregada', 'rechazada', 'cancelada'].map(e => [e, `${ESTADO_ICO[e] || ''} ${ESTADO_TXT[e] || e}`]);
+            const opciones = ['pedida', 'pedido_proveedor', 'por_pagar', 'pagado', 'chofer', 'oficina', 'entregada', 'rechazada', 'cancelada'].map(e => [e, `${ESTADO_ICO[e] || ''} ${ESTADO_TXT[e] || e}`]);
             const lote = s.loteProveedor ? todas().filter(x => x.loteProveedor === s.loteProveedor && x.id !== s.id && x.estado === s.estado) : [];
             const avisoInv = s.entradaInventario ? `<label style="font-size:12px;color:#b9770e;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="sf-estinv-${id}" style="width:18px;height:18px;"> Deshacer también la entrada al inventario (restar ${esc(String(s.entradaInventario.cantidad))} del stock)</label>` : '';
             const avisoLote = lote.length ? `<label style="font-size:12px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="sf-estlote-${id}" style="width:18px;height:18px;"> Aplicar también a los otros ${lote.length} del mismo lote</label>` : '';
@@ -616,7 +664,19 @@ export function montarAcciones({ usuario, getSolicitud, getTodas }) {
         catch (e) { alert('No se pudo marcar: ' + (e.message || e)); }
     };
     window.solOkChofer = async (id) => {
-        try { await cambiarEstado(id, 'chofer', usuario, { notaChofer: v('sf-nc-' + id).trim() || null }, v('sf-nc-' + id)); } catch (e) { alert('No se pudo: ' + (e.message || e)); }
+        const s = getSolicitud(id); if (!s) return;
+        const parada = paradaDesde(v('sf-parada-' + id), proveedoresActuales(), v('sf-paradanom-' + id));
+        if (!parada) { alert('Elige dónde lo compra o lo retira el chofer (o «' + PARADA_LIBRE + '»).'); return; }
+        const extra = { parada: { ...parada, por: usuario.nombre || '', fechaISO: ahoraISO() }, notaChofer: v('sf-nc-' + id).trim() || null, atiende: { nombre: usuario.nombre || '', email: usuario.email || '' } };
+        if (s.estado === 'oficina') extra.compraOficinaDeshecha = { ...(s.compraOficina || {}), deshechoPor: usuario.nombre || '', fechaISO: ahoraISO() };
+        try { await cambiarEstado(id, 'chofer', usuario, extra, (s.estado === 'oficina' ? 'La oficina no lo compró; ' : '') + 'lo busca el chofer en ' + parada.nombre + (v('sf-nc-' + id).trim() ? ' · ' + v('sf-nc-' + id).trim() : '')); } catch (e) { alert('No se pudo: ' + (e.message || e)); }
+    };
+    window.solOkOficina = async (id) => {
+        const s = getSolicitud(id); if (!s) return;
+        const em = v('sf-of-quien-' + id); const p = personas().find(x => x.email === em); if (!p) { alert('Elige quién lo compra.'); return; }
+        const lugar = v('sf-of-lugar-' + id).trim();
+        const compraOficina = { email: p.email, nombre: p.nombre, lugar: lugar || null, por: usuario.nombre || '', fechaISO: ahoraISO() };
+        try { await cambiarEstado(id, 'oficina', usuario, { compraOficina, atiende: { nombre: p.nombre, email: p.email } }, 'La compra ' + p.nombre + (lugar ? ' en ' + lugar : '')); } catch (e) { alert('No se pudo: ' + (e.message || e)); }
     };
     window.solOkRecogido = async (id) => {
         const p = v('sf-precio-' + id);
@@ -656,7 +716,8 @@ export function montarAcciones({ usuario, getSolicitud, getTodas }) {
             if (chk && chk.checked) await darEntradaInventario(s, usuario, cantInv, precio > 0 ? Math.round(precio / cantInv * 100) / 100 : 0, conv[id] || '', caduca[id] ? venc : '');
             await cambiarEstado(id, 'entregada', usuario, {
                 entregadaA: [...new Set(quienes)].join(', ') || null, ...(precio != null ? { precio } : {}),
-                ...(['chofer', 'recogido'].includes(s.estado) && !s.recogidoPor ? { recogidoPor: usuario.nombre || '' } : {})
+                ...(['chofer', 'recogido'].includes(s.estado) && !s.recogidoPor ? { recogidoPor: usuario.nombre || '' } : {}),
+                ...(s.estado === 'oficina' ? { compradoPor: usuario.nombre || '' } : {})
             });
         } catch (e) { alert('No se pudo: ' + (e.message || e)); }
     };
@@ -691,9 +752,14 @@ export async function pedirVariosAlProveedor(ids, prov, usuario) {
     const extra = { proveedor: { ...prov, fechaISO: ahoraISO(), por: usuario.nombre || '' }, loteProveedor: 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     for (const id of ids) await cambiarEstado(id, 'pedido_proveedor', usuario, extra, 'Pedido a ' + prov.nombre + ' por WhatsApp' + (ids.length > 1 ? ` (junto con ${ids.length - 1} más)` : ''));
 }
-export async function pasarVariosAlChofer(ids, nota, usuario) {
-    // `loteN/loteIndice`: el aviso al chofer sale una sola vez por lote (functions → solicitudMaterialPush).
-    for (const [i, id] of ids.entries()) await cambiarEstado(id, 'chofer', usuario, { notaChofer: (nota || '').trim() || null, loteN: ids.length, loteIndice: i }, nota || '');
+export async function pasarVariosAlChofer(ids, nota, usuario, parada) {
+    // `loteN/loteIndice`: el aviso al chofer sale una sola vez por lote (functions → solicitudMaterialPush). `parada` = dónde (2026-11-28).
+    const pa = parada && parada.nombre ? { ...parada, por: usuario.nombre || '', fechaISO: ahoraISO() } : null;
+    for (const [i, id] of ids.entries()) await cambiarEstado(id, 'chofer', usuario, { notaChofer: (nota || '').trim() || null, loteN: ids.length, loteIndice: i, ...(pa ? { parada: pa } : {}) }, (pa ? 'lo busca el chofer en ' + pa.nombre : '') + (nota ? ' · ' + nota : ''));
+}
+export async function compraOficinaVarios(ids, persona, lugar, usuario) {
+    const compraOficina = { email: persona.email, nombre: persona.nombre, lugar: (lugar || '').trim() || null, por: usuario.nombre || '', fechaISO: ahoraISO() };
+    for (const [i, id] of ids.entries()) await cambiarEstado(id, 'oficina', usuario, { compraOficina, atiende: { nombre: persona.nombre, email: persona.email }, loteN: ids.length, loteIndice: i }, 'La compra ' + persona.nombre + (compraOficina.lugar ? ' en ' + compraOficina.lugar : ''));
 }
 export { telWa };
 
@@ -704,7 +770,8 @@ export function listaChoferTxt(solicitudes) {
     const orden = { hoy: 0, semana: 1, cuando: 2 };
     const lineas = ['🚚 PARA EL CHOFER — ' + new Date().toLocaleDateString('es-DO', { day: 'numeric', month: 'long' }), ''];
     pend.sort((a, b) => (orden[a.urgencia] ?? 1) - (orden[b.urgencia] ?? 1)).forEach(s => {
-        lineas.push(`${s.urgencia === 'hoy' ? '🔥' : '•'} ${nombreDe(s)} × ${cantidadTxt(s)}${s.nota ? ' (' + s.nota + ')' : ''}${s.proveedor && s.proveedor.nombre ? ' — retirar en ' + s.proveedor.nombre : ''}${s.notaChofer ? ' — ' + s.notaChofer : ''} — pidió ${s.pedidoPor ? s.pedidoPor.nombre : ''}`);
+        const donde = paradaDe(s);
+        lineas.push(`${s.urgencia === 'hoy' ? '🔥' : '•'} ${nombreDe(s)} × ${cantidadTxt(s)}${s.nota ? ' (' + s.nota + ')' : ''}${donde ? ' — en ' + donde : ''}${s.notaChofer ? ' — ' + s.notaChofer : ''} — pidió ${s.pedidoPor ? s.pedidoPor.nombre : ''}`);
     });
     return lineas.join('\n').trim();
 }

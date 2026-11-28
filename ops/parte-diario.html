@@ -35,6 +35,9 @@
     .li .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 7px; flex: none; background: var(--md-blue); } .li .dot.red { background: var(--md-bad); } .li .dot.gray { background: var(--md-gray); } .li .dot.ok { background: var(--md-ok); }
     .li .tx { flex: 1; min-width: 0; font-size: 16px; line-height: 1.35; } .li .tx small { display: block; color: var(--md-mut); font-size: 13px; margin-top: 2px; }
     .li .act { flex: none; font-size: 13px; font-weight: bold; color: var(--md-blue); background: var(--md-blue-s); border-radius: 999px; padding: 8px 13px; border: 0; font-family: 'Arimo'; cursor: pointer; text-decoration: none; min-height: 36px; }
+    /* «Pedidos por buscar» (2026-11-28): una sola tarjeta aparte, arriba del plan, que abre Transportes. */
+    .buscar-card { display: block; text-decoration: none; background: #fff4e5; border: 2px solid #f0a35a; color: #5a2d0c; }
+    .buscar-card .bc-t { font-size: 15px; font-weight: bold; } .buscar-card .bc-s { font-size: 13.5px; margin-top: 4px; line-height: 1.5; } .buscar-card .bc-a { font-size: 12.5px; font-weight: bold; color: #a0521c; margin-top: 6px; }
     .sheet-link { color: var(--md-blue); font-weight: bold; font-size: 14px; margin-top: 10px; display: inline-block; background: transparent; border: 0; font-family: 'Arimo'; cursor: pointer; padding: 0; }
     .cta { display: block; width: 100%; box-sizing: border-box; background: var(--md-yel); color: #0A3D62; text-align: center; font-weight: bold; font-size: 16px; border-radius: 14px; padding: 15px; margin-top: 6px; border: 0; font-family: 'Arimo'; cursor: pointer; }
     .cta.sec { background: var(--md-card); color: var(--md-blue); border: 1.5px solid var(--md-line); } .cta:disabled { opacity: .5; }
@@ -211,7 +214,8 @@
     }
     const { marcarEntregado } = await import('./envios.js');   // «Entregado» único (auditoría 2026-11-12); en demo recibe el Firestore simulado
     const { etiquetaTrabajo } = await import('./estados.js');
-    const { restoPorRecoger, partesTxt } = await import('./partes.js');   // qué recoger por partes (2026-11-24)
+    const { restoPorRecoger, partesTxt } = await import('./partes.js');
+    const { pendientesChofer, resumenParaBuscar } = await import('./chofer-pendientes.js');   // lo que hay que BUSCAR, por parada (2026-11-28)   // qué recoger por partes (2026-11-24)
 
     // Ayudantes (Emerson) y no encargados (Roosevelt) también entran (Dylan 2026-11-12: «que puedan ver el programa del día cada
     // día»): ven SOLO «Mi plan» (informe del Coordinador con sus líneas, lo previsto a su nombre, lo que les falta cerrar); el parte
@@ -519,19 +523,11 @@
         if (soyChofer()) {
             const lugarDe = (o) => [o.cliente, o.obra].filter(Boolean).join(' — ');
             ordersCache.filter(o => esMioPedido(o) && o.entregado !== true && o.enRuta === true).forEach(o => items.push({ ref: 'order:' + o.id, ico: '🚚', label: 'Entregar: ' + lugarDe(o), sub: fechaCorta(o.fechaEnRuta) ? 'en ruta desde ' + fechaCorta(o.fechaEnRuta) : '', tag: '', cl: '' }));
-            // Pedidos de fábrica listos (o con resto por recoger): qué partes recoger, no solo «cargar» (Dylan 2026-11-24, videos de Wilson).
-            ordersCache.filter(o => esMioPedido(o) && o.docType !== 'COMPRA_DIRECTA' && o.enRuta !== true && ['listo_para_cargar', 'parcialmente_listo'].includes(o.status) && (o.entregado !== true || restoPorRecoger(o).length)).forEach(o => {
-                const resto = restoPorRecoger(o); const que = resto.length ? partesTxt(o, resto) : '';
-                items.push({ ref: 'order:' + o.id, ico: '📦', label: (o.entregado === true ? 'Recoger el resto: ' : 'Cargar: ') + lugarDe(o), sub: [que ? 'recoger ' + que : '', fechaCorta(o.fechaListoParaCargar) ? 'listo desde ' + fechaCorta(o.fechaListoParaCargar) : ''].filter(Boolean).join(' · '), tag: '', cl: '' });
-            });
-            // Compras directas: UNA línea por parada (proveedor) con lo que hay que buscar ahí, en vez de una por compra.
-            const paradas = new Map();
-            ordersCache.filter(o => esMioPedido(o) && o.docType === 'COMPRA_DIRECTA' && o.enRuta !== true && o.entregado !== true && ['listo_para_cargar', 'parcialmente_listo'].includes(o.status)).forEach(o => {
-                const k = String(o.proveedor || 'Proveedor sin indicar').trim().toLowerCase(); if (!paradas.has(k)) paradas.set(k, { nombre: o.proveedor || 'Proveedor sin indicar', ids: [], que: [] });
-                const pa = paradas.get(k); pa.ids.push(o.id); pa.que.push(String(o.descripcion || o.cliente || '').replace(/\s+/g, ' ').trim().slice(0, 60) + (o.cliente ? ' (' + o.cliente + ')' : ''));
-            });
-            [...paradas.entries()].forEach(([k, pa]) => items.push({ ref: 'parada:' + k, ico: '🛒', label: 'Parada ' + pa.nombre + ': ' + pa.ids.length + ' cosa' + (pa.ids.length > 1 ? 's' : '') + ' que buscar', sub: pa.que.join(' · '), tag: '', cl: '', ids: pa.ids }));
-            solChofer.forEach(x => items.push({ ref: 'sol:' + x.id, ico: '🛒', label: 'Comprar / retirar: ' + (x.itemNombre || x.itemTipo || x.texto || 'material') + (x.cantidad ? ' × ' + x.cantidad + ' ' + (x.unidad || '') : ''), sub: x.proveedor && x.proveedor.nombre ? x.proveedor.nombre : '', tag: '', cl: '' }));
+            // Todo lo que hay que BUSCAR (pedidos listos en fábrica, restos, compras directas y material del equipo) va en UNA sola
+            // línea «Pedidos por buscar», aparte y arriba del plan, que abre Transportes (Dylan 2026-11-28: «no deben aparecer los pedidos
+            // detallados, solo una línea; no debe estar mezclado con lo demás»). El detalle, por parada, vive en Transportes.
+            const rb = resumenParaBuscar(pendientesChofer(ordersCache.filter(o => esMioPedido(o)), solChofer));
+            if (rb.total) items.push({ ref: 'buscar', ico: '🚚', label: 'Pedidos por buscar', sub: rb.txt, tag: '', cl: '', buscar: true });
         }
         // Sin duplicados (dos pedidos de la misma obra listos = una línea).
         const vistos = new Set();
@@ -565,12 +561,14 @@
         const lineasMias = inf ? (inf.cuerpo || '').split('\n').filter(l => /^\s*[-•]/.test(l) && !/^\s*[-•]\s*Ayer\b/i.test(l) && new RegExp('\\b' + nombre + '\\b', 'i').test(l)).map(l => l.replace(/^\s*[-•]\s*/, '').replace(new RegExp('^' + nombre + '(\\s*\\+\\s*[^→:]+)?\\s*(,\\s*al terminar)?\\s*→\\s*', 'i'), '')).filter(l => !/no mand[oó] (el )?parte|no verificad|sin verificar|¿|registrad[oa]|confirme|pendiente que dylan|ver a\d/i.test(l)).map(l => l.replace(/\s*[—–-]?\s*\(?ver a\d+\)?\.?/gi, '').trim()).filter(Boolean).slice(0, 5) : [];   // frases para gerencia («no mandó parte», «ver A2», preguntas) no van al teléfono de Wilson (2026-11-24)
         const dotDe = (it) => it.cl === 'rojo' ? 'red' : (it.cl === 'amb' ? 'gray' : '');
         const planHtml = (lineasMias.length ? lineasMias.map(l => { const i = l.indexOf(':'); const t = i > 0 && i < 70 ? l.slice(0, i) : l; const d = i > 0 && i < 70 ? l.slice(i + 1).trim() : ''; return `<div class="li"><span class="dot"></span><span class="tx">${esc(t)}${d ? `<small>${esc(d)}</small>` : ''}</span></div>`; }).join('') : '')
-            + plan.filter(it => !it.opcional && !lineasMias.some(l => l.toLowerCase().includes((it.label.split(' — ').pop() || '').toLowerCase().slice(0, 12)))).map(it => `<div class="li"><span class="dot ${dotDe(it)}"></span><span class="tx">${esc(it.label.replace(/^(Entregar|Cargar|Comprar \/ retirar): /, (m) => m))}${(it.sub || it.tag) ? `<small>${esc([it.tag, it.sub].filter(Boolean).join(' · '))}</small>` : ''}</span></div>`).join('');
+            + plan.filter(it => !it.opcional && !it.buscar && !lineasMias.some(l => l.toLowerCase().includes((it.label.split(' — ').pop() || '').toLowerCase().slice(0, 12)))).map(it => `<div class="li"><span class="dot ${dotDe(it)}"></span><span class="tx">${esc(it.label.replace(/^(Entregar|Cargar|Comprar \/ retirar): /, (m) => m))}${(it.sub || it.tag) ? `<small>${esc([it.tag, it.sub].filter(Boolean).join(' · '))}</small>` : ''}</span></div>`).join('');
         const regHtml = reg.map(r => `<div class="li"><span class="dot ${r.tipo === 'inst' ? 'gray' : 'red'}"></span><span class="tx">${r.titulo}<small>${esc(r.sub)}</small></span>${r.href ? `<a class="act" href="${r.href}">${esc(r.accion)}</a>` : `<button class="act" onclick="${r.fn}">${esc(r.accion)}</button>`}</div>`).join('');
         const ultimoAviso = avisos[0];
         const viejos = plan.filter(it => it.opcional);
         const viejosHtml = viejos.length ? `<details class="mas" style="margin-top:10px"><summary>Pendientes antiguos (${viejos.length}) · toca para cerrarlos</summary>${viejos.map(it => `<div class="li"><span class="dot gray"></span><span class="tx">${esc(it.label)}<small>${esc([it.tag, it.sub].filter(Boolean).join(' · '))}</small></span></div>`).join('')}</details>` : '';
-        box.innerHTML = `<div class="card" id="plan-box"><h3>Tu plan de hoy</h3>${planHtml || `<p style="margin:0;color:var(--md-mut)">Nada agendado a tu nombre${inf ? '' : ' todavía. El informe del Coordinador llega a las 7:50'}.</p>`}${viejosHtml}${inf ? `<button class="sheet-link" onclick="verInforme('${inf.id}')">Ver el informe completo ›</button>` : ''}</div>`
+        const buscar = plan.find(it => it.buscar);
+        const buscarHtml = buscar ? `<a class="card buscar-card" href="chofer.html"><div class="bc-t">🚚 Pedidos por buscar</div><div class="bc-s">${esc(buscar.sub)}</div><div class="bc-a">Abrir Transportes ›</div></a>` : '';
+        box.innerHTML = buscarHtml + `<div class="card" id="plan-box"><h3>Tu plan de hoy</h3>${planHtml || `<p style="margin:0;color:var(--md-mut)">Nada agendado a tu nombre${inf ? '' : ' todavía. El informe del Coordinador llega a las 7:50'}.</p>`}${viejosHtml}${inf ? `<button class="sheet-link" onclick="verInforme('${inf.id}')">Ver el informe completo ›</button>` : ''}</div>`
             + (reg.length ? `<div class="card" id="cerrar-box"><h3>Te falta cerrar</h3>${regHtml}</div>` : '')
             + (ultimoAviso ? `<div class="card" id="aviso-box"><h3>Del Coordinador</h3><div class="li"><span class="dot ok"></span><span class="tx">${esc(ultimoAviso.asunto || 'Aviso')}<small>${esc((ultimoAviso.cuerpo || '').split('\n').filter(Boolean)[0] || '').slice(0, 120)}</small></span><button class="act" onclick="verInforme('${ultimoAviso.id}')">Leer</button></div></div>` : '');
         if (inf && lineasMias.length) acusar(inf);   // sus líneas ya están a la vista
@@ -612,7 +610,7 @@
         const esHoy = parteActual.fecha === hoyStr();
         if (esHoy && !(parteGuardado && parteGuardado.resumen)) { const ya = new Set(resumenActual.items.map(i => i.ref)); planDeHoy().forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); }); }
         const act = document.activeElement; if (act && (p1.contains(act) || p2.contains(act)) && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT')) return;
-        const tipoDe = (ref) => ref.startsWith('inst:') ? ((instCache.find(j => 'inst:' + j.id === ref) || {}).tipoTrabajo || 'instalación').replace(/_/g, ' ') : ref.startsWith('order:') || ref.startsWith('parada:') ? 'Transporte' : ref.startsWith('sol:') ? 'Material' : 'Recordatorio';
+        const tipoDe = (ref) => ref.startsWith('inst:') ? ((instCache.find(j => 'inst:' + j.id === ref) || {}).tipoTrabajo || 'instalación').replace(/_/g, ' ') : ref.startsWith('order:') || ref.startsWith('parada:') || ref === 'buscar' ? 'Transporte' : ref.startsWith('sol:') ? 'Material' : 'Recordatorio';
         // Las OBRAS (trabajos de Instalación) no se marcan «hecho / no»: se cierran o se pausan con fecha de regreso. Dylan 2026-11-12:
         // «hoy llegan, pulsan retomar, hacen lo que se debe hacer y antes de irse marcan terminado o vuelven otro día»; al enviar el
         // parte, el sistema aplica el estado a la obra (ver aplicarObras). Lo demás (entregas, recordatorios, material) sigue con ✓ / No.

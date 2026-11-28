@@ -3800,6 +3800,45 @@ atiende» (admin). Proveedores con WhatsApp = `rrhhConfig/contratistasExternos.l
   `pedido_proveedor` (cotización anulada, cita `daliVu…` cerrada), puntas PH2 → `pedida` con 2 cajas (inventario: empaque caja × 10).
   Guía `guia-inventario-03`, apartado «CORREGIR UN ERROR». Sin cambios en functions.
 
+### Pedidos de material: tres caminos y «Para buscar» por parada (2026-11-28)
+
+Dylan: «los pedidos que hace Roosevelt aparecen en Mi día; deberían aparecer en "Tienes cosas para buscar" junto con las compras
+directas, es el mismo proceso (un pedido a buscar o ir a comprar); y administración debe poder elegir comprarlo nosotros (Inés en el
+supermercado)». Y tras la maqueta: «en Mi día no deben aparecer los pedidos detallados, solo una línea "Pedidos por buscar" arriba,
+apartada, que lleva a Transportes». Maqueta validada: https://claude.ai/artifact/KR2cUhJaeguacFiA2Tvby9.
+- **Una pregunta por pedido en «Pedida», «¿Cómo se consigue?»** (`accionesHTML` en `ops/solicitudes-material.js`): 📲 Proveedor
+  (WhatsApp, como siempre) · 🚚 **Lo busca el chofer** (`solForm(id,'chofer')`: el sitio es OBLIGATORIO → `s.parada {id, nombre, alias[],
+  por, fechaISO}`; `paradaOpciones(provs, def)` = proveedores de `contratistasExternos` + «Otro sitio…» + «Donde él vea»
+  (`PARADA_LIBRE`); `paradaDesde(valor, provs, otro)` nombra la parada como la EMPRESA («Jaraba Import») y deja el nombre de la persona
+  como alias; preselección = `proveedorPorDefecto` del inventario o el proveedor ya pedido) · 🏢 **Lo compra la oficina** (estado NUEVO
+  `oficina`, `solForm(id,'oficina')` → `s.compraOficina {email, nombre, lugar, por, fechaISO}` + `atiende` = la responsable; quién =
+  `getPersonas` de `montarAcciones` (lista `compras` de «⚙️ Quién atiende» con nombres de `equipo`, quien decide preseleccionado)) ·
+  ✖ No se compra. Varios a la vez: barra de selección con 📲 / 🚚 (`abrirLote('chofer')` pide la parada, `pasarVariosAlChofer(ids, nota,
+  usuario, parada)`) / 🏢 (`abrirLote('oficina')`, `compraOficinaVarios(ids, persona, lugar, usuario)`).
+- **Estado `oficina`** («La compra la oficina», `#1e7d4f`): en `ESTADOS`/`ABIERTOS` (10 justos para el `in`), tarjeta con «✅ Ya lo compré»
+  (mismo formulario `entregada`: inventario convertido, precio, factura; guarda `compradoPor`) y «🚚 Mejor lo busca el chofer» (vuelve al
+  camino 2 con parada y deja `compraOficinaDeshecha`). `materialDeOficina(sols, email)` alimenta el bloque **«🛍️ Te toca comprar»**
+  arriba del tablero (`#toca-comprar` en `solicitudes-material.html`, `tocaComprado(id)` abre el formulario de la tarjeta); KPI «Compra la
+  oficina» y filtros «🙋 Por decidir» / «🏢 Compra la oficina». Push (`solicitudMaterialPush`): `oficina` → UN aviso por lote a
+  `compraOficina.email` («🏢 Te toca comprar…»), nunca al que decidió si es la misma persona; `chofer` dice la parada. Lo de la oficina
+  NUNCA sale en Transportes, la banda ni Mi día.
+- **Transportes (`ops/chofer.html`)**: `matChofer` (onSnapshot `estado == 'chofer'`) entra en «🛒 Para buscar» con `paradasParaBuscar(compras,
+  material)` de `ops/chofer-pendientes.js`: compras directas (`orders.proveedor`, texto libre) y material (`parada.nombre` + `alias`, o el
+  proveedor pagado: `paradaMaterial`) caen en la MISMA parada si comparten una palabra significativa del sitio (≥ 4 letras, sin «import»,
+  «ferretería»… `GENERICAS`): «jaraba» ↔ «Edwin Jaraba (Jaraba Import)». Tarjeta `materialCardHTML` (qué × cuánto, quién pidió, «ya pagado»
+  o «comprar y traer la factura», adjuntos con `fotos.js`, un solo botón «✅ Lo traje» → `solForm(id,'entregada')` de `montarAcciones`); sin
+  «En ruta» (no es un viaje); el botón de parada «En ruta con las N compras» solo cuenta compras. «En espera (N)» suma el material.
+  `pendientesChofer(orders, material)` → `r.material`; `resumenParaBuscar(p)` → «6 cosas en 3 paradas: Jaraba, Suplax, Euroamerica · 1 resto…».
+- **Banda de Instalación**: `resumenParaBuscar` + detalle «3 compras directas · 2 pedidos de material del equipo»; SIEMPRE abre Transportes
+  (se quitó el desvío a `solicitudes-material.html`). **Mi día**: `planDeHoy` ya no mete compras por parada, «Cargar/Recoger el resto» ni
+  «Comprar / retirar» sueltos: un solo ítem `{ref:'buscar', buscar:true}` que `renderMiDiaAhora` pinta como tarjeta `.buscar-card` («🚚 Pedidos
+  por buscar · N cosas en M paradas…») ARRIBA del plan, enlazada a `chofer.html`; en «Cerrar el día» es una línea Hecho/No; `tipoDe('buscar')`
+  = Transporte. «Entregar: obra» (en ruta) sigue en el plan. Coordinador: consulta también `chofer`/`oficina`, campos `donde`, `compra`,
+  `desdeDecision`; alerta `oficina` > 3 días. `listaChoferTxt` lleva la parada. Guía `guia-inventario-03` («CAMBIOS DEL 28/11/2026»).
+  Probado con Firestore simulado por import map (`ops/_prueba-material.html`, `_stub-fs.js`, `_stub-fb.js`, borrados): 32 comprobaciones
+  (tres caminos, parada obligatoria, lote, paradas mezcladas, «Lo traje» con inventario y vencimiento, «Ya lo compré», oficina → chofer).
+  Deploy de functions pendiente de Dylan (`solicitudMaterialPush`, `coordinadorInformeDiario`, `coordinadorInformeAhora`).
+
 ### Trabajos con Claude a medias (`sesionesClaude`, 2026-11-01)
 
 Dylan: «empiezo algo en una sesión de Claude y lo dejo varios días sin retomar, no es sostenible». `herramientas/sesiones-claude/sync.js`
