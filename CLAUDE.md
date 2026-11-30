@@ -3855,6 +3855,22 @@ trabajo (`jobsDeOrden`) o la pestaña «Por agendar» con la tarjeta `#ord-<id>`
 `sw.js` (área cuaderno) abre la URL tal cual (`clients.openWindow`), no se tocó. Probado el render de la tarjeta con el código real
 (`ops/_prueba-tarjeta.html`, borrada). Deploy pendiente: `enviarNotificacionPedido`, `enviarNotificacionComentarioInstalacion`.
 
+### Instalación: reabrir con tres salidas, casilla limpia al enviar y banda de mensajes fina (2026-11-30)
+
+Dylan (obra Steve y Alain, captura desde el teléfono): «al reabrir solo permite "por empezar"; debe proponer en proceso o por fallos a
+rectificar», «la línea roja de mensajes pendientes no debería estar aquí: en la página principal del Panel, o una línea fina arriba»,
+«después de enviar un texto se me queda escrito». En `ops/instalacion.html`: (1) en «Más opciones» de un trabajo completado,
+`.reabrir-opts` «↩ Reabrir la obra como: ▶ En proceso · 🔧 Por fallos a rectificar · ⏳ Por empezar» → `reabrirJob(id, modo)`:
+confirm (o `prompt` «¿Qué hay que rectificar?»), `cambiarEstado(id, estado, true)` (limpia validación y devuelve los pedidos que ese trabajo
+cerró, como siempre) + `reabiertoMotivo` ('en proceso' | 'rectificacion' | 'por empezar'), fecha de hoy + `retomas` (`desde:'reabrir'`) e
+`inicioReal` si faltaba para los dos primeros, `fecha:null`/`sin_fecha` para el tercero; «rectificar» guarda `rectificacion {texto, por,
+fechaISO}`, un movimiento `estado:'rectificacion'` y crea la misión «Rectificar: …» (`misionAgregar`); `fechaTxtJob` antepone «🔧 Reabierta
+por fallos a rectificar: …» mientras la obra siga abierta (`fechaTxtJobBase` es la de antes). (2) `hiloEnviar` vacía la casilla y los
+borradores ANTES de `await updateDoc` (con LTE el snapshot local repintaba la tarjeta con el borrador antes de la confirmación y el
+texto «se quedaba»); si el envío falla, el texto y las fotos pendientes vuelven a la casilla. (3) `ops/mensajeria-widget.js`: `enPanel`
+(`/ops/` o `/ops/index.html`) → banda roja grande como antes; en cualquier otra pantalla `#msg-top.fina` (22 px, sin salto ni parpadeo,
+`body.msg-top-fina`). Sin cambios de servidor ni reglas.
+
 ### Trabajos con Claude a medias (`sesionesClaude`, 2026-11-01)
 
 Dylan: «empiezo algo en una sesión de Claude y lo dejo varios días sin retomar, no es sostenible». `herramientas/sesiones-claude/sync.js`

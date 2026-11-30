@@ -26,6 +26,8 @@ const sanitKey = (email) => String(email || '').toLowerCase().replace(/[.@]/g, '
 
 // No mostrar el botón en la propia pantalla de mensajes (sería redundante).
 const enMensajes = /\/mensajes\.html$/.test(location.pathname);
+// La banda roja grande (salta y parpadea) solo en la página principal del Panel; en el resto, línea fina (Dylan 2026-11-30).
+const enPanel = /\/ops\/(index\.html)?$/.test(location.pathname);
 
 let btn, badge, top;
 function inyectar() {
@@ -56,6 +58,11 @@ function inyectar() {
         @keyframes msgTopJump { 0%, 60%, 100% { transform: translateY(0); } 15% { transform: translateY(-7px) scale(1.15); } 30% { transform: translateY(0); } 45% { transform: translateY(-3px); } }
         @media (prefers-reduced-motion: reduce) { #msg-top, #msg-top .ico { animation: none; } }
         body.msg-top-on { padding-top: 44px !important; }
+        /* Fuera del Panel (Dylan 2026-11-30: «una línea fina arriba del todo para no tomar tanto espacio»): 22 px, sin salto ni parpadeo. */
+        #msg-top.fina { padding: 3px max(12px, env(safe-area-inset-right, 0px)) 3px max(12px, env(safe-area-inset-left, 0px)); font-size: 12px; gap: 6px; box-shadow: none; animation: none; min-height: 22px; }
+        #msg-top.fina .ico { animation: none; font-size: 13px; }
+        #msg-top.fina .cta { display: none; }
+        body.msg-top-fina { padding-top: 22px !important; }
         `;
         document.head.appendChild(st);
     }
@@ -78,7 +85,9 @@ function setBadge(n) {
     if (top) {
         top.innerHTML = n > 0 ? `<span class="ico">✉️</span><span>${n} nuevo${n === 1 ? '' : 's'} mensaje${n === 1 ? '' : 's'} en Mensajería</span><span class="cta">· toca para leer</span>` : '';
         top.classList.toggle('show', n > 0);
-        document.body.classList.toggle('msg-top-on', n > 0);
+        top.classList.toggle('fina', !enPanel);
+        document.body.classList.toggle('msg-top-on', n > 0 && enPanel);
+        document.body.classList.toggle('msg-top-fina', n > 0 && !enPanel);
     }
 }
 

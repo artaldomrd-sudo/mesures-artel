@@ -101,6 +101,9 @@
     .admin-row button { padding: 8px 12px; border: none; border-radius: 7px; font-weight: bold; cursor: pointer; font-family: 'Arimo'; font-size: 12.5px; min-height: 38px; }
     .btn-editar { background: var(--artal-blue); color: #fff; } .btn-eliminar { background: #e74c3c; color: #fff; }
     .btn-reabrir { background: transparent; color: var(--artal-blue); border: 1.5px solid var(--artal-blue) !important; }
+    /* Reabrir (Dylan 2026-11-30, obra Steve y Alain): tres salidas en vez de solo «por empezar» */
+    .reabrir-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+    .reabrir-opts > span { font-size: 12.5px; color: #556; width: 100%; }
     .reprog-row { display: none; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
     .reprog-row input { padding: 8px; border: 1.5px solid #ddd; border-radius: 7px; font-family: 'Arimo'; font-size: 12.5px; min-height: 38px; }
 
@@ -788,6 +791,11 @@
         return cell >= d0(ini) && cell <= d0(jobSpanFin(j));
     }
     function fechaTxtJob(j) {
+        const base = fechaTxtJobBase(j);
+        if (j.estado !== 'completado' && j.reabiertoMotivo === 'rectificacion' && j.rectificacion && j.rectificacion.texto) return `🔧 Reabierta por fallos a rectificar: ${esc(j.rectificacion.texto)} · ${base}`;
+        return base;
+    }
+    function fechaTxtJobBase(j) {
         const ini = jobDate(j);
         const fmt = (d) => d.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
         // En proceso (usuario 2026-10-01): se dice desde cuándo empezaron y, si falta terminar, cuándo vuelven.
@@ -1062,7 +1070,7 @@
             ${(puedeCambiarEstado && (!hist || esOficina)) ? `
             <details class="mas" ${esOficina ? 'open' : ''}><summary>Más opciones</summary>
             <div class="admin-row">
-                ${estado === 'completado' ? `<button class="btn-reabrir" onclick="cambiarEstado('${j.id}', 'pendiente')">↩ Reabrir</button>` : `
+                ${estado === 'completado' ? `<div class="reabrir-opts"><span>↩ Reabrir la obra como:</span><button class="btn-reabrir" onclick="reabrirJob('${j.id}','proceso')">▶ En proceso</button><button class="btn-reabrir" onclick="reabrirJob('${j.id}','rectificar')">🔧 Por fallos a rectificar</button><button class="btn-reabrir" onclick="reabrirJob('${j.id}','pendiente')">⏳ Por empezar</button></div>` : `
                 <select onchange="cambiarEstado('${j.id}', this.value)">
                     ${ESTADOS_TRABAJO_SEL.map(k => `<option value="${k}" ${k === estado ? 'selected' : ''}>${ESTADO_TRABAJO[k]}</option>`).join('')}
                 </select>
@@ -2008,6 +2016,31 @@
         if (cand.length !== 1) return cand.length ? cand.sort((a, b) => { const fa = (a.data.fecha && a.data.fecha.toMillis) ? a.data.fecha.toMillis() : 0, fb = (b.data.fecha && b.data.fecha.toMillis) ? b.data.fecha.toMillis() : 0; return fb - fa; })[0] : null;
         return cand[0];
     }
+    // Reabrir un trabajo completado (Dylan 2026-11-30: «al reabrir solo permite "por empezar"; debe proponer en proceso o por fallos a
+    // rectificar»). 'proceso' → en_proceso con fecha de hoy (sale en Hoy en obra); 'rectificar' → en_proceso + lo que hay que rectificar
+    // como misión pendiente y marca `reabiertoMotivo:'rectificacion'` (la cabecera del trabajo lo dice); 'pendiente' → por empezar, sin fecha.
+    window.reabrirJob = async function (id, modo) {
+        const j = allJobs.find(x => x.id === id); if (!j) return;
+        const lugar = [j.cliente, j.obra].filter(Boolean).join(' — ') || 'este trabajo';
+        let texto = '';
+        if (modo === 'rectificar') {
+            texto = String(prompt('¿Qué hay que rectificar en «' + lugar + '»? (queda como misión pendiente de la obra)') || '').trim();
+            if (!texto) return;
+        } else if (!confirm(modo === 'proceso' ? `¿Reabrir «${lugar}» como obra EN PROCESO (con fecha de hoy)?` : `¿Reabrir «${lugar}» como POR EMPEZAR (sin fecha)?`)) return;
+        const estado = modo === 'pendiente' ? 'pendiente' : 'en_proceso';
+        await cambiarEstado(id, estado, true);
+        const extra = { reabiertoMotivo: modo === 'rectificar' ? 'rectificacion' : (modo === 'proceso' ? 'en proceso' : 'por empezar') };
+        if (modo === 'pendiente') { extra.fecha = null; extra.modoFecha = 'sin_fecha'; }
+        else { extra.fecha = new Date(); if (!j.inicioReal) extra.inicioReal = serverTimestamp(); extra.retomas = arrayUnion({ fecha: new Date().toISOString(), por: usuario.nombre, desde: 'reabrir' }); }
+        if (modo === 'rectificar') extra.rectificacion = { texto, por: usuario.nombre, email: usuario.email, fechaISO: new Date().toISOString() };
+        try {
+            await updateDoc(doc(db, 'instalaciones', id), extra);
+            if (modo === 'rectificar') {
+                await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: id, cliente: j.cliente || '', obra: j.obra || '', estado: 'rectificacion', nota: texto, por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
+                await misionAgregar(id, 'Rectificar: ' + texto);
+            }
+        } catch (e) { alert('Se reabrió, pero no se pudo guardar el detalle: ' + errorHumano(e)); }
+    };
     window.cambiarEstado = async function (id, estado, yaConfirmado) {
         const j = allJobs.find(x => x.id === id) || {};
         const lugar = [j.cliente, j.obra].filter(Boolean).join(' — ') || 'este trabajo';
@@ -2309,13 +2342,18 @@
             const upd = { comentariosInstalador: nuevo, ['leidoPor.' + claveEmail(usuario.email)]: nuevo.length };
             if (nuevas.length) upd.fotos = (Array.isArray(d.fotos) ? d.fotos : []).concat(nuevas);   // también a la galería de la obra
             if (esOficina) upd.comentariosInstaladorAtendidos = nuevo.length;  // contestar = atendido en el Panel
-            await updateDoc(doc(db, col, id), upd);
+            // La casilla se vacía YA (Dylan 2026-11-30: «después de enviar el texto se me queda escrito»): con LTE el snapshot local
+            // repintaba la tarjeta con el borrador antes de que el servidor confirmara. Si el envío falla, el texto vuelve a la casilla.
             delete hiloBorradores[key]; delete hiloPend[key];
             const ta2 = document.getElementById(key); if (ta2) ta2.value = '';
             const box = document.getElementById('hilo-pend-' + col + '-' + id); if (box) box.innerHTML = '';
+            await updateDoc(doc(db, col, id), upd);
         } catch (e) {
             // Cliente apagado por Safari (segundo plano): se guarda el texto, se recarga y al volver queda en la casilla (Dylan 2026-11-20).
             if (clienteTerminado(e)) { try { sessionStorage.setItem('artal_hilo_reintento', JSON.stringify({ col, id, texto, t: Date.now() })); } catch (_) { } if (reconectar()) return; }
+            hiloBorradores[key] = texto; if (files.length) hiloPend[key] = files;
+            const ta3 = document.getElementById(key); if (ta3) ta3.value = texto;
+            const box2 = document.getElementById('hilo-pend-' + col + '-' + id); if (box2) box2.innerHTML = hiloPendHTML(col, id);
             alert('No se pudo enviar: ' + errorHumano(e));
         }
         finally { if (btn) { btn.disabled = false; btn.textContent = 'Enviar ➤'; } }
