@@ -3907,6 +3907,10 @@ vencimiento, venta ni margen (solo Costo para admin), dice «Cantidad» en vez d
 mínimo, precio de venta) con `modoHerramientaNuevo()` (llamado desde `onNuevoCatChange`), «Costo (lo que costó la herramienta)»,
 «Cantidad» y «Marca / modelo (opcional)» en vez de Color; el formulario EDITAR oculta unidad/empaques/mínimo/vencimiento. Probado con
 la copia simulada: alta de «Taladro inalámbrico — Makita 18V» desde el bulto (queda `subgrupo` = equipo, `subgrupo2:'bulto'`, venta 0).
+**Nota del bulto (mismo día, Dylan: «costo total del bulto + contenido»)**: `resumenBulto(items)` → cantidad de herramientas (suma de
+`cantidad`), costo total (`costo × cantidad`, solo admin/encargado) y nombres («Martillo ×2 · Taladro Makita»); `tileHTML` admite un 5º
+parámetro `descPropia`: el cuadro de cada equipo (nivel 2) y el cuadro «Bulto de herramientas» (nivel 3) lo muestran, y dentro del bulto
+va la caja amarilla `.bulto-nota` arriba de la foto. Probado con la copia simulada (dos bultos).
 
 ### Inventario: fecha de vencimiento por lote (2026-11-11)
 

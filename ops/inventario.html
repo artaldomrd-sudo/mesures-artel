@@ -93,6 +93,9 @@
     .inv-cat-tile.add-tile { border: 2px dashed #b8cbe0; box-shadow: none; background: #f7fafd; }
     /* Bulto de herramientas (2026-11-30): acciones rápidas y modal «Meter herramientas al bulto» */
     .bulto-acc { margin: 0 0 14px; }
+    .bulto-nota { background: #fff8e1; border: 1.5px solid #f1c40f; border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; }
+    .bulto-nota .bn-t { font-size: 14px; color: #5a4a00; }
+    .bulto-nota .bn-c { font-size: 12.5px; color: #556; margin-top: 4px; line-height: 1.45; }
     .bulto-acc .btn-primaria { margin-bottom: 8px; }
     .bulto-sec { display: block; width: 100%; background: #fff; color: var(--artal-blue); border: 2px solid var(--artal-blue); border-radius: 12px; padding: 11px 12px; font-family: 'Arimo'; font-weight: bold; font-size: 14px; cursor: pointer; min-height: 44px; }
     .bl-tit { font-size: 12px; font-weight: bold; color: #667; text-transform: uppercase; letter-spacing: .4px; margin: 6px 0 4px; }
@@ -980,14 +983,22 @@
         }
 
         // Un cuadro (mismo estilo en todos los niveles). `onclick` cambia según el nivel.
-        const tileHTML = (onclick, label, emoji, items) => {
+        const tileHTML = (onclick, label, emoji, items, descPropia) => {
             const sin = items.filter(sinStockDe).length, bajo = items.filter(bajoMinimoDe).length;
             const alertas = [sin ? `${sin} sin stock` : '', bajo ? `${bajo} bajo mínimo` : ''].filter(Boolean).join(' · ');
             return `<div class="card-link inv-cat-tile" onclick="${onclick}">
                 <div class="emoji">${emoji}</div>
                 <div class="title">${esc(label)}</div>
-                <div class="desc">${items.length} ítem(s)${alertas ? ` · <span style="color:#c0392b;font-weight:bold">${alertas}</span>` : ''}</div>
+                <div class="desc">${descPropia != null ? descPropia : `${items.length} ítem(s)${alertas ? ` · <span style="color:#c0392b;font-weight:bold">${alertas}</span>` : ''}`}</div>
             </div>`;
+        };
+        // Resumen de un bulto (Dylan 2026-11-30: «nota en la vista general del bulto del costo total + contenido»): cuántas herramientas,
+        // cuánto costaron en total (costo × cantidad; solo lo ve admin/encargado) y qué hay dentro.
+        const resumenBulto = (items) => {
+            const n = items.reduce((a, it) => a + (Number(it.cantidad) || 0), 0);
+            const costo = items.reduce((a, it) => a + (Number(it.costo) || 0) * (Number(it.cantidad) || 0), 0);
+            const nombres = items.map(it => (it.tipo || '') + ((Number(it.cantidad) || 0) > 1 ? ' ×' + it.cantidad : '')).filter(Boolean);
+            return { n, costo, nombres, html: items.length ? `<b>${n}</b> herramienta${n === 1 ? '' : 's'}${esAdmin ? ` · costo total <b>${money(costo)}</b>` : ''}<br><span style="color:#556">${esc(nombres.join(' · '))}</span>` : 'Vacío' };
         };
         const volverInv = '<button class="btn-back-cat" onclick="cerrarCat()">← Volver al inventario</button>';
 
@@ -998,7 +1009,7 @@
                 if (!subSel) {
                     // Nivel 2: cuadros de sub-sección (mismo grid de 3 columnas).
                     const renombrar = (esAdmin && sd.esCustom) ? ` <button class="btn-back-cat" onclick="renombrarCategoria('${esc(catSel)}')">✏ Renombrar</button>` : '';
-                    const tiles = sd.defs.map(d => tileHTML(`abrirSub('${esc(d.key)}')`, d.label, d.icon || d.emoji, d.items));
+                    const tiles = sd.defs.map(d => { const hb = d.hijos && d.hijos.find(h => h.key === 'bulto'); return tileHTML(`abrirSub('${esc(d.key)}')`, d.label, d.icon || d.emoji, d.items, hb ? `🎒 ${resumenBulto(hb.items).html}` : null); });
                     const esHerrNivel = /herramient/i.test(sd.titulo || '');
                     if (esAdmin) tiles.push(esHerrNivel
                         ? `<div class="card-link inv-cat-tile add-tile" onclick="nuevoBulto('${esc(catSel)}')"><div class="emoji">🎒</div><div class="title">Nuevo bulto</div><div class="desc">Un equipo nuevo con su bulto de herramientas</div></div>`
@@ -1017,7 +1028,7 @@
                                 const f = bultos[subSel] && bultos[subSel].fotos && bultos[subSel].fotos[0];
                                 visual = f ? `<img src="${esc(f.url)}" style="width:50px;height:50px;object-fit:cover;border-radius:10px;display:block">` : (h.emoji || '🎒');
                             }
-                            return tileHTML(`abrirSub2('${esc(h.key)}')`, h.label, visual, h.items);
+                            return tileHTML(`abrirSub2('${esc(h.key)}')`, h.label, visual, h.items, h.key === 'bulto' ? resumenBulto(h.items).html : null);
                         });
                         container.innerHTML = `${volverSub}<h2 class="section-title" style="margin:12px 0 10px">${d.emoji} ${esc(d.label)}</h2><div class="inv-grid">${tiles.join('')}</div>`;
                         actualizarSeedBtns(); return;
@@ -1034,7 +1045,9 @@
                         // Dylan 2026-11-30: lo normal es una herramienta NUEVA (precio y marca propios) → botón principal; traer una que ya
                         // existe en otro bulto o en Comunes es el caso raro → botón secundario, del mismo tamaño para que se vea.
                         const acciones = esAdmin ? `<div class="bulto-acc"><button class="btn-primaria" onclick="abrirNuevoItem()">➕ Herramienta nueva en este bulto</button><button class="bulto-sec" onclick="abrirMeterAlBulto()">📥 Traer una que ya existe (Comunes u otro equipo)</button></div>` : '';
-                        fotoBulto = `<div style="margin:0 0 14px">${fotosThumbsHTML(b.fotos, { coleccion: 'bultosHerramientas', id: subSel, puedeBorrar: esAdmin })}${fotoAddBtnHTML({ coleccion: 'bultosHerramientas', id: subSel, label: '📷 Foto del bulto' })}</div>${acciones}`;
+                        const rb = resumenBulto(itemsH);
+                        const notaBulto = `<div class="bulto-nota"><div class="bn-t">${rb.n ? `<b>${rb.n}</b> herramienta${rb.n === 1 ? '' : 's'} en el bulto` : 'Bulto vacío'}${esAdmin && rb.n ? ` · costo total <b>${money(rb.costo)}</b>` : ''}</div>${rb.nombres.length ? `<div class="bn-c">${esc(rb.nombres.join(' · '))}</div>` : ''}</div>`;
+                        fotoBulto = `${notaBulto}<div style="margin:0 0 14px">${fotosThumbsHTML(b.fotos, { coleccion: 'bultosHerramientas', id: subSel, puedeBorrar: esAdmin })}${fotoAddBtnHTML({ coleccion: 'bultosHerramientas', id: subSel, label: '📷 Foto del bulto' })}</div>${acciones}`;
                     }
                     const vacioTxt = subSel2 === 'bulto' ? 'Sin herramientas en el bulto todavía. Toca «➕ Herramienta nueva» para registrarla con su precio y marca.' : 'Sin ítems en esta sección todavía.';
                     const cuerpoH = itemsH.length ? itemsListHTML(itemsH) : `<p class="empty">${vacioTxt}</p>`;
