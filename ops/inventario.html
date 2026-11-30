@@ -91,6 +91,17 @@
     .inv-cat-tile .title { font-size: 17px; font-weight: bold; color: var(--artal-blue); margin-top: 10px; }
     .inv-cat-tile .desc { font-size: 13px; color: #8a93a0; margin-top: 4px; }
     .inv-cat-tile.add-tile { border: 2px dashed #b8cbe0; box-shadow: none; background: #f7fafd; }
+    /* Bulto de herramientas (2026-11-30): acciones rápidas y modal «Meter herramientas al bulto» */
+    .bulto-acc { margin: 0 0 14px; }
+    .bulto-acc .btn-primaria { margin-bottom: 4px; }
+    .bl-tit { font-size: 12px; font-weight: bold; color: #667; text-transform: uppercase; letter-spacing: .4px; margin: 6px 0 4px; }
+    .bl-lista { max-height: 44vh; overflow-y: auto; border: 1px solid #e3e8ee; border-radius: 10px; }
+    .bl-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #eef1f4; font-size: 14px; cursor: pointer; }
+    .bl-row:last-child { border-bottom: 0; }
+    .bl-row input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; }
+    .bl-nom { flex: 1; min-width: 0; }
+    .bl-donde { font-size: 12px; color: #889; white-space: nowrap; }
+    .bl-sacar { background: transparent; border: 1.5px solid #cfd8e3; color: var(--artal-blue); border-radius: 8px; padding: 6px 10px; font-family: 'Arimo'; font-weight: bold; font-size: 12.5px; cursor: pointer; min-height: 36px; }
     .inv-cat-tile.add-tile .title { color: #5a7391; }
     .inv-cat-tile.add-tile .emoji { opacity: .8; }
     .btn-back-cat { background: #eef4fb; color: var(--artal-blue); border: none; border-radius: 100px; padding: 9px 16px; font-weight: bold; cursor: pointer; font-family: 'Arimo'; font-size: 13.5px; min-height: 40px; }
@@ -167,6 +178,7 @@
     <div id="categorias-container"><p class="empty">Cargando…</p></div>
 </main>
 
+<div class="modal-overlay" id="bulto-overlay"><div class="modal-box" id="bulto-box" style="max-width:520px"></div></div>
 <div class="modal-overlay" id="nuevo-item-overlay">
     <div class="modal-box">
         <h2>Agregar ítem nuevo</h2>
@@ -777,6 +789,66 @@
         try { await addDoc(collection(db, 'subgruposInventario'), { categoria: catKey, label, emoji, creadoFecha: serverTimestamp() }); }
         catch (e) { alert('No se pudo crear la sección: ' + e.message); }
     };
+    // «🎒 Nuevo bulto» (Dylan 2026-11-30: «facilita ese proceso, que sea intuitivo»): una sola pregunta (de quién es), el nombre
+    // «Equipo N (Nombre)» se arma solo y la pantalla salta directo al bulto nuevo para meterle herramientas y la foto.
+    window.nuevoBulto = async function (catKey) {
+        const nombre = (prompt('¿De quién es el bulto? Escribe el nombre (ej: Roosevelt):') || '').trim();
+        if (!nombre) return;
+        const subs = subgruposDeKey(catKey) || [];
+        const n = subs.filter(x => /^equipo\s*\d+/i.test(x.label || '')).length + 1;
+        const label = `Equipo ${n} (${nombre})`;
+        try {
+            // El id se genera ANTES de escribir: el snapshot local llega antes de que addDoc resuelva y, si no, la pantalla no saltaba.
+            const ref = doc(collection(db, 'subgruposInventario'));
+            abrirBultoCuandoLlegue = ref.id; catSel = catKey;
+            await setDoc(ref, { categoria: catKey, label, emoji: '👷', bulto: true, creadoFecha: serverTimestamp(), creadoPor: usuario.nombre || '' });
+        } catch (e) { abrirBultoCuandoLlegue = null; alert('No se pudo crear el bulto: ' + e.message); }
+    };
+    // Modal «📥 Meter herramientas al bulto»: lista las herramientas que NO están en este bulto (con buscador y casillas) y las
+    // que ya están (con «↪ Sacar»). Mover = cambiar `subgrupo` (equipo) y `subgrupo2` ('bulto') del ítem; nada se borra.
+    let bultoBusq = '';
+    const herramientasDe = () => allItems.filter(it => it.categoria === catSel);
+    const nombreSub = (key) => { const d = (subdefsDe(catSel) || { defs: [] }).defs.find(x => x.key === key); return d ? d.label : (key === 'comunes' ? 'Comunes' : 'Sin clasificar'); };
+    window.abrirMeterAlBulto = function () { bultoBusq = ''; renderMeterAlBulto(); document.getElementById('bulto-overlay').classList.add('show'); setTimeout(() => { const i = document.getElementById('bulto-busq'); if (i) i.focus(); }, 50); };
+    window.cerrarMeterAlBulto = function () { document.getElementById('bulto-overlay').classList.remove('show'); };
+    window.bultoBuscar = function (v) { bultoBusq = String(v || '').trim().toLowerCase(); renderMeterAlBulto(true); };
+    function renderMeterAlBulto(soloListas) {
+        const box = document.getElementById('bulto-box'); if (!box || !subSel) return;
+        const todas = herramientasDe();
+        const dentro = todas.filter(it => it.subgrupo === subSel && (it.subgrupo2 || '') === 'bulto');
+        const fuera = todas.filter(it => !(it.subgrupo === subSel && (it.subgrupo2 || '') === 'bulto'))
+            .filter(it => !bultoBusq || ((it.tipo || '') + ' ' + (it.color || '') + ' ' + (it.referencia || '')).toLowerCase().includes(bultoBusq))
+            .sort((a, b) => (a.tipo || '').localeCompare(b.tipo || ''));
+        const marcadas = new Set([...document.querySelectorAll('#bulto-box .bl-chk:checked')].map(c => c.dataset.id));
+        const fila = (it) => `<label class="bl-row"><input type="checkbox" class="bl-chk" data-id="${esc(it.id)}" ${marcadas.has(it.id) ? 'checked' : ''} onchange="bultoContar()"><span class="bl-nom">${esc(it.tipo || '')}${it.color ? ' · ' + esc(it.color) : ''}</span><span class="bl-donde">${esc(nombreSub(it.subgrupo || ''))}${it.subgrupo2 === 'bulto' ? ' · bulto' : ''}${Number(it.cantidad) ? ' · ' + esc(String(it.cantidad)) : ''}</span></label>`;
+        const listaFuera = fuera.length ? fuera.map(fila).join('') : `<p class="empty" style="padding:12px">${bultoBusq ? 'Nada con ese nombre fuera del bulto.' : 'No hay más herramientas fuera de este bulto. Usa «➕ Herramienta nueva».'}</p>`;
+        const listaDentro = dentro.length ? dentro.map(it => `<div class="bl-row bl-in"><span class="bl-nom">${esc(it.tipo || '')}${it.color ? ' · ' + esc(it.color) : ''}</span><button type="button" class="bl-sacar" onclick="bultoSacar('${esc(it.id)}')">↪ Sacar</button></div>`).join('') : '<p class="empty" style="padding:8px 12px">Todavía no hay nada en este bulto.</p>';
+        if (soloListas) { const f = document.getElementById('bulto-fuera'); if (f) f.innerHTML = listaFuera; bultoContar(); return; }
+        box.innerHTML = `<h2 style="margin:0 0 4px">📥 Meter herramientas al bulto</h2>
+            <div style="font-size:13px;color:#556;margin-bottom:10px">${esc(nombreSub(subSel))} · marca las que van en este bulto y toca «Mover». Nada se borra: solo cambian de sitio.</div>
+            <input type="text" id="bulto-busq" placeholder="🔎 Buscar herramienta…" value="${esc(bultoBusq)}" oninput="bultoBuscar(this.value)" style="width:100%;box-sizing:border-box;margin-bottom:8px">
+            <div class="bl-tit">Fuera del bulto (${fuera.length})</div><div id="bulto-fuera" class="bl-lista">${listaFuera}</div>
+            <details class="mas" style="margin-top:10px"><summary>En este bulto (${dentro.length}) · sacar alguna</summary><div class="bl-lista">${listaDentro}</div></details>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap"><button type="button" onclick="cerrarMeterAlBulto()" style="background:transparent;border:1.5px solid #ddd;color:#888;border-radius:8px;padding:10px 14px;font-family:'Arimo';font-weight:bold;cursor:pointer">Cerrar</button><button type="button" id="bulto-mover" class="btn-primaria" style="width:auto;margin:0" onclick="bultoMover()" disabled>Mover al bulto</button></div>`;
+        bultoContar();
+    }
+    window.bultoContar = function () { const n = document.querySelectorAll('#bulto-box .bl-chk:checked').length; const b = document.getElementById('bulto-mover'); if (b) { b.disabled = !n; b.textContent = n ? `Mover ${n} al bulto` : 'Mover al bulto'; } };
+    window.bultoMover = async function () {
+        const ids = [...document.querySelectorAll('#bulto-box .bl-chk:checked')].map(c => c.dataset.id); if (!ids.length) return;
+        const b = document.getElementById('bulto-mover'); if (b) { b.disabled = true; b.textContent = 'Moviendo…'; }
+        try {
+            for (const id of ids) {
+                const it = allItems.find(x => x.id === id); if (!it) continue;
+                await updateDoc(doc(db, 'inventario', id), { subgrupo: subSel, subgrupo2: 'bulto', bultoMovido: { desde: (it.subgrupo || '') + (it.subgrupo2 ? '/' + it.subgrupo2 : ''), por: usuario.nombre || '', fechaISO: new Date().toISOString() } });
+            }
+            cerrarMeterAlBulto();
+        } catch (e) { alert('No se pudo mover: ' + e.message); if (b) { b.disabled = false; b.textContent = 'Mover al bulto'; } }
+    };
+    // Sacar del bulto = vuelve a «Comunes (compartidas)», sin borrar nada.
+    window.bultoSacar = async function (id) {
+        try { await updateDoc(doc(db, 'inventario', id), { subgrupo: 'comunes', subgrupo2: null, bultoMovido: { desde: subSel + '/bulto', hasta: 'comunes', por: usuario.nombre || '', fechaISO: new Date().toISOString() } }); }
+        catch (e) { alert('No se pudo sacar: ' + e.message); }
+    };
     // Eliminar una sub-sección propia (solo las creadas por el usuario). Los ítems que tuviera
     // quedan en "Sin clasificar" (no se borran).
     window.eliminarSubseccion = async function (subId) {
@@ -912,7 +984,10 @@
                     // Nivel 2: cuadros de sub-sección (mismo grid de 3 columnas).
                     const renombrar = (esAdmin && sd.esCustom) ? ` <button class="btn-back-cat" onclick="renombrarCategoria('${esc(catSel)}')">✏ Renombrar</button>` : '';
                     const tiles = sd.defs.map(d => tileHTML(`abrirSub('${esc(d.key)}')`, d.label, d.icon || d.emoji, d.items));
-                    if (esAdmin) tiles.push(`<div class="card-link inv-cat-tile add-tile" onclick="agregarSubseccion('${esc(catSel)}')"><div class="emoji">➕</div><div class="title">Nueva sección</div><div class="desc">Agregar un cuadro aquí</div></div>`);
+                    const esHerrNivel = /herramient/i.test(sd.titulo || '');
+                    if (esAdmin) tiles.push(esHerrNivel
+                        ? `<div class="card-link inv-cat-tile add-tile" onclick="nuevoBulto('${esc(catSel)}')"><div class="emoji">🎒</div><div class="title">Nuevo bulto</div><div class="desc">Un equipo nuevo con su bulto de herramientas</div></div>`
+                        : `<div class="card-link inv-cat-tile add-tile" onclick="agregarSubseccion('${esc(catSel)}')"><div class="emoji">➕</div><div class="title">Nueva sección</div><div class="desc">Agregar un cuadro aquí</div></div>`);
                     container.innerHTML = `${volverInv}${renombrar}<h2 class="section-title" style="margin:12px 0 10px">${sd.emoji} ${esc(sd.titulo)}</h2><div class="inv-grid">${tiles.join('')}</div>`;
                     actualizarSeedBtns(); return;
                 }
@@ -939,9 +1014,12 @@
                     let fotoBulto = '';
                     if (subSel2 === 'bulto') {
                         const b = bultos[subSel] || {};
-                        fotoBulto = `<div style="margin:0 0 14px">${fotosThumbsHTML(b.fotos, { coleccion: 'bultosHerramientas', id: subSel, puedeBorrar: esAdmin })}${fotoAddBtnHTML({ coleccion: 'bultosHerramientas', id: subSel, label: '📷 Foto del bulto' })}</div>`;
+                        // Bulto fácil (Dylan 2026-11-30): foto + dos botones claros. «Meter herramientas» mueve al bulto las que ya existen
+                        // en Herramientas (comunes, otro equipo o sin clasificar); «Herramienta nueva» abre el formulario ya ubicado aquí.
+                        const acciones = esAdmin ? `<div class="bulto-acc"><button class="btn-primaria" onclick="abrirMeterAlBulto()">📥 Meter herramientas al bulto</button><div class="acciones-sec"><button onclick="abrirNuevoItem()">➕ Herramienta nueva en este bulto</button></div></div>` : '';
+                        fotoBulto = `<div style="margin:0 0 14px">${fotosThumbsHTML(b.fotos, { coleccion: 'bultosHerramientas', id: subSel, puedeBorrar: esAdmin })}${fotoAddBtnHTML({ coleccion: 'bultosHerramientas', id: subSel, label: '📷 Foto del bulto' })}</div>${acciones}`;
                     }
-                    const vacioTxt = subSel2 === 'bulto' ? 'Sin herramientas en el bulto todavía.' : 'Sin ítems en esta sección todavía.';
+                    const vacioTxt = subSel2 === 'bulto' ? 'Sin herramientas en el bulto todavía. Toca «📥 Meter herramientas al bulto» para elegirlas de la lista, o «➕ Herramienta nueva».' : 'Sin ítems en esta sección todavía.';
                     const cuerpoH = itemsH.length ? itemsListHTML(itemsH) : `<p class="empty">${vacioTxt}</p>`;
                     container.innerHTML = `${volverSub2}<h2 class="section-title" style="margin:12px 0 10px">${h ? h.emoji + ' ' + esc(h.label) : ''}</h2>${fotoBulto}${cuerpoH}`;
                     actualizarSeedBtns(); return;
@@ -987,8 +1065,11 @@
     });
 
     // Sub-secciones (cuadros) creadas por el usuario, por categoría.
+    let abrirBultoCuandoLlegue = null;   // id de la sección recién creada con «Nuevo bulto»: se abre sola al llegar
+    const refrescarModalBulto = () => { const ov = document.getElementById('bulto-overlay'); if (ov && ov.classList.contains('show')) renderMeterAlBulto(); };
     onSnapshot(collection(db, 'subgruposInventario'), (snap) => {
         subgruposCustom = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (abrirBultoCuandoLlegue && subgruposCustom.some(x => x.id === abrirBultoCuandoLlegue)) { subSel = abrirBultoCuandoLlegue; subSel2 = 'bulto'; colorFiltro = null; abrirBultoCuandoLlegue = null; }
         render();
     }, () => {});
 
@@ -1003,6 +1084,7 @@
         allItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         allItems.sort((a, b) => (a.tipo + (a.color || '')).localeCompare(b.tipo + (b.color || '')));
         render();
+        refrescarModalBulto();
         migrarSelladoresAuto();
     }, (err) => {
         document.getElementById('categorias-container').innerHTML = '<p class="empty">Error cargando inventario: ' + err.message + '</p>';

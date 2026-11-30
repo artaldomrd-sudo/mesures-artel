@@ -3881,6 +3881,24 @@ configuración (muestra `#admin-tools` y repinta): crear/editar/eliminar ítems,
 la compra como gasto» solo está activa para admin/contable (`puedeGasto`; la regla de `contaMovimientos` es `finanzas()`). Columna
 «📦 Inventario» en «⚙️ Quién atiende» (se guarda con las demás). Roosevelt agregado a la lista el 2026-11-07.
 
+### Inventario: bulto de herramientas fácil (2026-11-30)
+
+Dylan: «¿cómo creo un bulto nuevo como el de Wilson y Miki?» y «facilita ese proceso, que sea intuitivo». Antes solo `equipo1`/`equipo2`
+(fijos en `SUBGRUPOS_HERR`) tenían el nivel «🎒 Bulto»; una sección creada con «+ Nueva sección» en Herramientas («Equipo 3 (Roosevelt)»,
+doc de `subgruposInventario`) salía sin bulto. En `ops/inventario.html`: `subgruposDeCat` da `hijos: SUBGRUPOS_BULTO` (y emoji 👷) a toda
+sección personalizada de la categoría Herramientas; en el nivel 2 de Herramientas el cuadro de agregar es **«🎒 Nuevo bulto»**
+(`nuevoBulto(catKey)`: un `prompt` «¿De quién es?», label «Equipo N (Nombre)» con N = nº de equipos + 1, `bulto:true`; el id se genera
+con `doc(collection(...))` ANTES de `setDoc` y `abrirBultoCuandoLlegue` hace que el snapshot de `subgruposInventario` abra ese bulto solo
+(`subSel`, `subSel2='bulto'`); el snapshot local llega antes de que la escritura resuelva, por eso no sirve esperar el id). Dentro del
+bulto (nivel 4), para `esAdmin` (encargado de almacén): `.bulto-acc` con **«📥 Meter herramientas al bulto»** (`abrirMeterAlBulto` → modal
+`#bulto-overlay`/`#bulto-box`, `renderMeterAlBulto`: buscador, lista «Fuera del bulto» con casillas y de dónde viene cada una, plegable «En
+este bulto» con «↪ Sacar»; `bultoMover` = `updateDoc inventario/{id} {subgrupo: equipo, subgrupo2:'bulto', bultoMovido{desde,por,fechaISO}}`;
+`bultoSacar` → `subgrupo:'comunes', subgrupo2:null`; `refrescarModalBulto()` al llegar ítems) y **«➕ Herramienta nueva en este bulto»**
+(`abrirNuevoItem`, que ya preselecciona categoría/sección/sub-sección donde se está parado). Probado con una copia de la página con import
+map y Firestore/auth simulados (`ops/_prueba-inv.html`, stubs borrados; el stub avisa con `setTimeout` como el real: avisar en línea
+rompía por TDZ de `let` posteriores): crear → abre el bulto, mover 2, sacar 1, formulario ubicado. Guía `guia-inventario-01`, apartado
+«BULTO DE HERRAMIENTAS DE CADA EQUIPO».
+
 ### Inventario: fecha de vencimiento por lote (2026-11-11)
 
 Dylan: «agrega campo de colocar fecha de vencimiento cuando registramos entrada de silicón, uretano, masilla u otros productos del
