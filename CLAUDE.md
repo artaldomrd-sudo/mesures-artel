@@ -3898,6 +3898,15 @@ este bulto» con «↪ Sacar»; `bultoMover` = `updateDoc inventario/{id} {subgr
 map y Firestore/auth simulados (`ops/_prueba-inv.html`, stubs borrados; el stub avisa con `setTimeout` como el real: avisar en línea
 rompía por TDZ de `let` posteriores): crear → abre el bulto, mover 2, sacar 1, formulario ubicado. Guía `guia-inventario-01`, apartado
 «BULTO DE HERRAMIENTAS DE CADA EQUIPO».
+**Segunda vuelta (mismo día, Dylan: «no deja agregar ítem nuevo, solo seleccionar existentes; son herramientas nuevas con precio
+nuevo y marca diferente» y «quita precio de venta y todo lo innecesario»)**: dentro del bulto el botón PRINCIPAL es «➕ Herramienta
+nueva en este bulto» (`abrirNuevoItem`, preubicado) y «📥 Traer una que ya existe (Comunes u otro equipo)» es secundario (`.bulto-sec`).
+`esCatHerramienta(key)` / `esHerramienta(item)` (categoría cuyo label casa /herramient/i): la tarjeta no muestra empaque, mínimo,
+vencimiento, venta ni margen (solo Costo para admin), dice «Cantidad» en vez de «Existencia», sin «📤 Tomar» ni «💲 Precio», y
+«📥 Agregar otra» en vez de «Agregar stock»; el formulario NUEVO oculta los bloques `.solo-material` (unidad, empaques, vencimiento,
+mínimo, precio de venta) con `modoHerramientaNuevo()` (llamado desde `onNuevoCatChange`), «Costo (lo que costó la herramienta)»,
+«Cantidad» y «Marca / modelo (opcional)» en vez de Color; el formulario EDITAR oculta unidad/empaques/mínimo/vencimiento. Probado con
+la copia simulada: alta de «Taladro inalámbrico — Makita 18V» desde el bulto (queda `subgrupo` = equipo, `subgrupo2:'bulto'`, venta 0).
 
 ### Inventario: fecha de vencimiento por lote (2026-11-11)
 
