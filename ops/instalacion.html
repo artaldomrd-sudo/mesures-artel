@@ -164,7 +164,8 @@
     .coment-ta { font-size: 15px; min-height: 48px; }
     .coment-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
     .coment-row .adj { display: inline-flex; align-items: center; gap: 6px; background: #f0f3f7; color: var(--artal-blue); border-radius: 10px; padding: 9px 12px; font-weight: bold; font-size: 14px; cursor: pointer; min-height: 42px; box-sizing: border-box; }
-    .coment-pend { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; } .coment-pend img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1.5px solid #cfd8e3; } .coment-pend .n { font-size: 12.5px; color: #556; align-self: center; }
+    .coment-pend { display: flex; gap: 10px 8px; flex-wrap: wrap; margin-top: 8px; } .coment-pend img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1.5px solid #cfd8e3; display: block; } .coment-pend .n { font-size: 12.5px; color: #556; align-self: center; }
+    .coment-pend .pend-item { position: relative; display: inline-block; } .coment-pend .pend-del { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; background: #e74c3c; color: #fff; font-weight: bold; font-size: 14px; line-height: 1; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
     .coment-item .coment-fotos a img { cursor: zoom-in; } .coment-fotos a { position: relative; display: inline-block; } .coment-fotos .foto-del { position: absolute; top: -6px; right: -6px; }
     .coment-item.foto-solo { background: #f3f5f8; }
     #foto-lb { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; flex-direction: column; }
@@ -2259,14 +2260,33 @@
     // se repinta con un textarea nuevo y vacío antes de leerlo. Ahora cada tecla guarda el texto aquí, el textarea se pinta con
     // ese borrador tras cualquier repintado, y Enviar lee del borrador si el cuadro ya no está.
     const hiloBorradores = {};
+    const hiloEnviando = {};
+    // Quitar una foto que subí por error: sale de la galería `fotos[]` Y del mensaje del hilo donde iba (el `__borrarFoto` genérico de
+    // fotos.js solo tocaba la galería y la foto seguía viéndose en la conversación). Un mensaje que era solo «📷» queda como «📷 (foto quitada)».
+    window.hiloBorrarFoto = async function (col, id, url) {
+        if (!confirm('¿Quitar esta foto de la conversación? (la subiste tú)')) return;
+        try {
+            const snap = await getDoc(doc(db, col, id)); const d = snap.exists() ? snap.data() : {};
+            const upd = { fotos: (Array.isArray(d.fotos) ? d.fotos : []).filter(f => !f || f.url !== url) };
+            if (Array.isArray(d.comentariosInstalador)) upd.comentariosInstalador = d.comentariosInstalador.map(m => {
+                if (!m || !Array.isArray(m.fotos) || !m.fotos.some(f => f && f.url === url)) return m;
+                const fotos = m.fotos.filter(f => f && f.url !== url); const c = Object.assign({}, m, { fotos });
+                if (!fotos.length) { delete c.fotos; if (!c.texto || c.texto === '📷') c.texto = '📷 (foto quitada)'; }
+                return c;
+            });
+            await updateDoc(doc(db, col, id), upd);
+        } catch (e) { alert('No se pudo quitar la foto: ' + errorHumano(e)); }
+    };   // una conversación que está enviando no vuelve a enviar hasta terminar
     document.addEventListener('input', (e) => { const t = e.target; if (t && t.classList && t.classList.contains('coment-ta') && t.id) hiloBorradores[t.id] = t.value; });
     // Fecha de subida de una foto de Storage: el nombre del archivo lleva el epoch en ms (`instalaciones%2F<id>%2F1792416081715_xxx.jpg`).
     const fotoFechaISO = (f) => { const m = /%2F(\d{13})_/.exec(f && f.url || ''); return m ? new Date(Number(m[1])).toISOString() : ''; };
-    const fotosHtmlDe = (fotos, col, id, puedeBorrar) => `<div class="coment-fotos">${fotos.map(f => (f.tipo === 'img' || (!f.tipo && !/\.pdf(\?|$)/i.test(f.url || ''))) ? `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="${esc(f.nombre || 'foto')}" loading="lazy">${puedeBorrar ? `<button class="foto-del" title="Quitar" onclick="event.preventDefault();event.stopPropagation();__borrarFoto('${esc(col)}','${esc(id)}','${esc(f.url)}','fotos')">×</button>` : ''}</a>` : `<a class="doc" href="${esc(f.url)}" target="_blank" rel="noopener">📄 ${esc(f.nombre || 'archivo')}</a>`).join('')}</div>`;
+    // Borrar una foto ya enviada (Dylan 2026-11-30): SOLO quien la subió (por si subió algo equivocado); nadie más ve la ✕.
+    const fotoEsMia = (f) => !!f && ((f.porEmail && String(f.porEmail).toLowerCase() === String(usuario.email || '').toLowerCase()) || (!f.porEmail && f.por && f.por === usuario.nombre));
+    const fotosHtmlDe = (fotos, col, id, puedeBorrar) => `<div class="coment-fotos">${fotos.map(f => (f.tipo === 'img' || (!f.tipo && !/\.pdf(\?|$)/i.test(f.url || ''))) ? `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="${esc(f.nombre || 'foto')}" loading="lazy">${(puedeBorrar && fotoEsMia(f)) ? `<button class="foto-del" title="Quitar (la subiste tú)" onclick="event.preventDefault();event.stopPropagation();hiloBorrarFoto('${esc(col)}','${esc(id)}','${esc(f.url)}')">×</button>` : ''}</a>` : `<a class="doc" href="${esc(f.url)}" target="_blank" rel="noopener">📄 ${esc(f.nombre || 'archivo')}</a>`).join('')}</div>`;
     function hiloHTML(col, id, d) {
         const arr = hiloMsgs(d), vistos = Number((d.leidoPor || {})[claveEmail(usuario.email)]) || 0;
         const nuevos = hiloNoLeidos(d).length;
-        const puedeBorrar = col === 'instalaciones' && esOficina;
+        const puedeBorrar = col === 'instalaciones';   // y además solo la propia (fotoEsMia)
         // Línea de tiempo tipo WhatsApp (Dylan 2026-11-12): mensajes + fotos de la galería que no están en ningún mensaje, cada una en su
         // momento de subida. Así las fotos viejas también quedan dentro de la conversación y no en una franja aparte arriba.
         const enMsgs = new Set(arr.flatMap(cm => (Array.isArray(cm.fotos) ? cm.fotos : []).map(f => f.url)));
@@ -2315,48 +2335,64 @@
     // Conversación tipo WhatsApp (Dylan 2026-11-12): texto + fotos en el MISMO mensaje; las fotos pendientes se ven antes de enviar y
     // también entran a la galería de la obra (`fotos`). Un toque sobre una foto del hilo la agranda (visor abajo).
     const hiloPend = {};   // key → File[]
+    // Fotos pendientes (Dylan 2026-11-30: «subir fotos se demora, lo hice varias veces y tengo 10 repetidas; el botón quitar no hace nada;
+    // mejor una cruz roja en cada foto»): cada miniatura lleva su ✕ (se quita una por una), hay «quitar todas», y elegir dos veces el
+    // mismo archivo no lo duplica (mismo nombre, tamaño y fecha).
     function hiloPendHTML(col, id) {
         const files = hiloPend[`hilo-${col}-${id}`] || []; if (!files.length) return '';
-        return files.map(f => f.type.startsWith('image/') ? `<img src="${URL.createObjectURL(f)}" alt="">` : `<span class="n">📄 ${esc(f.name)}</span>`).join('') + `<span class="n">${files.length} archivo${files.length > 1 ? 's' : ''} listo${files.length > 1 ? 's' : ''} para enviar · <a href="#" onclick="hiloQuitarAdj('${col}','${id}'); return false;">quitar</a></span>`;
+        const th = (f, i) => `<span class="pend-item">${f.type.startsWith('image/') ? `<img src="${URL.createObjectURL(f)}" alt="">` : `<span class="n">📄 ${esc(f.name)}</span>`}<button type="button" class="pend-del" title="Quitar esta foto" onclick="hiloQuitarAdj('${col}','${id}',${i})">×</button></span>`;
+        return files.map(th).join('') + `<span class="n">${files.length} archivo${files.length > 1 ? 's' : ''} listo${files.length > 1 ? 's' : ''} para enviar · <a href="#" onclick="hiloQuitarAdj('${col}','${id}'); return false;">quitar todas</a></span>`;
     }
+    const mismoArchivo = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
     window.hiloAdjuntar = function (col, id, input) {
-        const key = `hilo-${col}-${id}`; hiloPend[key] = (hiloPend[key] || []).concat(Array.from(input.files || [])); input.value = '';
+        const key = `hilo-${col}-${id}`; const lista = (hiloPend[key] || []).slice();
+        Array.from(input.files || []).forEach(f => { if (!lista.some(x => mismoArchivo(x, f))) lista.push(f); });
+        hiloPend[key] = lista; input.value = '';
         const box = document.getElementById('hilo-pend-' + col + '-' + id); if (box) box.innerHTML = hiloPendHTML(col, id);
     };
-    window.hiloQuitarAdj = function (col, id) { delete hiloPend[`hilo-${col}-${id}`]; const box = document.getElementById('hilo-pend-' + col + '-' + id); if (box) box.innerHTML = ''; };
+    window.hiloQuitarAdj = function (col, id, i) {
+        const key = `hilo-${col}-${id}`;
+        if (typeof i === 'number') { const l = (hiloPend[key] || []).slice(); l.splice(i, 1); if (l.length) hiloPend[key] = l; else delete hiloPend[key]; }
+        else delete hiloPend[key];
+        const box = document.getElementById('hilo-pend-' + col + '-' + id); if (box) box.innerHTML = hiloPendHTML(col, id);
+    };
     window.hiloEnviar = async function (col, id) {
         const key = `hilo-${col}-${id}`;
         const ta = document.getElementById(key);
         const texto = ((ta && ta.value) || hiloBorradores[key] || '').trim();
         const files = hiloPend[key] || [];
+        if (hiloEnviando[key]) return;   // tocar Enviar varias veces mientras suben las fotos NO repite el mensaje ni avisa (Dylan 2026-11-30)
         if (!texto && !files.length) { alert('Escribe el mensaje o adjunta una foto antes de enviar.'); return; }
+        hiloEnviando[key] = true;
         const btn = ta && ta.parentElement ? ta.parentElement.querySelector('.btn-coment') : null; if (btn) { btn.disabled = true; btn.textContent = files.length ? '⏳ Subiendo…' : '⏳'; }
+        // La casilla y las fotos pendientes se vacían YA (Dylan 2026-11-30: «después de enviar el texto se me queda escrito»): con LTE
+        // el snapshot local repintaba la tarjeta con el borrador antes de la confirmación. Si el envío falla, todo vuelve a la casilla.
+        delete hiloBorradores[key]; delete hiloPend[key];
+        if (ta) ta.value = '';
+        const box0 = document.getElementById('hilo-pend-' + col + '-' + id); if (box0) box0.innerHTML = files.length ? `<span class="n">⏳ Subiendo ${files.length} archivo${files.length > 1 ? 's' : ''}…</span>` : '';
         try {
             const nuevas = files.length ? await subirFotos(files, `${col}/${id}`) : [];
             const snap = await getDoc(doc(db, col, id));
             const d = snap.exists() ? snap.data() : {};
             const prev = Array.isArray(d.comentariosInstalador) ? d.comentariosInstalador : [];
             const msg = { texto: texto || (nuevas.length ? '📷' : ''), nombre: usuario.nombre, email: usuario.email, fecha: new Date().toISOString(), deRol: miRol };
-            if (nuevas.length) msg.fotos = nuevas.map(f => ({ url: f.url, tipo: f.tipo || 'img', nombre: f.nombre || '', por: f.por || usuario.nombre }));
+            if (nuevas.length) msg.fotos = nuevas.map(f => ({ url: f.url, tipo: f.tipo || 'img', nombre: f.nombre || '', por: f.por || usuario.nombre, porEmail: f.porEmail || usuario.email || '' }));
             const nuevo = prev.concat([msg]);
             const upd = { comentariosInstalador: nuevo, ['leidoPor.' + claveEmail(usuario.email)]: nuevo.length };
             if (nuevas.length) upd.fotos = (Array.isArray(d.fotos) ? d.fotos : []).concat(nuevas);   // también a la galería de la obra
             if (esOficina) upd.comentariosInstaladorAtendidos = nuevo.length;  // contestar = atendido en el Panel
-            // La casilla se vacía YA (Dylan 2026-11-30: «después de enviar el texto se me queda escrito»): con LTE el snapshot local
-            // repintaba la tarjeta con el borrador antes de que el servidor confirmara. Si el envío falla, el texto vuelve a la casilla.
-            delete hiloBorradores[key]; delete hiloPend[key];
-            const ta2 = document.getElementById(key); if (ta2) ta2.value = '';
-            const box = document.getElementById('hilo-pend-' + col + '-' + id); if (box) box.innerHTML = '';
             await updateDoc(doc(db, col, id), upd);
+            const box1 = document.getElementById('hilo-pend-' + col + '-' + id); if (box1) box1.innerHTML = hiloPendHTML(col, id);   // lo que se haya adjuntado mientras subía, si algo
         } catch (e) {
             // Cliente apagado por Safari (segundo plano): se guarda el texto, se recarga y al volver queda en la casilla (Dylan 2026-11-20).
             if (clienteTerminado(e)) { try { sessionStorage.setItem('artal_hilo_reintento', JSON.stringify({ col, id, texto, t: Date.now() })); } catch (_) { } if (reconectar()) return; }
-            hiloBorradores[key] = texto; if (files.length) hiloPend[key] = files;
+            if (texto) hiloBorradores[key] = texto;
+            if (files.length) hiloPend[key] = files.concat((hiloPend[key] || []).filter(f => !files.some(x => mismoArchivo(x, f))));
             const ta3 = document.getElementById(key); if (ta3) ta3.value = texto;
             const box2 = document.getElementById('hilo-pend-' + col + '-' + id); if (box2) box2.innerHTML = hiloPendHTML(col, id);
             alert('No se pudo enviar: ' + errorHumano(e));
         }
-        finally { if (btn) { btn.disabled = false; btn.textContent = 'Enviar ➤'; } }
+        finally { hiloEnviando[key] = false; const b2 = document.querySelector('#' + CSS.escape(key)); const btn2 = b2 && b2.parentElement ? b2.parentElement.querySelector('.btn-coment') : btn; if (btn2) { btn2.disabled = false; btn2.textContent = 'Enviar ➤'; } }
     };
     // Texto del error en palabras de la casa (antes salía el mensaje técnico en inglés).
     function errorHumano(e) {

@@ -3871,6 +3871,24 @@ texto «se quedaba»); si el envío falla, el texto y las fotos pendientes vuelv
 (`/ops/` o `/ops/index.html`) → banda roja grande como antes; en cualquier otra pantalla `#msg-top.fina` (22 px, sin salto ni parpadeo,
 `body.msg-top-fina`). Sin cambios de servidor ni reglas.
 
+### Fotos del hilo de la obra: ✕ por foto pendiente, envío único y borrar solo lo propio (2026-11-30)
+
+Dylan (misma obra Steve y Alain): «subir fotos se demora, lo hice varias veces: se enviaron 5 (bien) pero tengo 10 repetidas en espera; el
+botón quitar no hace nada; mejor una cruz roja en cada foto para retirarlas una por una; y el botón rojo de borrar fotos ya enviadas,
+quítalo o déjalo solo a quien subió la foto». En `ops/instalacion.html`: (1) `hiloPendHTML` pinta cada pendiente en `.pend-item` con su
+`button.pend-del` (✕ roja 22 px, `hiloQuitarAdj(col, id, i)` quita esa; sin índice = «quitar todas»; antes era un `<a href="#">`);
+`hiloAdjuntar` no duplica (`mismoArchivo`: nombre + tamaño + `lastModified`). (2) `hiloEnviar`: `hiloEnviando[key]` (junto a
+`hiloBorradores`) hace que un segundo toque mientras suben las fotos no haga nada (ni avisa); la casilla y las pendientes se vacían ANTES
+de `subirFotos` (caja «⏳ Subiendo N archivos…») y si falla vuelven texto y archivos (sin duplicar); el botón se libera en `finally`
+buscando el textarea de nuevo por id (la tarjeta se repinta durante la subida). Cada foto del mensaje guarda `por` y `porEmail`. (3)
+Borrar una foto enviada: `puedeBorrar = col === 'instalaciones'` (ya no `esOficina`) y la ✕ solo sale si `fotoEsMia(f)` (`porEmail` ==
+correo del usuario, o `por` == su nombre en fotos viejas sin correo); llama a `hiloBorrarFoto(col, id, url)` que la quita de `fotos[]` Y del
+`comentariosInstalador[].fotos` donde iba (el `__borrarFoto` genérico de `fotos.js` solo tocaba la galería y la foto seguía viéndose en el
+hilo); un mensaje que era solo «📷» queda «📷 (foto quitada)» (no se borra el mensaje: `leidoPor` cuenta mensajes). Gerencia ya no puede
+borrar fotos ajenas desde el hilo (Dylan eligió «solo quien la subió»). Probado en Node con las funciones reales extraídas del archivo y
+Firestore/DOM simulados (`scratchpad/hilo-test.mjs`, 27 comprobaciones: sin duplicados, ✕ por índice, 3 toques = 1 mensaje, fallo de
+subida restaura, borrar propia/ajena/vieja). Sin cambios de servidor ni reglas.
+
 ### Trabajos con Claude a medias (`sesionesClaude`, 2026-11-01)
 
 Dylan: «empiezo algo en una sesión de Claude y lo dejo varios días sin retomar, no es sostenible». `herramientas/sesiones-claude/sync.js`
