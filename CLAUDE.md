@@ -3871,6 +3871,35 @@ texto «se quedaba»); si el envío falla, el texto y las fotos pendientes vuelv
 (`/ops/` o `/ops/index.html`) → banda roja grande como antes; en cualquier otra pantalla `#msg-top.fina` (22 px, sin salto ni parpadeo,
 `body.msg-top-fina`). Sin cambios de servidor ni reglas.
 
+### Mi día: solo lo del día + «Semanas anteriores» y «Mi semana» (2026-12-01)
+
+Dylan: «Mi día debe mostrar exclusivamente los trabajos asignados al día; debió ser lógico desde el principio», más un botón pequeño a cada
+lado de «Mi día» en Instalación. Decidido con él: plan **estrictamente con fecha de hoy** (un atrasado desaparece de Mi día: sigue en
+Instalación → Atrasados y en el informe); día pasado = **lo registrado ese día**; Mi semana = **7 días**.
+- `ops/parte-diario.html`: `planDelDia(dia)` (trabajos míos pendiente/en_proceso no en pausa con `ymdDe(fecha) === dia` o última
+  `retomas[]` === dia — «Empezamos hoy» / «Retomamos hoy» ponen la fecha —, y recordatorios con esa fecha; sin rama «atrasado», sin
+  `opcional`); `planDeHoy()` = `planDelDia(hoy)` + lo del chofer (Entregar en ruta, «Pedidos por buscar»). Se quitó «Pendientes antiguos».
+  «Te falta cerrar» (`pendientesRegistro`) NO cambia: ahí siguen el recordatorio vencido, el pedido en ruta ≥ 1 día y la obra en proceso
+  ≥ 5 días sin retoma. Consecuencia: una obra en proceso solo sale en el plan (y en el paso 1 de Gestionar el día) si ese día tiene fecha;
+  si estuvieron en otra, cargan horas en el paso 3 y el sistema la añade (lógica que ya existía). `esDeQuien`/`esCitaDeQuien` usan
+  `encargadoSel().email` (gerencia y vista previa `?como=` ven la semana/los días del encargado elegido).
+- Vistas nuevas (`setVista` maneja 5: plan · cerrar · semana · anteriores · dia; `vistaInicial` lee `?v=semana|anteriores` y
+  `?dia=AAAA-MM-DD` antes de las reglas de hora; `renderTodo` repinta la activa): `renderSemana()` (7 días, `.dia-row` con conteo y hasta
+  3 nombres, feriado); `renderAnteriores()` (28 días agrupados por semana, sin domingos salvo parte; encargado: ✓ enviado hh:mm / ✗ falta /
+  borrador / feriado / «incluido en el parte de otro»; no encargado: nº de trabajos reconstruidos; «Otro día» `input date`);
+  `abrirDia(f, desde)` (hoy → plan) y `renderDia()`: futuro = `planDelDia(f)` solo lectura; pasado = parte (`partes`, o `getDoc` una vez
+  en `partesExtra` si es anterior a 45 días) con `resumen.items` (✅ terminada / ⏸ pausa + regreso / ❌ no fueron + motivo / ✓✗ hecho),
+  las dos líneas, horas (`lineas` > 0, total, nota, hora de envío) y «✏️ Corregir el parte» (`irFecha`, solo encargado no espejo y dentro
+  de la ventana `fechaLimiteCorreccion` o día pendiente); sin parte → `trabajosDelDiaPasado(f)` (fecha / validadoFecha / retoma ese día)
+  + «Ese día no se envió parte» y «Enviar el parte de ese día». Título «Mi día de ese día» / «Programa del día» y subtítulo con la fecha.
+- `ops/instalacion.html`: `#midia-row` = «‹ Semanas anteriores» (`?v=anteriores`) · «📋 Mi día» (`#btn-mi-dia`, flex 1) · «Mi semana ›»
+  (`?v=semana`), `.btn-midia-sec`; la visibilidad por rol pasó de `#btn-mi-dia` a `#midia-row`. Cabe en 360 px.
+- Demo: `i4` Riviera Coson 2 con fecha de hoy (`fechaOriginal` ayer), `i6`/`i7` futuros, `i8` completado ayer y un parte de ayer con
+  `resumen` para «Semanas anteriores»; narración del paso 2 del tour actualizada. **En `?demo=midia` el tour fuerza `setVista('plan')`:
+  para probar las vistas usar `?demo=1&v=semana|anteriores` o `?demo=1&dia=…`.** Probado a 360/375 px: plan solo con lo de hoy (Plaza
+  Manuela pasa a «Te falta cerrar»), semana, anteriores, día pasado con y sin parte, «Otro día», hoy → plan, Gestionar el día paso 1 solo
+  con lo de hoy. Guía `guia-parte-diario-01` actualizada. Sin cambios de servidor ni reglas.
+
 ### Fotos del hilo de la obra: ✕ por foto pendiente, envío único y borrar solo lo propio (2026-11-30)
 
 Dylan (misma obra Steve y Alain): «subir fotos se demora, lo hice varias veces: se enviaron 5 (bien) pero tengo 10 repetidas en espera; el
