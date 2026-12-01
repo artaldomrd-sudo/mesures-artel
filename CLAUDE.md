@@ -3899,6 +3899,10 @@ Instalación → Atrasados y en el informe); día pasado = **lo registrado ese d
   para probar las vistas usar `?demo=1&v=semana|anteriores` o `?demo=1&dia=…`.** Probado a 360/375 px: plan solo con lo de hoy (Plaza
   Manuela pasa a «Te falta cerrar»), semana, anteriores, día pasado con y sin parte, «Otro día», hoy → plan, Gestionar el día paso 1 solo
   con lo de hoy. Guía `guia-parte-diario-01` actualizada. Sin cambios de servidor ni reglas.
+  **Fallo visto por Dylan en la vista previa de Miki (mismo día)**: tras tocar en «Gestionar el día» queda un borrador local
+  (`cierreEnCurso`) y `vistaInicial` lo atendía ANTES que `?v=`/`?dia=` → «Semanas anteriores» y «Mi semana» abrían lo de hoy. Ahora los
+  parámetros de los botones se leen primero; sin parámetros el borrador sigue abriendo Gestionar el día. El título de un día pasó de «Mi
+  día de ese día» a la fecha larga («Lunes, 30 de noviembre») con subtítulo «Lo que se registró ese día» / «Programa de ese día».
 
 ### Fotos del hilo de la obra: ✕ por foto pendiente, envío único y borrar solo lo propio (2026-11-30)
 

@@ -264,8 +264,9 @@
         vista = v;
         ['plan', 'cerrar', 'semana', 'anteriores', 'dia'].forEach(k => { const el = document.getElementById('v-' + k); if (el) el.hidden = v !== k; });
         document.getElementById('menu').hidden = true;
-        document.getElementById('hd-title').textContent = v === 'plan' ? 'Mi día' : v === 'cerrar' ? 'Gestionar el día' : v === 'semana' ? 'Mi semana' : v === 'anteriores' ? 'Semanas anteriores' : (diaSel > hoyStr() ? 'Programa del día' : 'Mi día de ese día');
-        document.getElementById('hd-sub').textContent = v === 'dia' && diaSel ? new Date(diaSel + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' }) + (diaSel > hoyStr() ? ' · día que viene' : ' · día anterior') : new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' });
+        const fechaLarga = (f) => { const t = new Date(f + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+        document.getElementById('hd-title').textContent = v === 'plan' ? 'Mi día' : v === 'cerrar' ? 'Gestionar el día' : v === 'semana' ? 'Mi semana' : v === 'anteriores' ? 'Semanas anteriores' : fechaLarga(diaSel || hoyStr());
+        document.getElementById('hd-sub').textContent = v === 'dia' && diaSel ? (diaSel > hoyStr() ? 'Programa de ese día' : 'Lo que se registró ese día') : new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' });
         if (v === 'cerrar') setPaso(paso);
         else if (v === 'semana') renderSemana();
         else if (v === 'anteriores') renderAnteriores();
@@ -495,11 +496,13 @@
     function vistaInicial() {
         const qs = new URLSearchParams(location.search);
         const soyEnc = (config.encargados || []).some(e => String(e.email || '').toLowerCase() === miEmail);
-        if (cierreEnCurso) { setVista('cerrar'); return; }
-        // Entradas directas desde los botones de Instalación (Dylan 2026-12-01): «Semanas anteriores» (?v=anteriores), «Mi semana» (?v=semana) o un día (?dia=AAAA-MM-DD).
+        // Entradas directas desde los botones de Instalación (Dylan 2026-12-01): «Semanas anteriores» (?v=anteriores), «Mi semana» (?v=semana) o
+        // un día (?dia=AAAA-MM-DD). Van ANTES que el borrador de cierre: si la persona tocó algo en «Gestionar el día» y luego pide la semana,
+        // quiere la semana (antes el borrador la devolvía a lo de hoy).
         const qv = qs.get('v'), qd = qs.get('dia');
         if (qd && /^\d{4}-\d{2}-\d{2}$/.test(qd)) { abrirDia(qd, 'plan'); return; }
         if (qv === 'semana' || qv === 'anteriores') { setVista(qv); return; }
+        if (cierreEnCurso) { setVista('cerrar'); return; }
         if (soloPlan()) { const b = document.getElementById('btn-ir-cerrar'); if (b) b.hidden = true; setVista('plan'); return; }   // ayudante / no encargado: solo el plan
         const feriadoHoy = feriados.has(hoyStr()) && !feriadosTrab.has(hoyStr());   // feriado no trabajado: no se exige parte → se queda en el plan
         if (esAdmin || !soyEnc || qs.get('cerrar') || qs.get('fecha') || (new Date().getHours() >= 15 && !feriadoHoy)) { paso = (qs.get('fecha') && qs.get('fecha') !== hoyStr()) ? 3 : 1; setVista('cerrar'); } else setVista('plan');
