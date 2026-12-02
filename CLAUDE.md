@@ -3871,6 +3871,42 @@ texto «se quedaba»); si el envío falla, el texto y las fotos pendientes vuelv
 (`/ops/` o `/ops/index.html`) → banda roja grande como antes; en cualquier otra pantalla `#msg-top.fina` (22 px, sin salto ni parpadeo,
 `body.msg-top-fina`). Sin cambios de servidor ni reglas.
 
+### Mi día: cada obra se cierra en su tarjeta (2026-12-02)
+
+Dylan, con capturas de «Ver como» Miki/Wilson: «no le veo sentido a Mi día + la página 2 de "lo que se cumplió / lo que no": si en una
+misión de una obra no pudimos hacer algo no hay dónde marcarlo; que los campos estén directamente para cada obra», y «la página
+desorganizada como antes». Diagnóstico: el plan ponía primero las FRASES del informe del Coordinador (prosa) y «Te falta cerrar» arrastraba
+meses. Maqueta validada (https://claude.ai/artifact/G2hDhPJg2GPGP7gQAD2EmV). Decisión: «la obra lo más sencillo posible: solo la obra y
+botón Terminada / Pausada; al validar aparece 1 campo: qué se cumplió y, si algo no, qué y por qué»; las horas como último paso.
+- `ops/parte-diario.html`: **una sola pantalla**. `renderMiDiaAhora` pinta `#plan-box` con `#plan-items` y llama a `renderResumen()`,
+  que ahora pinta AHÍ las tarjetas de cierre (`.item`): obra = título + tipo/misiones + `[✅ Terminada] [⏸ Pausada | 📅 Otro día]` + enlace
+  `.nofui-link` «No fuimos hoy»; al elegir: Terminada → misiones ✓ + campo único (opcional); Pausada → «¿Qué día vuelven?» (Sin fecha /
+  Mañana / El lunes / `input date`) + misiones + campo OBLIGATORIO; No fuimos → motivo (`MOTIVOS`) + campo. Entregas/recordatorios: Hecho /
+  No (+ motivo y campo). El campo escribe `items[i].nota` (`resNota`); `resObra`/`resSet` ya no borran la nota al cambiar de botón. Quien no es
+  encargado (`soloPlan()`) ve las tarjetas sin botones; admin ve «Vista de gerencia». Título «Tu plan de hoy · N de M cerradas»; el botón
+  `#btn-ir-cerrar` dice «Enviar el parte del día ›» (amarillo cuando todo está cerrado) y `irCerrar()` → `validarCierre()` (estado en
+  cada ítem, motivo con No/No fuimos, nota ≥ 3 letras con Pausada; si falta, vuelve a `plan` con alert) → `prellenarHoras()` → paso 3.
+  «Pedidos por buscar» (`ref 'buscar'`) ya no es una línea del cierre (`prepararResumen` y la sincronización lo filtran).
+- Las frases del informe (`lineasMias`) salen de la lista: botón `.coord-link` «📋 Lo que te dice el Coordinador (N) ›» → `verInforme`
+  (el acuse se hace al abrirlo, no al pintar).
+- «Gestionar el día» queda solo con las horas: `#paso1`/`#paso2`/`.steps` eliminados; `setPaso(n)` coerciona `n < 3 → 3`, pinta
+  `renderLoMarcado()` (card «Lo que marcaste hoy» + «‹ Cambiar algo en Mi día») y `renderParte()`. `pasoSiguiente()` = validar + horas.
+  `enviarParte` → `validarCierre()` y `Object.assign(resumenActual, resumenTexto(items))`: `resumen.cumplido` = «Obra: terminada — nota ·
+  Entrega: hecho» y `resumen.noCumplido` = «Obra: pausada, vuelven el … — nota · Obra: no fueron (motivo)» (o «Nada»), así el Coordinador
+  (`coordinador.js`), el acuse nocturno (`parteAcuseCoordinador`) y Seguimiento siguen leyendo lo mismo. **Sin cambios en functions.**
+- `vistaInicial`: siempre `plan` (se quitó la regla de las 15:00 y `?cerrar=1`); solo `?fecha=` de un día pasado (`?bloqueo=1`, corregir)
+  y admin abren en las horas. Borrador del teléfono: `cierreAplica()` admite `vista === 'plan'`; los oyentes de captura incluyen
+  `#plan-items`; `renderMiDiaAhora`/`renderResumen` no repintan mientras se escribe en una tarjeta (`activeElement`).
+- «Te falta cerrar»: lo de ≤ 7 días a la vista; lo más viejo (`viejo: true` en `pendientesRegistro`: pedido en ruta > 7 d, obra en proceso
+  > 7 d sin retoma (umbral 3 d, antes 5), recordatorio vencido > 7 d) plegado en `details.mas` «Más antiguos (N) · hay que cerrarlos»
+  (Dylan: Wilson tiene que cerrarlos, es su responsabilidad).
+- Demo: tour reescrito (12 pasos; «Cierra cada obra en su tarjeta», «Horas del equipo y enviar»); `demoResumen` pone la nota de Niza.
+- Probado a 375 px en `?demo=1` (toques reales): Terminada → campo; Otro día → chips + campo obligatorio; Hecho; borrador sobrevive a la
+  recarga; «Enviar el parte del día» bloquea sin nota de la pausada, abre horas con «Lo que marcaste hoy» y filas prellenadas; el parte
+  guardado trae `items[].nota/regreso` y `cumplido/noCumplido` generados; `aplicarObras` cierra Niza y pone fecha a Riviera; `?fecha=`
+  abre horas de un día pasado; `?demo=midia` recorre los 12 pasos sin error. Roosevelt desbloqueado (`paginasBloqueadas: []`, él y su
+  espejo). Comunicado a Wilson por Mensajería (datos viejos: parte del 28/11 en borrador, recordatorios y obras en proceso).
+
 ### Mi día: solo lo del día + «Semanas anteriores» y «Mi semana» (2026-12-01)
 
 Dylan: «Mi día debe mostrar exclusivamente los trabajos asignados al día; debió ser lógico desde el principio», más un botón pequeño a cada
