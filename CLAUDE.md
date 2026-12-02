@@ -3924,7 +3924,10 @@ agenda» y «pantalla + Coordinador».
   `PARA CADA UNO` con líneas `@Nombre · Cliente — Obra: instrucción (≤ 15 palabras)` (`—` si no hay obra). En Mi día,
   `coordLineasDe(inf)` las lee (compat: sin bloque, recorta las frases «- Nombre … → Obra: tarea» de siempre), `casaObra(a, b)`
   (normaliza y compara por inclusión o ≥ 60 % de palabras ≥ 4 letras en común, sin «casa/villa/parte…») casa cada línea con la tarjeta
-  (`coordParaObra(label)` → `.coord-line` azul dentro de la obra); las que no casan van en «📋 Del Coordinador, además». El enlace
+  (`coordParaObra(label)` → `.coord-line` azul dentro de la obra); las que no casan van en «📋 Del Coordinador, además». **Oculto tras
+  «📋 Ver detalles del Coordinador ▾»** (Dylan, mismo día: «lo ideal sería que aparezca directo en la obra oculto en un botón»): `.ver-det`
+  → `coordToggle(ref)` (`coordAbiertos`, sobrevive a los repintados) muestra la línea corta + los párrafos «- …» del informe que nombran la
+  obra (`coordDetalleObra`, máx. 4, sin el bloque PARA CADA UNO); sin nada del Coordinador no hay botón. El enlace
   «📋 Informe del Coordinador de hoy ›» abre `informeHtml(m)`: «Para ti hoy» arriba y el informe por secciones plegables (`details.inf-sec`,
   título = texto en MAYÚSCULAS antes de «(», «—» o «:»; la primera abierta; la cabecera INFORME MATINAL y PARA CADA UNO no se listan).
   **Deploy pendiente de Dylan**: `firebase deploy --only functions:coordinadorInformeDiario,functions:coordinadorInformeAhora`.
