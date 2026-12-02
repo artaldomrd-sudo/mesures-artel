@@ -3903,6 +3903,11 @@ Instalación → Atrasados y en el informe); día pasado = **lo registrado ese d
   (`cierreEnCurso`) y `vistaInicial` lo atendía ANTES que `?v=`/`?dia=` → «Semanas anteriores» y «Mi semana» abrían lo de hoy. Ahora los
   parámetros de los botones se leen primero; sin parámetros el borrador sigue abriendo Gestionar el día. El título de un día pasó de «Mi
   día de ese día» a la fecha larga («Lunes, 30 de noviembre») con subtítulo «Lo que se registró ese día» / «Programa de ese día».
+  **El borrador de cierre ya no decide la vista (Dylan, mismo día: «si uno presiona un botón por inadvertencia y no completa, ¿dejará
+  el borrador? solo la página Mi día debe tenerlo»)**: `vistaInicial` ya no mira `cierreEnCurso` (se quitó el salto a `cerrar`); el
+  borrador sigue guardándose y se restaura SOLO al entrar en «Gestionar el día» (`irCerrar` retoma el paso guardado), el botón dice
+  «Gestionar el día · tienes algo a medias», y al arrancar se borran los borradores de OTROS días (`artal_midia_cierre_<email>_<fecha>`).
+  La regla de la hora (encargado desde las 15:00 abre en Gestionar el día) no cambia.
 
 ### Fotos del hilo de la obra: ✕ por foto pendiente, envío único y borrar solo lo propio (2026-11-30)
 

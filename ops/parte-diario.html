@@ -286,7 +286,7 @@
         window.scrollTo({ top: 0 });
         if (cierreEnCurso) guardarCierre();   // abrir la pantalla no crea el borrador: solo el primer toque real (paso 1)
     };
-    window.irCerrar = function () { if (soloPlan()) return; paso = 1; setVista('cerrar'); };
+    window.irCerrar = function () { if (soloPlan()) return; const br = cierreEnCurso ? leerCierre() : null; paso = br && [1, 2, 3].includes(br.paso) ? br.paso : 1; setVista('cerrar'); };
     // Solo plan: no es admin, no es vista previa de gerencia y no está en la lista de encargados del parte.
     function soloPlan() { return !esAdmin && !previewComo && !(config.encargados || []).some(e => String(e.email || '').toLowerCase() === miEmail); }
     // ---- Borrador de «Gestionar el día» en el teléfono (Dylan 2026-11-12; caso Miki: tocó algo sin querer, la página se cerró y perdió lo
@@ -307,7 +307,7 @@
                 if (ta) resumenActual.cumplido = ta.value; if (tb) resumenActual.noCumplido = tb.value;
                 const nota = (document.getElementById('p-nota') || {}).value || '';
                 localStorage.setItem(CIERRE_KEY(), JSON.stringify({ t: Date.now(), paso, resumen: resumenActual, lineas: parteActual.lineas, nota }));
-                cierreEnCurso = true;   // solo sirve para abrir en «Gestionar el día» al volver (vistaInicial)
+                cierreEnCurso = true;   // solo sirve para que el botón «Gestionar el día» diga que hay algo a medias
             } catch (_) { }
         }, 250);
     }
@@ -502,7 +502,8 @@
         const qv = qs.get('v'), qd = qs.get('dia');
         if (qd && /^\d{4}-\d{2}-\d{2}$/.test(qd)) { abrirDia(qd, 'plan'); return; }
         if (qv === 'semana' || qv === 'anteriores') { setVista(qv); return; }
-        if (cierreEnCurso) { setVista('cerrar'); return; }
+        // El borrador de cierre (cierreEnCurso) NO decide la vista (Dylan 2026-12-01: un toque por inadvertencia lo dejaba y la página abría
+        // siempre en Gestionar el día). Se restaura solo al entrar en «Gestionar el día»; el botón avisa que hay algo a medias.
         if (soloPlan()) { const b = document.getElementById('btn-ir-cerrar'); if (b) b.hidden = true; setVista('plan'); return; }   // ayudante / no encargado: solo el plan
         const feriadoHoy = feriados.has(hoyStr()) && !feriadosTrab.has(hoyStr());   // feriado no trabajado: no se exige parte → se queda en el plan
         if (esAdmin || !soyEnc || qs.get('cerrar') || qs.get('fecha') || (new Date().getHours() >= 15 && !feriadoHoy)) { paso = (qs.get('fecha') && qs.get('fecha') !== hoyStr()) ? 3 : 1; setVista('cerrar'); } else setVista('plan');
@@ -510,6 +511,7 @@
     function arranque() {
         if (arrancado || !ready.emp || !ready.eq || !ready.cfg || !ready.partes) return;
         arrancado = true;
+        try { const pre = 'artal_midia_cierre_' + claveEmail(miEmail) + '_'; Object.keys(localStorage).filter(k => k.startsWith(pre) && k !== CIERRE_KEY()).forEach(k => localStorage.removeItem(k)); } catch (_) { }   // borradores de cierre de OTROS días (olvidados): fuera
         setTimeout(vistaInicial, 0);
         const f = document.getElementById('p-fecha');
         const qs = new URLSearchParams(location.search), qf = qs.get('fecha');
@@ -628,7 +630,7 @@
             + (ultimoAviso ? `<div class="card" id="aviso-box"><h3>Del Coordinador</h3><div class="li"><span class="dot ok"></span><span class="tx">${esc(ultimoAviso.asunto || 'Aviso')}<small>${esc((ultimoAviso.cuerpo || '').split('\n').filter(Boolean)[0] || '').slice(0, 120)}</small></span><button class="act" onclick="verInforme('${ultimoAviso.id}')">Leer</button></div></div>` : '');
         if (inf && lineasMias.length) acusar(inf);   // sus líneas ya están a la vista
         const f = parteActual && parteActual.fecha === hoyStr() ? partes.find(p => p.id === parteId(hoyStr(), miEmail) && !p.borrador) : null;
-        const b = document.getElementById('btn-ir-cerrar'); if (b) { b.hidden = soloPlan(); b.textContent = f ? 'Ver o corregir el parte de hoy' : 'Gestionar el día'; }
+        const b = document.getElementById('btn-ir-cerrar'); if (b) { b.hidden = soloPlan(); b.textContent = f ? 'Ver o corregir el parte de hoy' : (cierreEnCurso ? 'Gestionar el día · tienes algo a medias' : 'Gestionar el día'); }
         if (vista === 'cerrar' && (paso === 1 || paso === 2)) renderResumen();
     }
     window.verInforme = function (id) {
