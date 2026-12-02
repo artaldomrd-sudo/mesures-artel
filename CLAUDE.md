@@ -3922,7 +3922,8 @@ agenda» y «pantalla + Coordinador».
   bonita (5/12) se dejaron con su fecha futura (no salen hasta ese día). Daria, Delvis y Aloha parte 2 tenían fecha de hoy.
 - **Pausada = sin fecha**: se quitaron los chips «¿Qué día vuelven?»; `aplicarObras` pone siempre `enPausa:true, fecha:null` (la oficina
   la agenda desde Instalación/Calendario y reaparece ese día). `regreso` queda solo en resúmenes viejos. La tarjeta dice «Queda en pausa ·
-  la oficina la agenda de nuevo». Pendiente de decidir: en Instalación el equipo aún tiene «Retomamos hoy» / «Empezamos hoy».
+  la oficina la agenda de nuevo». En Instalación el equipo CONSERVA «Retomamos hoy» / «Empezamos hoy» (Dylan 2026-12-02: «esos botones
+  sí se pueden dejar»); lo que no elige el equipo es una fecha futura de regreso.
 - Se quitó la tarjeta «Del Coordinador» (era el acuse nocturno).
 - **Instrucción del Coordinador dentro de cada obra**: `functions/coordinador.js` `FORMATO_INFORME` exige al final un bloque
   `PARA CADA UNO` con líneas `@Nombre · Cliente — Obra: instrucción (≤ 15 palabras)` (`—` si no hay obra). En Mi día,
