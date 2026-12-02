@@ -4101,6 +4101,31 @@ de unidad «unidad» a «unidades».
   llega un comentario nuevo en el mismo pedido cambia la huella y vuelve a salir. Pie "N ocultas por ti ·
   volver a mostrar" (`notifMostrarOcultas`); al guardar se podan las claves de tarjetas que ya no existen.
 
+### Citas de mañana por confirmar: pop-up para Sara + mensaje de WhatsApp (2026-12-02)
+
+Dylan: «esta semana dos clientes se olvidaron de citas agendadas; que un día antes a Sara le llegue un pop-up para que escriba al
+cliente, con un mensaje pre-establecido en español o francés que pueda copiar y pegar en WhatsApp». Maqueta validada
+(https://claude.ai/artifact/HNFxkWHnhkZqAmtXZ4PCKg). Decisiones: entran TODAS las citas de tipo «Cita» (no recordatorios); aviso a las
+8:30 del día antes, y el sábado cubre domingo y lunes; solo Sara (lista editable en Firestore).
+- **`ops/citas-confirmar.js`** (lo importa `mensajeria-widget.js`, así sale en las 32 pantallas de ops/ que llevan el widget): con sesión,
+  lee `rrhhConfig/citasConfirmar.personas` (correos; también vale el espejo `espejo.<local>@artal.test`); si la persona está, se suscribe
+  a `citas` con `fecha` entre mañana 00:00 y el último día objetivo 23:59 (`diasObjetivo`: sábado → domingo y lunes) y filtra en memoria
+  `tipo === 'cita'`, no completada, sin `confirmacionCliente`. Pop-up `#cc-ov` (modal; en móvil hoja inferior): por cita hora, título,
+  asignados, cliente, teléfono (`clientes/<nombre en minúsculas>.telefono` o `cita.telefono`, 10 dígitos), pestañas Español / Français
+  (francés por defecto si la ficha dice `idioma:'fr'`), textarea editable con `mensajeCita(d, lang, manana)` («…confirmar la cita de
+  mañana jueves 3 de diciembre a las 8:30 a. m. ¿Nos confirma?» / «…le rendez-vous de demain jeudi 3 décembre à 8h30. Pouvez-vous nous le
+  confirmer ?»; si no es literalmente mañana dice «del lunes 8…»), «📋 Copiar mensaje» (clipboard, con respaldo `execCommand`), «Abrir
+  WhatsApp con el mensaje» (`wa.me/1<tel>?text=`, solo con teléfono), «✓ Cliente confirmó» / «Escrito, sin respuesta» → `updateDoc`
+  `citas/{id}.confirmacionCliente {estado:'confirmada'|'sin_respuesta', por, email, fechaISO, idioma, mensaje}`. «Más tarde» = 1 h en ese
+  navegador (`localStorage.artal_citas_confirmar_snooze`; `?confirmar=1` lo ignora). Se resuscribe a medianoche. No sale en la ficha
+  `readonly-view`. La regla de `citas` (`oficina() || obra()`) ya deja escribir a Sara.
+- **Calendario**: la tarjeta de la cita muestra «✓ Cliente confirmó · Sara» o «✉ Escrito, sin respuesta · Sara» junto a la hora.
+- **functions `citasConfirmarAviso`** (onSchedule `30 8 * * 1-6` RD): mismas citas y mismas personas → `enviarPushUsuario` «📅 N citas de
+  mañana por confirmar» con las 3 primeras y enlace `ops/calendario.html?confirmar=1`. **Deploy pendiente de Dylan.**
+- Dato: `rrhhConfig/citasConfirmar = {personas:[Sara], hora:'08:30'}` (sin correos en el repo). Probado con Firestore simulado
+  (`ops/_prueba-citas.html`, borrada): 2 citas de mañana (recordatorio, pasado mañana y ya confirmada quedan fuera), francés automático
+  por la ficha, retocar el texto actualiza el enlace de WhatsApp, confirmar escribe el doc y quita la tarjeta, «Más tarde» respeta la hora.
+
 ### Calendario (`ops/calendario.html`) — secciones por persona de gerencia
 
 - **Etapas y completado por persona (`etapas` / `completadoPor` en `citas/{id}`).** Un recordatorio

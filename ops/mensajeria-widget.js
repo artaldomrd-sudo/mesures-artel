@@ -10,6 +10,7 @@
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js';
 import { suscribirMensajes, esParaMi } from './mensajes-lectura.js';
+import './citas-confirmar.js';   // pop-up «Citas de mañana por confirmar» para quien esté en rrhhConfig/citasConfirmar (2026-12-02)
 
 // Ruta a un archivo dentro de ops/ desde la página actual (ops/*.html → 'x.html';
 // ops/alucufel/*.html → '../x.html'). Distinta de rootPath() de paths.js, que apunta a la RAÍZ

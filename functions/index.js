@@ -3550,6 +3550,26 @@ if (process.env.INBOX_ACTIVO === '1') Object.assign(exports, require('./inbox')(
 // Mi día (2026-11-11): cuando un encargado envía su parte CON resumen del día, el Coordinador le contesta en minutos con un acuse corto
 // (recibido + lo que marcó + lo que tiene mañana). Sin IA: texto armado con datos, barato y siempre igual. Un acuse por envío de resumen
 // (se repite solo si vuelve a enviar con un resumen distinto). Quien reporta y recibe respuesta sigue reportando.
+// ---- Citas de mañana por confirmar (Dylan 2026-12-02): a las 8:30 del día antes, push a las personas de rrhhConfig/citasConfirmar
+// (Sara) con las citas de tipo «Cita» del día siguiente que aún no tienen respuesta del cliente. El sábado cubre domingo y lunes
+// («si la cita es un lunes sale el sábado»); el domingo no manda nada. El pop-up con el mensaje para WhatsApp está en ops/citas-confirmar.js.
+exports.citasConfirmarAviso = onSchedule({ schedule: '30 8 * * 1-6', timeZone: 'America/Santo_Domingo' }, async () => {
+    const { fecha } = hoySantoDomingo();
+    const base = new Date(`${fecha}T00:00:00-04:00`); const dow = base.getUTCDay() === 0 ? 0 : new Date(`${fecha}T12:00:00-04:00`).getDay();
+    const dias = dow === 6 ? [1, 2] : [1];
+    const ini = new Date(base.getTime() + dias[0] * 86400000), fin = new Date(base.getTime() + (dias[dias.length - 1] + 1) * 86400000 - 1);
+    const cfgS = await db.collection('rrhhConfig').doc('citasConfirmar').get(); const personas = (cfgS.exists && Array.isArray(cfgS.data().personas)) ? cfgS.data().personas : [];
+    if (!personas.length) return;
+    const snap = await db.collection('citas').where('fecha', '>=', ini).where('fecha', '<=', fin).get();
+    const pend = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => c.tipo === 'cita' && c.completada !== true && !c.confirmacionCliente).sort((a, b) => a.fecha.toMillis() - b.fecha.toMillis());
+    if (!pend.length) return;
+    const hora = (c) => new Intl.DateTimeFormat('es-DO', { timeZone: 'America/Santo_Domingo', hour: 'numeric', minute: '2-digit' }).format(c.fecha.toDate());
+    const lista = pend.slice(0, 3).map((c) => `${hora(c)} ${c.titulo || 'Cita'}`).join(' · ') + (pend.length > 3 ? ' · …' : '');
+    const titulo = `📅 ${pend.length} cita${pend.length > 1 ? 's' : ''} de mañana por confirmar`;
+    for (const em of personas) { try { await enviarPushUsuario(String(em).toLowerCase(), titulo, lista + ' — abre el Panel: el mensaje para WhatsApp ya está escrito.', 'ops/calendario.html?confirmar=1'); } catch (e) { console.error('citasConfirmarAviso', em, e && e.message); } }
+    console.log('citasConfirmarAviso', fecha, pend.length, 'citas', personas.length, 'personas');
+});
+
 exports.parteAcuseCoordinador = onDocumentWritten('partesDiarios/{id}', async (event) => {
     const a = event.data.after.exists ? event.data.after.data() : null; if (!a || a.borrador === true || !a.resumen || !a.encargadoEmail) return;
     const firma = String(a.resumen.fechaISO || '');
