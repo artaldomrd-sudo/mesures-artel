@@ -3913,9 +3913,13 @@ Dylan (captura de Miki): «"Te falta cerrar" no tiene sentido porque justamente 
 desde el 25/11 sin fecha de hoy); "Del Coordinador" es innecesario; "Lo que te dice el Coordinador" es demasiado texto». Decisiones:
 «tienen la obligación de poner Terminada o Pausada en cada obra; NO deben elegir cuándo regresan: la obra reaparece cuando la oficina la
 agenda» y «pantalla + Coordinador».
-- `planDelDia(dia)`: una obra **en proceso** no pausada y sin retoma futura es obra de HOY (`enProcesoHoy`): sale en el plan con sus botones
-  hasta que la terminen o la pausen (limpieza forzada: Plaza Manuela saldrá cada día). `pendientesRegistro` ya no lista obras (solo
-  pedidos en ruta y recordatorios vencidos; lo de > 7 días plegado en «Más antiguos»).
+- `planDelDia(dia)`: **ESTRICTO por fecha** (decisión final de Dylan la misma tarde, tras ver Plaza Manuela y La Palmerie en el plan de
+  Miki: «número 2: pausa todo lo que queda en proceso que no esté agendado hoy; de ahora en adelante todo se marcará correctamente»):
+  solo la obra con fecha de ese día o retomada ese día; una obra en proceso sin fecha NO sale (la oficina la agenda). Hubo una hora en
+  que `enProcesoHoy` metía toda obra en proceso: se quitó. `pendientesRegistro` ya no lista obras (solo pedidos en ruta y recordatorios
+  vencidos; lo de > 7 días plegado en «Más antiguos»). **Datos 2/12**: Stacy — La Palmerie (levantamiento) → completado por Dylan;
+  Plaza Manuela → `enPausa:true, fecha:null` (`pausadoDesdeLimpieza`); Pablo — Villa quitaespuelas 3 (fecha 4/12) y Vero — Jardines de la
+  bonita (5/12) se dejaron con su fecha futura (no salen hasta ese día). Daria, Delvis y Aloha parte 2 tenían fecha de hoy.
 - **Pausada = sin fecha**: se quitaron los chips «¿Qué día vuelven?»; `aplicarObras` pone siempre `enPausa:true, fecha:null` (la oficina
   la agenda desde Instalación/Calendario y reaparece ese día). `regreso` queda solo en resúmenes viejos. La tarjeta dice «Queda en pausa ·
   la oficina la agenda de nuevo». Pendiente de decidir: en Instalación el equipo aún tiene «Retomamos hoy» / «Empezamos hoy».
