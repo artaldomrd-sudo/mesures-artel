@@ -3907,6 +3907,30 @@ botón Terminada / Pausada; al validar aparece 1 campo: qué se cumplió y, si a
   abre horas de un día pasado; `?demo=midia` recorre los 12 pasos sin error. Roosevelt desbloqueado (`paginasBloqueadas: []`, él y su
   espejo). Comunicado a Wilson por Mensajería (datos viejos: parte del 28/11 en borrador, recordatorios y obras en proceso).
 
+### Mi día: la obra en proceso es obra de hoy, pausar sin fecha, Coordinador por obra (2026-12-02, segunda vuelta)
+
+Dylan (captura de Miki): «"Te falta cerrar" no tiene sentido porque justamente se está trabajando este día con eso (Daria en proceso
+desde el 25/11 sin fecha de hoy); "Del Coordinador" es innecesario; "Lo que te dice el Coordinador" es demasiado texto». Decisiones:
+«tienen la obligación de poner Terminada o Pausada en cada obra; NO deben elegir cuándo regresan: la obra reaparece cuando la oficina la
+agenda» y «pantalla + Coordinador».
+- `planDelDia(dia)`: una obra **en proceso** no pausada y sin retoma futura es obra de HOY (`enProcesoHoy`): sale en el plan con sus botones
+  hasta que la terminen o la pausen (limpieza forzada: Plaza Manuela saldrá cada día). `pendientesRegistro` ya no lista obras (solo
+  pedidos en ruta y recordatorios vencidos; lo de > 7 días plegado en «Más antiguos»).
+- **Pausada = sin fecha**: se quitaron los chips «¿Qué día vuelven?»; `aplicarObras` pone siempre `enPausa:true, fecha:null` (la oficina
+  la agenda desde Instalación/Calendario y reaparece ese día). `regreso` queda solo en resúmenes viejos. La tarjeta dice «Queda en pausa ·
+  la oficina la agenda de nuevo». Pendiente de decidir: en Instalación el equipo aún tiene «Retomamos hoy» / «Empezamos hoy».
+- Se quitó la tarjeta «Del Coordinador» (era el acuse nocturno).
+- **Instrucción del Coordinador dentro de cada obra**: `functions/coordinador.js` `FORMATO_INFORME` exige al final un bloque
+  `PARA CADA UNO` con líneas `@Nombre · Cliente — Obra: instrucción (≤ 15 palabras)` (`—` si no hay obra). En Mi día,
+  `coordLineasDe(inf)` las lee (compat: sin bloque, recorta las frases «- Nombre … → Obra: tarea» de siempre), `casaObra(a, b)`
+  (normaliza y compara por inclusión o ≥ 60 % de palabras ≥ 4 letras en común, sin «casa/villa/parte…») casa cada línea con la tarjeta
+  (`coordParaObra(label)` → `.coord-line` azul dentro de la obra); las que no casan van en «📋 Del Coordinador, además». El enlace
+  «📋 Informe del Coordinador de hoy ›» abre `informeHtml(m)`: «Para ti hoy» arriba y el informe por secciones plegables (`details.inf-sec`,
+  título = texto en MAYÚSCULAS antes de «(», «—» o «:»; la primera abierta; la cabecera INFORME MATINAL y PARA CADA UNO no se listan).
+  **Deploy pendiente de Dylan**: `firebase deploy --only functions:coordinadorInformeDiario,functions:coordinadorInformeAhora`.
+- Probado en `?demo=1`: Plaza Manuela (en proceso) en el plan; sin «Del Coordinador»; informe viejo → líneas recortadas en Niza y
+  Riviera; informe con `PARA CADA UNO` → línea exacta en cada obra y la sin obra en «además»; sheet con 5 secciones y «Para ti hoy».
+
 ### Mi día: solo lo del día + «Semanas anteriores» y «Mi semana» (2026-12-01)
 
 Dylan: «Mi día debe mostrar exclusivamente los trabajos asignados al día; debió ser lógico desde el principio», más un botón pequeño a cada

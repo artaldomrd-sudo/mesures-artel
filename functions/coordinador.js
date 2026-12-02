@@ -239,7 +239,12 @@ M1. Para: <destinatario> (<canal>). Idioma: <idioma>. «<texto>» [PENDIENTE VAL
 
 Para decidir: responde a este mensaje aquí en Mensajería (caja «Responder al Coordinador»: «haz A2», «envía M1», «anota que…») o pídeselo al Coordinador en la app de Claude; los dos leen este informe de hoy.
 
-Numera A1, A2… y M1, M2… para que Dylan o Wilson decidan respondiendo. Mensajes a clientes siempre [PENDIENTE VALIDACIÓN] y en el idioma del cliente si lo conoces. Máximo unas 90 líneas.`;
+PARA CADA UNO (OBLIGATORIO, al final; lo lee el teléfono de cada persona y pega cada línea en la tarjeta de su obra en «Mi día»)
+@<Nombre> · <Cliente — Obra, EXACTAMENTE como aparece en el sistema>: <qué hacer hoy, máximo 15 palabras, sin horas largas ni explicaciones>
+@<Nombre> · <otra obra>: …
+(una línea por persona y obra de HOY; si una persona no tiene obra, una sola línea «@Nombre · —: <qué hace hoy>»; nada más en este bloque)
+
+Numera A1, A2… y M1, M2… para que Dylan o Wilson decidan respondiendo. Mensajes a clientes siempre [PENDIENTE VALIDACIÓN] y en el idioma del cliente si lo conoces. Máximo unas 90 líneas más el bloque PARA CADA UNO.`;
 const sistemaInforme = (lecciones) => `${PERSONA}
 
 HOY ESCRIBES EL INFORME MATINAL a partir de los DATOS que recibes (JSON del panel + texto del clima + el informe anterior). Regla de oro: no inventes nada; si un dato no está, dilo como «no verificado». Nunca propongas cerrar trabajos ni pedidos: los cierra el equipo.
