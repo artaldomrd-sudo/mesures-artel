@@ -3974,6 +3974,20 @@ agenda» y «pantalla + Coordinador».
 - Probado en `?demo=1`: Plaza Manuela (en proceso) en el plan; sin «Del Coordinador»; informe viejo → líneas recortadas en Niza y
   Riviera; informe con `PARA CADA UNO` → línea exacta en cada obra y la sin obra en «además»; sheet con 5 secciones y «Para ti hoy».
 
+### Horas del parte: sin duplicados, tope 9 h + 3 extras, obra siempre con nombre (2026-12-04, altos 1–3 de la auditoría)
+
+Dylan: «si el parte destino ya está enviado, no añadir a quien ya tiene horas en esa obra (o sustituir) y avisar; un empleado no puede
+trabajar más de 9 h en un día (a menos que haya 1/2/3 horas extras) pero duplicar horas es imposible».
+- **Instalación (`#modal-val`)**: al cargar horas al parte del encargado que lleva la obra, una persona que ya tiene fila en esa obra se
+  SUSTITUYE (no se apila), aunque el parte ya esté enviado (`horasSobreParteEnviado:true` en el trabajo); el total del día por persona
+  (este parte + los de los demás encargados, `otros`) no pasa de `horasJornada + 3` = 12 h: se recorta o se descarta con aviso.
+- **Mi día (`enviarParte`)**: dos filas de la misma persona en la misma obra BLOQUEAN (antes `confirm`); `MAX_H` = jornada + 3 contando
+  los otros partes del día → bloquea con la lista de quién se pasa.
+- **Lista de obras (`obrasDisponibles`)**: si un cliente tiene obras con nombre, no se ofrece el cliente a secas (caso «Vero solucentro»
+  vs «Vero solucentro — Jardines de la bonita»); la obra escrita a mano exige «Cliente — Obra»; `keyCasa(k, j)` casa una línea vieja con
+  solo cliente contra los trabajos de ese cliente (`ajenas`/`faltan`).
+- **`aplicarObras`**: salta la obra si al enviar ya la lleva otro encargado (`responsableParte` ≠ encargado del parte) o ya está completada.
+
 ### Quién lleva el parte de cada obra: Roosevelt tercer encargado (2026-12-03)
 
 Dylan: «Roosevelt tomará más responsabilidades en obras pequeñas… cada encargado se encarga de su parte; si ponemos todo el equipo en una

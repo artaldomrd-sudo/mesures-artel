@@ -2206,8 +2206,9 @@
             let nuevas = sel.map(id => { const e = rrhhEmpleados.find(x => x.id === id) || {}; return { empleadoId: id, nombre: e.nombre || id, tipo: 'obra', obraKey, obraLabel, horas: horasDe(id), origenValidacion: c.id }; }).filter(l => l.horas > 0);
             // D3 (revisión 2026-10-09): UNA persona, UN parte por día. Si alguien ya tiene horas ese día en el parte de OTRO encargado
             // (enviado o borrador), sus horas no se duplican aquí: se avisa y se corrigen en el parte donde ya está.
+            let otros = [];   // partes de OTROS encargados ese día (también los usa el tope de horas más abajo)
             try {
-                const otros = (await getDocs(query(collection(db, 'partesDiarios'), where('fecha', '==', fecha)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => String(p.encargadoEmail || '').toLowerCase() !== String(c.enc.email || '').toLowerCase());
+                otros = (await getDocs(query(collection(db, 'partesDiarios'), where('fecha', '==', fecha)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => String(p.encargadoEmail || '').toLowerCase() !== String(c.enc.email || '').toLowerCase());
                 const enOtro = [];
                 nuevas = nuevas.filter(l => { const p = otros.find(x => (x.lineas || []).some(y => y.empleadoId === l.empleadoId && y.origenValidacion !== c.id && Number(y.horas) > 0)); if (p) { enOtro.push(`${l.nombre} → ya tiene horas en el parte de ${p.encargadoNombre || p.encargadoEmail}${p.borrador ? ' (borrador)' : ''}`); return false; } return true; });
                 if (enOtro.length) alert('Estas personas ya están en el parte de otro encargado ese día y NO se duplican:\n\n' + enOtro.join('\n') + '\n\nSi estuvieron contigo, pide que las quiten de allí (o corrígelo en Parte diario).');
@@ -2216,13 +2217,36 @@
                 try {
                     const ref = doc(db, 'partesDiarios', fecha + '_' + claveEm(c.enc.email));
                     const ex = await getDoc(ref);
-                    const prev = ex.exists() ? ((ex.data().lineas || []).filter(l => l.origenValidacion !== c.id)) : [];
-                    const lineas = prev.concat(nuevas);
+                    const existente = ex.exists() ? ex.data() : null, enviado = !!(existente && !existente.borrador);
+                    const prev = existente ? ((existente.lineas || []).filter(l => l.origenValidacion !== c.id)) : [];
+                    // (auditoría 2026-12-03, alto 3; Dylan 2026-12-04) una persona que YA tiene horas en esa obra en este parte (parte enviado a las
+                    // 17:30 y alguien valida la obra a las 18:00) no se APILA: se sustituye su fila y se avisa. Y nadie pasa de la jornada + 3 extras
+                    // en el día, contando los partes de los demás encargados (`otros`, leídos arriba).
+                    const jornada = Number(parteCfg.horasJornada) || 9, MAX_H = jornada + 3;
+                    const avisos = []; let lineas = prev.slice();
+                    for (const l of nuevas) {
+                        const idx = lineas.findIndex(x => x.empleadoId === l.empleadoId && x.tipo === 'obra' && (x.obraKey || '') === l.obraKey);
+                        if (idx >= 0) { avisos.push(`${l.nombre}: ya tenía ${lineas[idx].horas} h en esta obra${enviado ? ' (parte ya enviado)' : ''} → quedan ${l.horas} h, no se suman`); lineas[idx] = { ...lineas[idx], ...l }; }
+                        else lineas.push(l);
+                    }
+                    const otrasH = (id) => otros.reduce((t, p) => t + (p.lineas || []).filter(x => x.empleadoId === id).reduce((a, x) => a + (Number(x.horas) || 0), 0), 0);
+                    for (const l of nuevas) {
+                        const enEste = lineas.filter(x => x.empleadoId === l.empleadoId).reduce((a, x) => a + (Number(x.horas) || 0), 0);
+                        const total = enEste + otrasH(l.empleadoId);
+                        if (total > MAX_H) {
+                            const i = lineas.findIndex(x => x.empleadoId === l.empleadoId && (x.obraKey || '') === l.obraKey && x.origenValidacion === c.id);
+                            const cabe = Math.max(0, (Number(lineas[i].horas) || 0) - (total - MAX_H));
+                            if (cabe > 0) { avisos.push(`${l.nombre}: con estas horas pasaría de ${MAX_H} h en el día (${jornada} de jornada + 3 extras) → se dejan ${cabe} h`); lineas[i] = { ...lineas[i], horas: cabe }; }
+                            else { avisos.push(`${l.nombre}: ya tiene ${total - (Number(lineas[i].horas) || 0)} h en el día; estas no se cargan (tope ${MAX_H} h)`); lineas.splice(i, 1); }
+                        }
+                    }
+                    if (avisos.length) alert('Horas ajustadas al parte de ' + (c.enc.nombre || c.enc.email) + ':\n\n' + avisos.join('\n') + '\n\nSi hay que corregir algo, se hace en Parte diario.');
                     const incluidosEmails = [...new Set(lineas.map(l => { const e = rrhhEmpleados.find(x => x.id === l.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];
                     const datos = { fecha, encargadoEmail: c.enc.email, encargadoNombre: c.enc.nombre || c.enc.email, lineas, incluidosEmails, actualizado: serverTimestamp(), editadoPor: usuario.nombre };
                     if (!ex.exists()) Object.assign(datos, { borrador: true, nota: '', creado: serverTimestamp() });   // borrador: NO cuenta como parte enviado
                     await setDoc(ref, datos, { merge: true });
-                    await updateDoc(doc(db, 'instalaciones', c.id), { horasValidacion: nuevas.map(l => ({ empleadoId: l.empleadoId, nombre: l.nombre, horas: l.horas })), horasValidacionFecha: fecha, horasValidacionParte: c.enc.email });
+                    const cargadas = lineas.filter(l => l.origenValidacion === c.id);
+                    await updateDoc(doc(db, 'instalaciones', c.id), { horasValidacion: cargadas.map(l => ({ empleadoId: l.empleadoId, nombre: l.nombre, horas: l.horas })), horasValidacionFecha: fecha, horasValidacionParte: c.enc.email, ...(enviado ? { horasSobreParteEnviado: true } : {}) });
                 } catch (e) { alert('Las horas no se pudieron guardar en el parte: ' + e.message); }
             }
         }

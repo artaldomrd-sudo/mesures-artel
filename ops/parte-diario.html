@@ -507,6 +507,11 @@
             if (!map.has(l.obraKey)) map.set(l.obraKey, { key: l.obraKey, label: l.obraLabel || l.obraKey, activa: false, mia: false, fin: 0 });
             if (String(p.encargadoEmail || '').toLowerCase() === mio && p.fecha >= hace7d) map.get(l.obraKey).mia = true;
         }));
+        // (auditoría 2026-12-03, alto 1) un trabajo viejo con la obra vacía dejaba en la lista «Vero solucentro» al lado de «Vero solucentro — Jardines
+        // de la bonita»; las horas cargadas al cliente a secas no cerraban la obra ni sumaban al costo. Si el cliente tiene obras con nombre, la entrada
+        // sin obra no se ofrece.
+        const conObra = new Set([...map.keys()].filter(k => !k.endsWith('|')).map(k => k.split('|')[0]));
+        [...map.keys()].forEach(k => { if (k.endsWith('|') && conObra.has(k.split('|')[0])) map.delete(k); });
         map.forEach(o => { o.grupo = (o.mia || (!o.activa && o.fin > hace3d)) ? 0 : (o.activa ? 1 : 2); });
         return [...map.values()].sort((a, b) => (a.grupo - b.grupo) || a.label.localeCompare(b.label));
     }
@@ -850,6 +855,10 @@
         const yo = { email: usuario.email, nombre: usuario.nombre };
         for (const it of items.filter(i => i.ref.startsWith('inst:') && i.estadoObra && i.estadoObra !== 'nofui')) {
             const j = instCache.find(x => 'inst:' + x.id === it.ref); if (!j) continue;
+            // (auditoría 2026-12-03, alto 2) si entre marcar y enviar la obra pasó a llevarla otro encargado, no se toca: la cierra él.
+            const encParte = String((parteActual && parteActual.encargadoEmail) || usuario.email || '').toLowerCase();
+            const resp = responsableParte(j, config);
+            if (resp && String(resp.email || '').toLowerCase() !== encParte) { console.warn('aplicarObras: la lleva ' + resp.nombre + ', no se toca', j.id); continue; }
             const ref = doc(db, 'instalaciones', j.id); const ahora = serverTimestamp();
             try {
                 // Misiones marcadas como terminadas hoy (todas, si la obra queda terminada).
@@ -1000,7 +1009,15 @@
     window.elegirObra = function (i, key) {
         const l = parteActual.lineas[i]; if (!l) return;
         l.tipo = 'obra'; if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H;
-        if (key === '__manual__') { const txt = (prompt('Escribe la obra (cliente — obra):') || '').trim(); if (txt) { const pt = txt.split(/\s+[—-]\s+/); const cliente = pt[0] || txt, obra = pt.slice(1).join(' — '); l.obraKey = obraKeyDe(cliente, obra); l.obraLabel = [cliente, obra].filter(Boolean).join(' — '); } }
+        if (key === '__manual__') {
+            const txt = (prompt('Escribe la obra como «Cliente — Obra» (las dos partes):') || '').trim();
+            if (txt) {
+                const pt = txt.split(/\s+[—-]\s+/); const cliente = (pt[0] || '').trim(), obra = pt.slice(1).join(' — ').trim();
+                // (auditoría 2026-12-03, alto 1) solo el cliente no sirve: esas horas no cierran ninguna obra ni entran en su costo.
+                if (!cliente || !obra) { alert('Escribe el cliente Y la obra, separados por un guion: «Vero solucentro — Jardines de la bonita».'); cerrarSheet(); renderParte(); return; }
+                l.obraKey = obraKeyDe(cliente, obra); l.obraLabel = cliente + ' — ' + obra;
+            }
+        }
         else { const o = obrasDisponibles().find(x => x.key === key); l.obraKey = key; l.obraLabel = o ? o.label : key; }
         cerrarSheet(); renderParte();
     };
@@ -1040,15 +1057,17 @@
         // Misma persona dos veces en la misma obra (una fila «✓ validado» + otra escrita a mano): las horas se contarían dos veces.
         const rep = new Map(); lineas.forEach(l => { if (l.tipo === 'obra' && l.obraKey) { const k = l.empleadoId + '|' + l.obraKey; rep.set(k, (rep.get(k) || 0) + 1); } });
         const repetidas = [...new Set(lineas.filter(l => l.tipo === 'obra' && rep.get(l.empleadoId + '|' + l.obraKey) > 1).map(l => l.nombre + ' en ' + l.obraLabel))];
-        if (repetidas.length && !confirm('Hay dos filas de la misma persona en la misma obra (las horas se sumarían dos veces):\n\n' + repetidas.join('\n') + '\n\n¿Es correcto? Cancelar = volver y quitar la fila repetida con ✕.')) return;
+        if (repetidas.length) { alert('No se puede enviar: hay dos filas de la misma persona en la misma obra (las horas se contarían dos veces):\n\n' + repetidas.join('\n') + '\n\nQuita la fila repetida con ✕ (o súmale las horas a la otra).'); return; }   // Dylan 2026-12-04: duplicar horas es imposible
         // Resumen del día (obligatorio en el parte de HOY): cada cosa prevista marcada, motivo en las ❌, y las dos líneas.
         const esHoyParte = fecha === hoyStr();
         // Cada encargado reporta SOLO a la gente de las obras que él lleva (Dylan 2026-12-03): si una obra abierta la lleva otro encargado
         // (responsableParte: el de más rango asignado), las horas de esa obra —las suyas y las de los ayudantes— van en el parte de ÉL.
         const encEm = String(enc.email || '').toLowerCase();
         const llevaOtro = (j) => { const r = responsableParte(j, config); return r && String(r.email).toLowerCase() !== encEm ? r : null; };
+        // (auditoría 2026-12-03, alto 1) una línea con solo el cliente (partes viejos) casa con los trabajos de ese cliente, no solo por clave exacta.
+        const keyCasa = (k, j) => obraKeyDe(j.cliente, j.obra) === k || (k.endsWith('|') && normTxt(j.cliente) === k.split('|')[0]);
         const ajenas = [...new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey))].map(k => {
-            const js = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && obraKeyDe(j.cliente, j.obra) === k);
+            const js = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && keyCasa(k, j));
             const j = js.find(x => ymdDe(x.fecha) === fecha) || js[0]; const r = j && llevaOtro(j);
             return r ? { obra: [j.cliente, j.obra].filter(Boolean).join(' — '), quien: r.nombre || r.email } : null;
         }).filter(Boolean);
@@ -1056,7 +1075,7 @@
         if (esHoyParte) {
             // Obras con horas en el parte que no estaban en lo previsto: también hay que decir cómo quedaron (solo las que lleva este encargado).
             const keysLineas = new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey));
-            const faltan = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && keysLineas.has(obraKeyDe(j.cliente, j.obra)) && !llevaOtro(j) && !resumenActual.items.some(i => i.ref === 'inst:' + j.id));
+            const faltan = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && [...keysLineas].some(k => keyCasa(k, j)) && !llevaOtro(j) && !resumenActual.items.some(i => i.ref === 'inst:' + j.id));
             if (faltan.length) { faltan.forEach(j => resumenActual.items.push({ ref: 'inst:' + j.id, label: [j.cliente, j.obra].filter(Boolean).join(' — '), hecho: null, motivo: '', nota: '', estadoObra: '', regreso: '' })); alert('Trabajaste en ' + faltan.map(j => [j.cliente, j.obra].filter(Boolean).join(' — ')).join(' · ') + ': di cómo quedó la obra (paso 1).'); setPaso(1); return; }
             if (!validarCierre()) return;
             Object.assign(resumenActual, resumenTexto(resumenActual.items));   // cumplido / noCumplido salen de las tarjetas (2026-12-02)
@@ -1066,6 +1085,13 @@
         // el encargado que envía puede resolverlo aquí mismo: quita a la persona de ese borrador y la deja en su parte. Si el otro
         // parte ya fue ENVIADO, se bloquea como antes (caso Wilson/Roosevelt 2026-09-30: quedó bloqueado por un borrador de Miki).
         const otros = partes.filter(p => p.fecha === fecha && String(p.encargadoEmail || '').toLowerCase() !== String(enc.email || '').toLowerCase());
+        // Tope de horas por persona y día (Dylan 2026-12-04): la jornada (9 h) más hasta 3 extras = 12 h, contando TODOS los partes del día.
+        const MAX_H = (n2(config.horasJornada) || JORNADA_H) + 3;
+        const totalDia = new Map();
+        lineas.forEach(l => totalDia.set(l.empleadoId, (totalDia.get(l.empleadoId) || 0) + (n2(l.horas) || 0)));
+        otros.forEach(p => (p.lineas || []).forEach(x => { if (!lineas.some(l => l.empleadoId === x.empleadoId && (l.obraKey || '') === (x.obraKey || ''))) totalDia.set(x.empleadoId, (totalDia.get(x.empleadoId) || 0) + (n2(x.horas) || 0)); }));
+        const pasados = [...totalDia].filter(([, h]) => h > MAX_H).map(([id, h]) => { const l = lineas.find(x => x.empleadoId === id); return (l ? l.nombre : id) + ': ' + h + ' h en el día'; });
+        if (pasados.length) { alert('No se puede enviar: nadie puede pasar de ' + MAX_H + ' h en un día (' + (n2(config.horasJornada) || JORNADA_H) + ' de jornada + 3 extras como máximo):\n\n' + pasados.join('\n') + '\n\nCorrige las horas (si otra persona ya la reportó en otro parte, cuenta también).'); return; }
         const dupEnviado = [], dupBorrador = [];
         // Clave persona + OBRA (auditoría 2026-12-03): con «cada obra la lleva un encargado», una persona puede estar por la mañana con Roosevelt y
         // por la tarde con Wilson; lo que no puede es figurar dos veces en la MISMA obra. El gate/puntos siguen eximiendo si aparece en cualquier parte.
