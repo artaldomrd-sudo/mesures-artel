@@ -3939,6 +3939,40 @@ agenda» y «pantalla + Coordinador».
 - Probado en `?demo=1`: Plaza Manuela (en proceso) en el plan; sin «Del Coordinador»; informe viejo → líneas recortadas en Niza y
   Riviera; informe con `PARA CADA UNO` → línea exacta en cada obra y la sin obra en «además»; sheet con 5 secciones y «Para ti hoy».
 
+### Quién lleva el parte de cada obra: Roosevelt tercer encargado (2026-12-03)
+
+Dylan: «Roosevelt tomará más responsabilidades en obras pequeñas… cada encargado se encarga de su parte; si ponemos todo el equipo en una
+obra hay que ver cómo uno solo se hace responsable; si en la obra hay un solo encargado es el que se encarga» y «todo el equipo puede ver
+todas las obras asignadas del día como referencia, pero cada quien se encarga de lo suyo y le aparece eso de primero». Caso del día: Heinz
+agendada «todo el equipo»; Roosevelt + Emerson fueron; Miki (en Vero) la cerró «Pausada» desde su plan con un dato de segunda mano y
+Roosevelt tuvo que deshacerlo con «Empezamos hoy». Decisiones (AskUserQuestion): jerarquía automática Wilson › Miki › Roosevelt (sin
+campo nuevo), el otro encargado ve la obra en solo lectura sin bloquearlo, día de ayudante sin que lo incluyan = se le exige el parte como
+a todos. Datos: Roosevelt en `rrhhConfig/parteDiario.encargados` (`desde: 2026-12-03`); el parte de Miki del 3/12 quedó solo con Wilson y
+Miki en Vero (Heinz y sus 9 h de Roosevelt/Emerson salieron: lo hace Roosevelt); Heinz asignada a Roosevelt + Emerson y agendada 4/12 8:00
+con una `retomas[]` de hoy para que siguiera en su plan; recordatorios viejos de Roosevelt (4) y Miki (1) cerrados por gerencia.
+- **`ops/parte-responsable.js`** (único sitio de la regla en el navegador; `functions/coordinador.js` la repite en `llevaParte`):
+  `encargadosOrdenados(cfg)` (jefe primero, luego el orden de la lista), `encargadosAsignados(job, cfg)`, `responsableParte(job, cfg)` →
+  el de más rango asignado o `null` (solo ayudantes). Probado en Node (9 casos).
+- **Mi día (`parte-diario.html`)**: `planDelDia(dia, todos)` devuelve TODAS las obras del día con `mio`, `lleva`, `cerrable` (quien mira es
+  el que la lleva), `otros`, `variosEnc`, propias primero; `planDeHoy` usa `todos`. Solo lo `cerrable` entra en `resumenActual.items`
+  (botones, validación, `aplicarObras`, parte). `renderResumen` pinta debajo de lo propio las de solo lectura (`roHtml`: «📋 La lleva X», quiénes
+  van, `marcaDe`: lo que X marcó en su parte de hoy con hora y nota, o «todavía sin cerrar») y, tras `.sec-otras` «Las demás obras del equipo
+  hoy», las que no son suyas; la propia con varios encargados lleva «📋 Tú llevas el parte». `enviarParte`: si una fila de horas es de una obra
+  abierta que lleva OTRO encargado (`llevaOtro`), alerta y no envía («las horas de esa obra, las tuyas y las de los ayudantes, van en SU
+  parte»); el chequeo «trabajaste en X: di cómo quedó» solo mira obras propias. `aplicarObras` «Pausada» respeta una obra ya agendada por la
+  oficina para un día futuro (`yaAgendada`: no la deja sin fecha; caso Heinz). Bug real: la retoma es un objeto `{fecha}` y `planDelDia` le
+  pasaba el objeto entero a `ymdDe` → nunca casaba. Demo: `i9` Daria — Casa naranjitos (la lleva Miki) para ver el bloque de abajo.
+- **Instalación**: chip «📋 Parte: Roosevelt» (`parteChipHTML`) en cada trabajo abierto; `encargadoParaParte` = `responsableParte` (antes: yo si
+  soy encargado, si no el jefe). **«⏸ Pausar obra» no hacía nada** (Dylan desde la obra Vero, mismo día): un snapshot repintaba la tarjeta y la
+  fila «¿Qué día vuelven?» volvía a esconderse → `retomarAbiertas` (Set) la mantiene abierta en los repintados, `scrollIntoView`, y Guardar /
+  «Sin fecha todavía» la cierran.
+- **Coordinador**: `recogerDatos` lee `rrhhConfig/parteDiario`, cada trabajo lleva `llevaParte` («sin encargado asignado» si no hay) y REGLAS
+  explica la jerarquía y que PARA CADA UNO va dirigido a quien lleva la obra. **Deploy pendiente de Dylan** (coordinadorInformeDiario/Ahora,
+  coordinadorRespuestaProcesar).
+- Guías: `guia-parte-diario-04` reescrita («Quién lleva el parte de cada obra») y apartado en `guia-instalacion-02`. Probado en navegador
+  (`?demo=1`, 375 px): propias con botones, Daria debajo «La lleva Miki · todavía sin cerrar», Altea «Sin encargado asignado», el envío con Miki
+  en Daria bloqueado con el aviso, y sin esa fila enviado OK.
+
 ### Mi día: solo lo del día + «Semanas anteriores» y «Mi semana» (2026-12-01)
 
 Dylan: «Mi día debe mostrar exclusivamente los trabajos asignados al día; debió ser lógico desde el principio», más un botón pequeño a cada
