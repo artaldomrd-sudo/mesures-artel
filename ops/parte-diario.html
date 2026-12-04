@@ -580,7 +580,7 @@
     function planDelDia(dia) {
         const items = [];
         instCache.filter(j => esDeQuien(j) && ['pendiente', 'en_proceso'].includes(j.estado) && !(j.enPausa === true)).forEach(j => {
-            const f = ymdDe(j.fecha); const retoma = Array.isArray(j.retomas) && j.retomas.length ? ymdDe(j.retomas[j.retomas.length - 1]) : '';
+            const f = ymdDe(j.fecha); const rl = Array.isArray(j.retomas) && j.retomas.length ? j.retomas[j.retomas.length - 1] : null; const retoma = rl ? ymdDe(rl && rl.fecha !== undefined ? rl.fecha : rl) : '';   // la retoma es un objeto {fecha, por…}: antes se pasaba entero y nunca casaba
             // ESTRICTO por fecha (Dylan 2026-12-02, decisión final: «pausa todo lo que queda en proceso que no esté agendado hoy; de ahora en
             // adelante todo se marcará correctamente»): solo la obra con fecha de ese día o retomada ese día. Una obra en proceso sin fecha
             // no sale: la oficina la agenda desde Instalación / Calendario.
@@ -824,14 +824,18 @@
                     const prev = Array.isArray(j.asignados) ? j.asignados.filter(a => a && a.email) : (j.instaladorEmail ? [{ email: j.instaladorEmail, nombre: j.instaladorNombre || '' }] : []);
                     const asignados = prev.some(a => a.email === yo.email) ? prev : prev.concat([yo]);
                     const cuando = null;   // Dylan 2026-12-02: el equipo no elige cuándo vuelve; queda en pausa (enPausa) y la oficina la agenda
-                    const cambios = { modoFecha: 'unica', fechaFin: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', enPausa: !cuando, pausadoDesde: ahora, pausadoPor: usuario.nombre,
-                        ...(cuando ? { fecha: Timestamp.fromDate(cuando), retomas: arrayUnion({ fecha: cuando.toISOString(), por: usuario.nombre, porEmail: usuario.email, cuando: new Date().toISOString(), desde: 'parte' }) } : { fecha: null }) };
+                    // Si la oficina YA la agendó para un día futuro (fecha > hoy), «Pausada» no la deja sin fecha: se respeta esa agenda
+                    // (caso Heinz 2026-12-03: agendada para mañana antes de que Roosevelt cerrara el día).
+                    const yaAgendada = ymdDe(j.fecha) > hoyStr();
+                    const cambios = { modoFecha: 'unica', fechaFin: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', pausadoDesde: ahora, pausadoPor: usuario.nombre,
+                        ...(yaAgendada ? { enPausa: false } : { enPausa: !cuando }),
+                        ...(cuando ? { fecha: Timestamp.fromDate(cuando), retomas: arrayUnion({ fecha: cuando.toISOString(), por: usuario.nombre, porEmail: usuario.email, cuando: new Date().toISOString(), desde: 'parte' }) } : (yaAgendada ? {} : { fecha: null })) };
                     // Solo una obra que YA empezó queda «en proceso»: si estaba pendiente y nadie fue, sigue pendiente (con fecha nueva o en pausa)
                     // — antes se marcaba en proceso con inicioReal = hoy aunque no hubieran ido (Riviera Coson 2 y Aridia Portillos, 12/11).
                     const yaEmpezada = j.estado === 'en_proceso' || !!j.inicioReal;
                     if (yaEmpezada && !j.inicioReal) cambios.inicioReal = ahora;
                     await updateDoc(ref, cambios);
-                    await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: (yaEmpezada ? '' : 'Sin empezar · ') + (cuando ? 'Obra pausada desde Mi día: vuelven el ' + cuando.toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' }) : 'Obra pausada desde Mi día, sin fecha de regreso todavía'), por: usuario.nombre, porEmail: usuario.email, fecha: ahora });
+                    await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: (yaEmpezada ? '' : 'Sin empezar · ') + (cuando ? 'Obra pausada desde Mi día: vuelven el ' + cuando.toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' }) : (yaAgendada ? 'Obra pausada hoy desde Mi día; sigue agendada el ' + new Date(tsMs(j.fecha)).toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' }) : 'Obra pausada desde Mi día, sin fecha de regreso todavía')), por: usuario.nombre, porEmail: usuario.email, fecha: ahora });
                 }
             } catch (e) { console.warn('aplicarObras', j.id, e); }
         }
