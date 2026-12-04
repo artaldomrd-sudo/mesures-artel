@@ -74,7 +74,7 @@ service cloud.firestore {
     // --- Lectura general: solo lo operativo y no sensible. Todo lo demás se declara abajo colección por colección.
     match /{coleccion}/{resto=**} {
       allow read: if miembro() && coleccion in [
-        'orders', 'instalaciones', 'citas', 'clientes', 'equipo', 'notas',
+        'orders', 'instalaciones', 'citas', 'equipo', 'notas',
         'inventario', 'categoriasInventario', 'subgruposInventario', 'bultosHerramientas', 'equiposInstalacion',
         'movimientosInventario', 'movimientosInstalaciones',
         'academiaCursos', 'academiaLecciones', 'academiaProgreso',
@@ -138,9 +138,38 @@ service cloud.firestore {
     match /papelera/{id}                 { allow read: if esAdmin(); allow create: if operativo(); }
 
     // --- Operación del día a día.
-    match /orders/{id}               { allow write: if operativo(); }
-    match /citas/{id}                { allow write: if oficina() || obra(); }
-    match /instalaciones/{id}        { allow write: if oficina() || obra(); }
+    // PEDIDOS (2026-12-03, Dylan: «nadie debería poder ver informaciones sensibles como teléfono de cliente y anticipo sin que nosotros
+    // lo elijamos, NUNCA»). `orders` lo lee todo el operativo y una regla no puede ocultar campos sueltos, así que lo sensible NO vive
+    // aquí: teléfono, notas internas, cotización al cliente, costo del contratista y precios van en `ordersPrivado` (oficina) y el
+    // anticipo en `ordersPago` (solo admin, escrito solo por el servidor). El trigger ordersPrivadoMover saca de `orders` cualquier campo
+    // sensible que llegue (cuaderno, ALUCUFEL, código viejo). Escritura por rol: oficina todo; obra (cuaderno, Instalación, Transportes,
+    // Mi día) todo menos identidad, pago y precios; ALUCUFEL (fabrica/contratista) solo lo suyo (estado, partes, salida, envío, chofer,
+    // costo, comentarios); crear = oficina u obra (el cuaderno), nunca con anticipo; borrar = solo admin (siempre con papelera).
+    function protegidosObra() {
+      return ['anticipo', 'anticipos', 'cliente', 'obra', 'docType', 'destino', 'clienteId', 'clienteFacturacion',
+              'notaInterna', 'notaInternaPor', 'notaInternaFecha', 'cotizacionFinalPdfs', 'cotizacionFinalPdfUrl', 'cotizacionFinalPdfNombre',
+              'precioTotal', 'totalCotizacion'];
+    }
+    function protegidosFabrica() {
+      return protegidosObra().concat(['appJSON', 'items', 'totalItems', 'idProyecto', 'clienteTelefono',
+              'medicionInstalacionId', 'medicionInstalacionIds', 'medicionFotos', 'medicionNotas',
+              'instalado', 'entregado', 'recepcionInstalador', 'entregas', 'asignadosInstalador', 'asignadoInstaladorEmail', 'asignadoInstaladorNombre']);
+    }
+    match /orders/{id} {
+      allow create: if (oficina() || obra()) && !request.resource.data.keys().hasAny(['anticipo', 'anticipos']);
+      allow update: if oficina()
+        || (obra() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protegidosObra()))
+        || (alguno(['fabrica', 'contratista']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protegidosFabrica()));
+      allow delete: if esAdmin();
+    }
+    match /ordersPrivado/{id}        { allow read, create, update: if oficina(); allow delete: if esAdmin(); }
+    match /ordersPago/{id}           { allow read: if esAdmin(); allow write: if false; }   // solo la Cloud Function anticipoPedido / sync Citrus
+    // Agenda y trabajos: borrar solo la oficina (Instalación y Calendario ya lo limitan en pantalla; esto lo garantiza).
+    match /citas/{id}                { allow create, update: if oficina() || obra(); allow delete: if oficina(); }
+    match /instalaciones/{id}        { allow create, update: if oficina() || obra(); allow delete: if oficina(); }
+    // Fichas de clientes (teléfono, RNC/cédula, resumen de Citrus): oficina y equipo de obra (Instalación, encuesta por WhatsApp, cuaderno,
+    // confirmación de citas). ALUCUFEL (fabrica/contratista) no las usa y ya no las lee (2026-12-03; antes estaban en la lectura general).
+    match /clientes/{id}             { allow read: if oficina() || obra(); }
     match /inventario/{id}           { allow write: if oficina() || obra(); }
     // Pedidos de material del equipo a la oficina (2026-11-01, ops/solicitudes-material.js): los crea y edita obra (pedir, sumarse,
     // cancelar) y oficina (estados, precio, entrega); los lee todo el operativo (para no pedir dos veces lo mismo); borrar solo admin.
@@ -151,8 +180,19 @@ service cloud.firestore {
     match /clientes/{id}             { allow write: if oficina() || obra(); }
     match /equiposInstalacion/{id}   { allow write: if oficina() || alguno(['instalador']); }
     match /viajes/{id}               { allow read: if finanzas() || alguno(['chofer']); allow write: if alguno(['admin', 'chofer']); }   // salidas del camión con costo por obra
-    // Parte diario (horas y costo/hora por persona): encargados (instalador), oficina y finanzas. Ayudante/chofer no lo leen.
-    match /partesDiarios/{id}        { allow read: if finanzas() || oficina() || alguno(['instalador']); allow write: if oficina() || alguno(['instalador']); }
+    // Parte diario (horas por persona): lo leen encargados (instalador), oficina y finanzas; ayudante/chofer no. Lo ESCRIBE el encargado
+    // dueño (`encargadoEmail` = su correo). Otro instalador solo puede (a) crear el BORRADOR del parte de otro encargado al validar una
+    // obra en Instalación (las horas van al parte de quien lleva la obra) o (b) tocar las líneas de horas de un parte ajeno — nunca su
+    // resumen, su nota ni enviarlo (2026-12-03). La oficina corrige cualquiera; borrar, solo la oficina.
+    match /partesDiarios/{id} {
+      allow read: if finanzas() || oficina() || alguno(['instalador']);
+      allow create, update: if oficina()
+        || (alguno(['instalador']) && (
+             (('encargadoEmail' in request.resource.data) && request.resource.data.encargadoEmail.lower() == correoEfectivo().lower())
+             || (request.method == 'create' && ('borrador' in request.resource.data) && request.resource.data.borrador == true)
+             || (request.method == 'update' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lineas', 'incluidosEmails', 'actualizado', 'editadoPor']))));
+      allow delete: if oficina();
+    }
     match /informesObra/{id}         { allow read: if finanzas(); allow write: if esAdmin(); }   // los escribe la Cloud Function; admin corrige
     // Usuarios y roles: CREAR/BORRAR y cambiar rol/nombre/activo solo un ADMIN (pantalla
     // usuarios.html). Cada persona puede actualizar SU propio documento solo en sus ajustes
@@ -269,7 +309,8 @@ service cloud.firestore {
     match /rrhhDepartamentos/{id} { allow write: if rrhh(); }
     match /rrhhCargos/{id}        { allow write: if rrhh(); }
     match /rrhhSucursales/{id}    { allow write: if rrhh(); }
-    match /rrhhAsistencia/{id}    { allow read: if rrhh(); allow write: if rrhh() || alguno(['instalador']); }
+    // El encargado solo registra la AUSENCIA que sale del parte (estado 'ausente'); lo demás lo lleva RRHH (2026-12-03).
+    match /rrhhAsistencia/{id}    { allow read: if rrhh(); allow create, update: if rrhh() || (alguno(['instalador']) && request.resource.data.estado == 'ausente'); allow delete: if rrhh(); }
     match /rrhhPermisos/{id}      { allow read, write: if rrhh(); }
     match /rrhhTurnos/{id}        { allow write: if rrhh(); }
     match /rrhhFeriados/{id}      { allow write: if rrhh(); }

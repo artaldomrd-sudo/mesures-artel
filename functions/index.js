@@ -4,7 +4,7 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onRequest } = require('firebase-functions/v2/https');
 const { defineSecret, defineString } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, Timestamp, FieldPath } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getAuth } = require('firebase-admin/auth');
 
@@ -381,10 +381,17 @@ exports.pedidoEnlazarCliente = onDocumentWritten('orders/{id}', async (event) =>
     const relevante = !event.data.before.exists || before.cliente !== after.cliente || before.clienteTelefono !== after.clienteTelefono || before.clienteDocumento !== after.clienteDocumento || before.clienteId !== after.clienteId;
     if (!relevante) return;
     try {
+        // (2026-12-03) el teléfono ya no vive en `orders`: ordersPrivadoMover lo pasa a ordersPrivado/{id}. En el create todavía viene en el
+        // pedido; en escrituras posteriores se lee de allí.
+        let pedido = after;
+        if (!after.clienteTelefono && !after.clienteDocumento) {
+            const p = await db.doc('ordersPrivado/' + event.params.id).get();
+            if (p.exists && p.data().clienteTelefono) pedido = { ...after, clienteTelefono: p.data().clienteTelefono };
+        }
         const fichas = (await db.collection('clientes').get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.estado !== 'inactivo')
             .sort((a, b) => (b.citrusId != null ? 1 : 0) - (a.citrusId != null ? 1 : 0));   // primero las fichas enlazadas a Citrus (facturación)
         let f = null, como = null;
-        for (const x of fichas) { const c = fichaCoincide(x, after); if (c) { f = x; como = c; break; } }
+        for (const x of fichas) { const c = fichaCoincide(x, pedido); if (c) { f = x; como = c; break; } }
         if (!f) { console.log('pedidoEnlazarCliente: sin ficha para', after.cliente); return; }
         await event.data.after.ref.update({ clienteId: f.id, clienteFacturacion: f.nombreFacturacion || f.nombre || after.cliente, clienteEnlace: como });
         if (como !== 'nombre') {   // cruzó por teléfono/documento con otro nombre → aprende el alias
@@ -393,6 +400,47 @@ exports.pedidoEnlazarCliente = onDocumentWritten('orders/{id}', async (event) =>
         }
         console.log('pedidoEnlazarCliente:', event.params.id, after.cliente, '→', f.id, 'por', como);
     } catch (e) { console.error('pedidoEnlazarCliente', event.params.id, e); }
+});
+
+// ---------- Datos sensibles FUERA de `orders` (Dylan 2026-12-03: «nadie debería poder ver teléfono de cliente ni anticipo sin que
+// nosotros lo elijamos, NUNCA») ----------
+// `orders` lo lee todo el operativo (ALUCUFEL, chofer, instaladores) y una regla no puede ocultar campos sueltos. Este trigger saca de
+// `orders` cualquier campo sensible en cuanto llega (el cuaderno sigue mandando clienteTelefono y appJSON con cotizCli/precioCliente; ALUCUFEL
+// sube su PDF de costo; código viejo puede mandar anticipo) y lo deja en ordersPrivado/{id} (lee la oficina) u ordersPago/{id} (solo admin).
+// Un pedido nuevo que nace de otro (cotizacionOrigenId, reenvioDe) hereda el teléfono y el pago del original. Las pantallas de oficina unen
+// `orders` + estas dos (ops/orders-privado.js). Un documento sin nada sensible no se toca (no hay bucle: la segunda pasada no encuentra nada).
+const PRIV_CAMPOS = ['clienteTelefono', 'notaInterna', 'notaInternaPor', 'notaInternaFecha', 'cotizacionFinalPdfs', 'cotizacionFinalPdfUrl', 'cotizacionFinalPdfNombre', 'contratistaPdfUrl', 'contratistaPdfNombre', 'precioTotal', 'totalCotizacion'];
+const PAGO_CAMPOS = ['anticipo', 'anticipos'];
+exports.ordersPrivadoMover = onDocumentWritten('orders/{id}', async (event) => {
+    const after = event.data.after.exists ? event.data.after.data() : null; if (!after) return;
+    const id = event.params.id;
+    try {
+        const priv = {}, pago = {}, pares = [];
+        for (const k of PRIV_CAMPOS) if (after[k] !== undefined) { priv[k] = after[k]; pares.push(new FieldPath(k), FieldValue.delete()); }
+        for (const k of PAGO_CAMPOS) if (after[k] !== undefined) { pago[k] = after[k]; pares.push(new FieldPath(k), FieldValue.delete()); }
+        const aj = after.appJSON && typeof after.appJSON === 'object' && !Array.isArray(after.appJSON) ? after.appJSON : null;
+        if (aj) {
+            if (aj.cotizCli !== undefined) { priv.cotizCli = aj.cotizCli; pares.push(new FieldPath('appJSON', 'cotizCli'), FieldValue.delete()); }
+            const cs = aj.cardsState && typeof aj.cardsState === 'object' ? aj.cardsState : {};
+            const precios = {};
+            for (const [cid, st] of Object.entries(cs)) {
+                if (st && typeof st === 'object' && st.precioCliente !== undefined) { precios[cid] = st.precioCliente; pares.push(new FieldPath('appJSON', 'cardsState', cid, 'precioCliente'), FieldValue.delete()); }
+            }
+            if (Object.keys(precios).length) priv.precios = precios;
+        }
+        if (!event.data.before.exists) {   // pedido nuevo nacido de otro: hereda teléfono y pago del original
+            const origen = after.cotizacionOrigenId || after.reenvioDe;
+            if (origen && typeof origen === 'string') {
+                const [po, pp, pd, dd] = await Promise.all([db.doc('ordersPrivado/' + origen).get(), db.doc('ordersPago/' + origen).get(), db.doc('ordersPrivado/' + id).get(), db.doc('ordersPago/' + id).get()]);
+                if (po.exists && po.data().clienteTelefono && !priv.clienteTelefono && !(pd.exists && pd.data().clienteTelefono)) priv.clienteTelefono = po.data().clienteTelefono;
+                if (pp.exists && !pago.anticipo && !dd.exists) { pago.anticipo = pp.data().anticipo || null; pago.anticipos = pp.data().anticipos || []; pago.heredadoDe = origen; }
+            }
+        }
+        if (Object.keys(priv).length) await db.doc('ordersPrivado/' + id).set({ ...priv, actualizado: FieldValue.serverTimestamp(), movidoPor: 'ordersPrivadoMover' }, { merge: true });
+        if (Object.keys(pago).length) await db.doc('ordersPago/' + id).set({ ...pago, actualizado: FieldValue.serverTimestamp() }, { merge: true });
+        if (pares.length) await event.data.after.ref.update(...pares);
+        if (pares.length) console.log('ordersPrivadoMover:', id, '→', pares.length / 2, 'campo(s) movidos');
+    } catch (e) { console.error('ordersPrivadoMover', id, e); }
 });
 
 // ---------- Toma de medidas validada → la oficina DEBE tomarla en cuenta (Dylan 2026-10-09) ----------
@@ -2708,21 +2756,25 @@ function anticipoDesdeLista(lista, extra) {
     };
 }
 const ABIERTOS_ANTICIPO = ['solicitada', 'costeada', 'enviada_cliente', 'pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado'];
+// (2026-12-03) El pago vive en ordersPago/{orderId} (solo admin lo lee; solo el servidor lo escribe), nunca en `orders`.
 async function espejarAnticipoEnFab(orderId, o, anticipo, lista) {
     if (String(o.docType || '').indexOf('COT') !== 0) return;
     const fabs = await db.collection('orders').where('cotizacionOrigenId', '==', orderId).get();
-    for (const f of fabs.docs) { if (ABIERTOS_ANTICIPO.includes(f.data().status)) { try { await f.ref.update({ anticipo, anticipos: lista }); } catch (_) { } } }
+    for (const f of fabs.docs) { if (ABIERTOS_ANTICIPO.includes(f.data().status)) { try { await db.doc('ordersPago/' + f.id).set({ anticipo, anticipos: lista, actualizado: FieldValue.serverTimestamp(), espejoDe: orderId }, { merge: true }); } catch (_) { } } }
 }
+// Lista de entradas de un pedido: la de ordersPago; si todavía no existe (pedido anterior a la migración), la que traiga `orders`.
+const listaAnticipos = (p, o) => (Array.isArray(p && p.anticipos) ? p.anticipos : (Array.isArray(o && o.anticipos) ? o.anticipos : [])).filter(Boolean);
 // Aplica una entrada al pedido (reemplaza una anterior con el mismo citrusAnticipoId/manualId) y devuelve {anticipo, lista}.
 async function anticipoPedidoAplicar(orderId, entrada, extraCambios) {
-    const ref = db.doc('orders/' + orderId);
+    const ref = db.doc('orders/' + orderId), refP = db.doc('ordersPago/' + orderId);
     const r = await db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref); if (!snap.exists) throw new Error('El pedido ' + orderId + ' no existe');
-        const o = snap.data();
+        const [snap, sp] = await Promise.all([tx.get(ref), tx.get(refP)]); if (!snap.exists) throw new Error('El pedido ' + orderId + ' no existe');
+        const o = snap.data(), p = sp.exists ? sp.data() : {};
         const mismo = (a) => (entrada.citrusAnticipoId && a.citrusAnticipoId === entrada.citrusAnticipoId) || (entrada.manualId && a.manualId === entrada.manualId);
-        const lista = (Array.isArray(o.anticipos) ? o.anticipos : []).filter((a) => a && !mismo(a)).concat([entrada]).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+        const lista = listaAnticipos(p, o).filter((a) => !mismo(a)).concat([entrada]).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
         const anticipo = anticipoDesdeLista(lista);
-        tx.update(ref, { anticipo, anticipos: lista, ...(extraCambios || {}) });
+        tx.set(refP, { anticipo, anticipos: lista, actualizado: FieldValue.serverTimestamp() }, { merge: true });
+        if (extraCambios && Object.keys(extraCambios).length) tx.update(ref, extraCambios);
         return { anticipo, lista, o };
     });
     await espejarAnticipoEnFab(orderId, r.o, r.anticipo, r.lista);
@@ -2730,15 +2782,15 @@ async function anticipoPedidoAplicar(orderId, entrada, extraCambios) {
 }
 // Quita del pedido la entrada indicada (citrusAnticipoId o manualId) o TODAS (sin filtro); devuelve las entradas quitadas.
 async function anticipoPedidoQuitar(orderId, filtro, quien) {
-    const ref = db.doc('orders/' + orderId);
+    const ref = db.doc('orders/' + orderId), refP = db.doc('ordersPago/' + orderId);
     const r = await db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref); if (!snap.exists) throw new Error('El pedido ' + orderId + ' no existe');
-        const o = snap.data();
-        const todas = (Array.isArray(o.anticipos) ? o.anticipos : []).filter(Boolean);
+        const [snap, sp] = await Promise.all([tx.get(ref), tx.get(refP)]); if (!snap.exists) throw new Error('El pedido ' + orderId + ' no existe');
+        const o = snap.data(), p = sp.exists ? sp.data() : {};
+        const todas = listaAnticipos(p, o);
         const sale = (a) => !filtro || (filtro.citrusAnticipoId && a.citrusAnticipoId === filtro.citrusAnticipoId) || (filtro.manualId && a.manualId === filtro.manualId);
         const quitadas = todas.filter(sale), lista = todas.filter((a) => !sale(a));
-        const anticipo = anticipoDesdeLista(lista, { quitadoPor: quien || 'sistema', quitadoFecha: new Date().toISOString(), anterior: o.anticipo || null });
-        tx.update(ref, { anticipo, anticipos: lista });
+        const anticipo = anticipoDesdeLista(lista, { quitadoPor: quien || 'sistema', quitadoFecha: new Date().toISOString(), anterior: p.anticipo || o.anticipo || null });
+        tx.set(refP, { anticipo, anticipos: lista, actualizado: FieldValue.serverTimestamp() }, { merge: true });
         return { anticipo, lista, quitadas, o };
     });
     await espejarAnticipoEnFab(orderId, r.o, r.anticipo, r.lista);
@@ -2828,20 +2880,23 @@ async function aplicarAnticiposCitrus(ctx, quien) {
     const res = { vistos: 0, aplicados: 0, pendientes: 0, anulados: 0, yaProcesados: 0, historicos: 0, sinFicha: 0 };
     const registros = await citrusLeerTodo(ctx, 'anticipo');
     if (!registros.length) return res;
-    const [fichasSnap, pedidosSnap, cerradosSnap, regSnap] = await Promise.all([
+    const [fichasSnap, pedidosSnap, cerradosSnap, regSnap, pagoSnap] = await Promise.all([
         db.collection('clientes').get(),
         db.collection('orders').where('status', 'in', ['solicitada', 'costeada', 'enviada_cliente', 'pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado']).get(),
         db.collection('orders').where('status', '==', 'completado').get(),
-        db.collection('anticiposCitrus').get()
+        db.collection('anticiposCitrus').get(),
+        db.collection('ordersPago').get()   // (2026-12-03) el pago ya no está en `orders`: se une aquí para `sinAnt` y «ya pagado completo»
     ]);
+    const pagoDe = new Map(pagoSnap.docs.map((d) => [d.id, d.data()]));
+    const conPago = (d) => { const o = { id: d.id, ...d.data() }; const p = pagoDe.get(d.id); if (p) { if (p.anticipo) o.anticipo = p.anticipo; if (Array.isArray(p.anticipos)) o.anticipos = p.anticipos; } return o; };
     // Pedidos cerrados recientes: solo como CONTEXTO en la tarjeta (nunca se aplican solos) — un anticipo suele llegar cuando la obra
     // ya está entregada o terminada, y Dylan necesita ver a qué obra corresponde aunque esté cerrada.
     const hace90 = new Date(Date.now() - 90 * 86400000);
-    const cerrados = cerradosSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => { const t = o.fechaInstalado || o.fechaEntregado || o.fechaListoParaCargar || o.fechaCotizado || o.fechaCreacion; const dt = t && t.toDate ? t.toDate() : null; return dt && dt >= hace90; });
+    const cerrados = cerradosSnap.docs.map(conPago).filter((o) => { const t = o.fechaInstalado || o.fechaEntregado || o.fechaListoParaCargar || o.fechaCotizado || o.fechaCreacion; const dt = t && t.toDate ? t.toDate() : null; return dt && dt >= hace90; });
     const fichas = fichasSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const fichaPorCitrusId = new Map(); fichas.forEach((f) => { if (f.citrusId != null) fichaPorCitrusId.set(Number(f.citrusId), f); });
-    const pedidos = pedidosSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.docType !== 'COMPRA_DIRECTA' && !(String(o.docType || '').indexOf('COT') === 0 && o.enviadaAFabrica));
-    const comprasTodas = pedidosSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.docType === 'COMPRA_DIRECTA').concat(cerrados.filter((o) => o.docType === 'COMPRA_DIRECTA'));
+    const pedidos = pedidosSnap.docs.map(conPago).filter((o) => o.docType !== 'COMPRA_DIRECTA' && !(String(o.docType || '').indexOf('COT') === 0 && o.enviadaAFabrica));
+    const comprasTodas = pedidosSnap.docs.map(conPago).filter((o) => o.docType === 'COMPRA_DIRECTA').concat(cerrados.filter((o) => o.docType === 'COMPRA_DIRECTA'));
     const registro = new Map(regSnap.docs.map((d) => [d.id, d.data()]));
     const nombresFicha = (f) => [f.nombre, f.nombreFacturacion, ...(Array.isArray(f.alias) ? f.alias : [])].map(normNombre).filter(Boolean);
     const fechaDe = (t) => (t && t.toDate) ? ymdSantoDomingo(t.toDate()) : '';   // (auditoría 2026-11-12) día de RD, no UTC (a las 8 pm ya era «mañana»)

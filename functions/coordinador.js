@@ -74,7 +74,7 @@ const nombres = (arr) => (Array.isArray(arr) ? arr.map((a) => (a && (a.nombre ||
 async function recogerDatos(lector, hoy) {
     const ayer = sumarDias(hoy, diaSemana(hoy) === 1 ? -2 : -1);           // lunes mira el sábado
     const antes = sumarDias(ayer, diaSemana(ayer) === 1 ? -2 : -1);
-    const [abiertos, completados, pedidos, cotiz, partes, viajes, citas, antic, vacas, feriados, feriadosTrab, informePrevio, solMaterial, parteCfg] = await Promise.all([
+    const [abiertos, completados, pedidos, cotiz, partes, viajes, citas, antic, vacas, feriados, feriadosTrab, informePrevio, solMaterial, parteCfg, pagos] = await Promise.all([
         // (auditoría 2026-11-12) abiertos por estado en el servidor (antes bajaba la colección entera y filtraba '!=' en memoria) y
         // completados: los 120 más recientes por validadoFecha (índice compuesto estado + validadoFecha desc; sin él, el lector
         // vuelve solo a la consulta sin orden, limitada a 400, y lo avisa en el log).
@@ -92,7 +92,10 @@ async function recogerDatos(lector, hoy) {
         lector.consultar('mensajes', [['tipo', '==', 'informe_coordinador']], 60),
         lector.consultar('solicitudesMaterial', [['estado', 'in', ['pedida', 'vista', 'comprando', 'lista', 'chofer', 'oficina']]], 100),
         lector.obtener('rrhhConfig', 'parteDiario').catch(() => null),   // encargados del parte, en orden de rango (2026-12-03)
+        lector.consultar('ordersPago', [], 600).catch(() => []),   // (2026-12-03) el anticipo ya no viaja en `orders`: solo admin lo lee; aquí lo une el servidor
     ]);
+    const pagoDe = new Map((pagos || []).map((p) => [p._id, p]));
+    const anticipoDe = (o) => ((pagoDe.get(o._id) || {}).anticipo || o.anticipo || null);
     const hace3 = sumarDias(hoy, -3), mas3 = sumarDias(hoy, 3);
     // Quién lleva el PARTE de cada obra (misma regla que ops/parte-responsable.js; si cambia una, cambiar la otra): de los encargados
     // del parte asignados al trabajo, el de más rango (el jefe primero, luego el orden de la lista: Wilson › Miki › Roosevelt).
@@ -116,7 +119,7 @@ async function recogerDatos(lector, hoy) {
         fechaSolicitud: fechaTxt(o.fechaCotizado || o.fechaSolicitada || o.fechaCreacion || o.fecha), enFabricaDesde: fechaTxt(o.fechaEnFabrica),
         salidaEstimada: o.fechaSalidaEstimada || '', listoDesde: fechaTxt(o.fechaListoParaCargar),
         enRuta: o.enRuta === true, entregado: o.entregado === true, instalado: o.instalado === true, transporteExterno: o.transporteExterno === true,
-        pago: o.anticipo && o.anticipo.recibido ? (o.anticipo.tipo === 'completo' ? 'pagado completo' + (o.anticipo.facturaCitrus ? ' (fact. ' + o.anticipo.facturaCitrus + ')' : '') : 'anticipo ' + (o.anticipo.monto ? Math.round(o.anticipo.monto).toLocaleString('en-US') : '')) : 'sin anticipo registrado',
+        pago: anticipoDe(o) && anticipoDe(o).recibido ? (anticipoDe(o).tipo === 'completo' ? 'pagado completo' + (anticipoDe(o).facturaCitrus ? ' (fact. ' + anticipoDe(o).facturaCitrus + ')' : '') : 'anticipo ' + (anticipoDe(o).monto ? Math.round(anticipoDe(o).monto).toLocaleString('en-US') : '')) : 'sin anticipo registrado',
         instaladores: nombres(o.asignadosInstalador) || o.asignadoInstaladorNombre || '', chofer: o.asignadoChoferNombre || '',
         medidasTomadas: o.medicionInstalacionId ? 'sí, por ' + (o.medicionPor || 'el equipo') + (fechaTxt(o.medicionFecha) ? ' el ' + fechaTxt(o.medicionFecha) : '') : '',
         instruccionOficina: o.comentarioParaFabrica && !o.comentarioParaFabricaAtendido ? rec(o.comentarioParaFabrica, 160) : '',

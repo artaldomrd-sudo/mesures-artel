@@ -1277,7 +1277,7 @@
         // contaban los trabajos con fecha — caso Gregory — Riviera Coson 4, 2026-09-17). (auditoría 2026-11-12: comentario corregido)
         agendadosOrderIds = new Set(allJobs.flatMap(j => ordenesDeJob(j)));   // A7: un trabajo «sin fecha» (automático de fábrica) ya es el trabajo del pedido; Agendar le pone fecha, no crea otro
         renderMiDia();
-        renderCalendario();
+        if (calAbierto && tabActual === 'dia') renderCalendario();   // (auditoría 2026-12-03) oculto no se pinta: duplicaba los ids de las tarjetas del panel
         renderPorInstalar();
         renderBadges();
         if (tabActual === 'hist') renderHistorial();
@@ -1350,9 +1350,9 @@
     }
     function renderJobPanel() {
         const panel = document.getElementById('job-panel'), body = document.getElementById('job-panel-body'); if (!panel || !body) return;
-        if (!jobAbierto) { panel.style.display = 'none'; return; }
+        if (!jobAbierto) { panel.style.display = 'none'; document.body.style.overflow = ''; return; }
         const j = allJobs.find(x => x.id === jobAbierto);
-        if (!j) { jobAbierto = null; panel.style.display = 'none'; return; }
+        if (!j) { jobAbierto = null; panel.style.display = 'none'; document.body.style.overflow = ''; return; }   // (auditoría 2026-12-03) el trabajo desapareció: la página vuelve a desplazarse
         // No se repinta mientras la persona escribe en la conversación o en una casilla (perdería el texto).
         const activo = document.activeElement; if (activo && body.contains(activo) && /^(TEXTAREA|INPUT|SELECT)$/.test(activo.tagName)) return;
         document.getElementById('job-panel-titulo').textContent = [j.cliente, j.obra].filter(Boolean).join(' — ');
@@ -1393,7 +1393,7 @@
         if (!sinFecha.length) { wrap.innerHTML = ''; return; }
         wrap.innerHTML = `<div class="sin-agendar" style="background:#eef4fb;border-color:var(--artal-blue);">
             <h3>📋 Por programar (sin fecha) (${sinFecha.length})</h3>
-            <div class="day-group">${sinFecha.map(jobCardHTML).join('')}</div></div>`;
+            <div class="day-group">${sinFecha.map(j => j.id === jobAbierto ? jobRowHTML(j) : jobCardHTML(j)).join('')}</div></div>`;
     }
 
     function renderCalendario() {
@@ -1406,7 +1406,8 @@
             bar.style.display = 'flex';
             document.getElementById('selected-day-label').textContent = selectedDay.toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' });
             const delDia = allJobs.filter(j => jobEnDia(j, selectedDay)).sort((a, b) => jobDate(a) - jobDate(b));
-            list.innerHTML = delDia.length ? `<div class="day-group">${delDia.map(jobCardHTML).join('')}</div>` : '<p class="empty">No hay instalaciones ese día.</p>';
+            // El trabajo abierto en el panel va como fila compacta: su tarjeta completa ya está en #job-panel-body y dos copias repiten los ids.
+            list.innerHTML = delDia.length ? `<div class="day-group">${delDia.map(j => j.id === jobAbierto ? jobRowHTML(j) : jobCardHTML(j)).join('')}</div>` : '<p class="empty">No hay instalaciones ese día.</p>';
             return;
         }
         bar.style.display = 'none';

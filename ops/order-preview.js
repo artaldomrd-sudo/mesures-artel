@@ -111,8 +111,7 @@ async function reenviarOrden(orderId) {
             // (auditoría 2026-11-12) la identidad del pedido viaja completa, como hace aprobarYEnviarFabrica en cotizaciones.html.
             ...(o.idProyecto ? { idProyecto: o.idProyecto } : {}),
             ...(o.clienteId ? { clienteId: o.clienteId } : {}), ...(o.clienteFacturacion ? { clienteFacturacion: o.clienteFacturacion } : {}),
-            ...(o.clienteTelefono ? { clienteTelefono: o.clienteTelefono } : {}),
-            ...(o.anticipo ? { anticipo: o.anticipo } : {}), ...(Array.isArray(o.anticipos) && o.anticipos.length ? { anticipos: o.anticipos } : {}),
+            // (2026-12-03) teléfono y anticipo ya no viajan en `orders`: el servidor los hereda del original por `reenvioDe` (ordersPrivadoMover).
             ...(o.direccion ? { direccion: o.direccion } : {}), ...(o.gps ? { gps: o.gps } : {}),
             ...(o.medicionInstalacionId ? { medicionInstalacionId: o.medicionInstalacionId } : {}),
             ...(Array.isArray(o.medicionInstalacionIds) && o.medicionInstalacionIds.length ? { medicionInstalacionIds: o.medicionInstalacionIds } : {}),

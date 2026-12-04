@@ -136,6 +136,7 @@
     import './mensajeria-widget.js';   // botón ✉️ Mensajes + banda roja de mensajes nuevos (2026-11-02)
     import { requireAuth, auth, signOut } from './auth-common.js';
     import { montarAnticipoUI, anticipoPedidoFn } from './anticipo-ui.js';
+    import { escucharPrivado, conPrivado } from './orders-privado.js';   // teléfono, PDFs de precio y anticipo viven fuera de `orders` (2026-12-03)
     import { db } from './firebase-config.js';
     import { collection, doc, deleteDoc, updateDoc, writeBatch, onSnapshot, query, where, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { mismaObra } from './obras-util.js';   // regla única de "misma obra" (igual que el informe de cierre y Costo de obras)
@@ -568,8 +569,14 @@
     };
     window.desvincularFicha = async function (orderId) { if (!confirm('¿Quitar el vínculo con la ficha para elegir otra?')) return; try { await updateDoc(doc(db, 'orders', orderId), { clienteId: null, clienteFacturacion: null, clienteEnlace: null }); } catch (e) { alert('No se pudo: ' + e.message); } };
 
-    onSnapshot(collection(db, 'orders'), (snap) => {
-        allOrders = snap.docs.map(d => ({ id: d.id, data: d.data() }));
+    // (2026-12-03) `orders` ya no trae teléfono, PDFs de precio/costo ni anticipo: viven en ordersPrivado / ordersPago y se unen aquí.
+    let ordersRaw = null, privMap = new Map();
+    escucharPrivado((m) => { privMap = m; if (ordersRaw) mezclarOrders(); });
+    onSnapshot(collection(db, 'orders'), (snap) => { ordersRaw = snap.docs; mezclarOrders(); }, (err) => {
+        document.getElementById('orders-list').innerHTML = '<p class="empty">Error cargando historial: ' + err.message + '</p>';
+    });
+    function mezclarOrders() {
+        allOrders = ordersRaw.map(d => ({ id: d.id, data: conPrivado(privMap, d.id, d.data()) }));
         allOrders.sort((a, b) => orderDate(b.data) - orderDate(a.data));
         refreshClientesDatalist();
         renderTiles();
@@ -577,9 +584,7 @@
         render();
         renderCarpetas();
         if (document.getElementById('registro-view').style.display === 'block') renderRegistro();
-    }, (err) => {
-        document.getElementById('orders-list').innerHTML = '<p class="empty">Error cargando historial: ' + err.message + '</p>';
-    });
+    }
 
     // ============ Auditoría por proyecto ============
     // Muestra el registro de cambios de estado de las instalaciones (colección append-only

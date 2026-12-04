@@ -85,6 +85,7 @@
     import { requireAuth, auth, signOut, wireBackButton } from './auth-common.js';
     import { idProyectoDe, idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto (2026-11-03)
     import { montarAnticipoUI, anticipoPedidoFn } from './anticipo-ui.js';
+    import { escucharPrivado, conPrivado, guardarPrivado } from './orders-privado.js';   // teléfono, nota interna, PDFs de precio y anticipo viven fuera de `orders` (2026-12-03)
     import { enableNotifications } from './notifications.js';
     import { db, storage } from './firebase-config.js';
     import './mensajeria-widget.js';   // botón flotante ✉️ de Mensajería ARTAL
@@ -272,7 +273,15 @@
         catch (e) { alert('No se pudo: ' + e.message); }
     };
 
-    let ordersCache = [];
+    // (2026-12-03) `orders` ya no trae teléfono, nota interna, PDFs de precio ni anticipo: viven en ordersPrivado / ordersPago y se unen aquí.
+    let ordersRaw = [], fabRaw = [], privMap = new Map();
+    let ordersCache = [], fabCache = [];
+    function mezclar() {
+        ordersCache = ordersRaw.map(d => ({ id: d.id, data: conPrivado(privMap, d.id, d.data()) }));
+        fabCache = fabRaw.map(d => ({ id: d.id, data: conPrivado(privMap, d.id, d.data()) }));
+        render();
+    }
+    escucharPrivado((m) => { privMap = m; mezclar(); });
     function render() {
         // "Por costear/enviar": las ya costeadas por ALUCUFEL, MÁS las de destino "Oficina
         // ARTAL" (nunca pasan por el contratista — se cuesta y se manda el precio final
@@ -290,14 +299,13 @@
     }
 
     const q = query(collection(db, 'orders'), where('status', 'in', ['solicitada', 'costeada', 'enviada_cliente']));
-    onSnapshot(q, (snap) => { ordersCache = snap.docs.map(d => ({ id: d.id, data: d.data() })); render(); }, (err) => {
+    onSnapshot(q, (snap) => { ordersRaw = snap.docs; mezclar(); }, (err) => {
         document.getElementById('porenviar-list').innerHTML = '<p class="empty">Error cargando pedidos: ' + err.message + '</p>';
     });
     // B1 (revisión 2026-10-09): los pedidos de FÁBRICA abiertos van en una caché aparte. `ordersCache` solo trae cotizaciones, así
     // que el anti-duplicado y la copia del anticipo al pedido de fábrica nunca encontraban nada.
-    let fabCache = [];
     onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado'])),
-        (snap) => { fabCache = snap.docs.map(d => ({ id: d.id, data: d.data() })); }, () => { });
+        (snap) => { fabRaw = snap.docs; mezclar(); }, () => { });
     // Pedidos de fábrica abiertos que salieron de esta cotización (enlace directo) o que son la misma obra (regla mismaObra).
     const fabDeCotizacion = (id, o) => fabCache.filter(x => x.id !== id && x.data && (x.data.docType || '').indexOf('FAB') === 0 && (x.data.cotizacionOrigenId === id || mismaObra(o.cliente, o.obra, x.data.cliente, x.data.obra)));
 
@@ -327,11 +335,9 @@
                 status: 'pendiente_fabrica',
                 items: o.items || [], totalItems: o.totalItems || 0,
                 appJSON: o.appJSON || null,
-                cotizacionOrigenId: id,
-                anticipo: o.anticipo || null,   // el anticipo validado en la cotización viaja al pedido de fábrica
-                ...(Array.isArray(o.anticipos) && o.anticipos.length ? { anticipos: o.anticipos } : {}),
-                // B8: la identidad del cliente también viaja (ficha, teléfono/RNC, nombre de facturación, nº de cotización en Citrus).
-                ...(o.clienteId ? { clienteId: o.clienteId } : {}), ...(o.clienteTelefono ? { clienteTelefono: o.clienteTelefono } : {}),
+                cotizacionOrigenId: id,   // el anticipo (ordersPago) y el teléfono (ordersPrivado) los hereda el servidor por este id (ordersPrivadoMover, 2026-12-03)
+                // B8: la identidad del cliente también viaja (ficha, nombre de facturación, nº de cotización en Citrus).
+                ...(o.clienteId ? { clienteId: o.clienteId } : {}),
                 ...(o.clienteFacturacion ? { clienteFacturacion: o.clienteFacturacion } : {}), ...(o.citrusCotizacionNumero ? { citrusCotizacionNumero: o.citrusCotizacionNumero } : {}),
                 ...(o.direccion ? { direccion: o.direccion } : {}), ...(o.gps ? { gps: o.gps } : {}),
                 fechaCotizado: serverTimestamp()
@@ -376,13 +382,9 @@
             const subidos = await subirCotizPdfs(id, files);
             const o = (ordersCache.find(x => x.id === id) || {}).data || {};
             const lista = cotizPdfsDe(o).concat(subidos);
-            await updateDoc(doc(db, 'orders', id), {
-                cotizacionFinalPdfs: lista,
-                cotizacionFinalPdfUrl: lista[0] ? lista[0].url : null,          // compat con lectores viejos
-                cotizacionFinalPdfNombre: lista[0] ? lista[0].nombre : null,
-                fechaEnviadaCliente: serverTimestamp(),
-                status: 'enviada_cliente'
-            });
+            // (2026-12-03) la cotización al cliente lleva precios: va a ordersPrivado (solo oficina); en `orders` solo cambia el estado.
+            await guardarPrivado(id, { cotizacionFinalPdfs: lista, cotizacionFinalPdfUrl: lista[0] ? lista[0].url : null, cotizacionFinalPdfNombre: lista[0] ? lista[0].nombre : null });
+            await updateDoc(doc(db, 'orders', id), { fechaEnviadaCliente: serverTimestamp(), status: 'enviada_cliente' });
         } catch (e) {
             alert('No se pudo subir la cotización final: ' + e.message);
             btn.disabled = false;
@@ -401,7 +403,7 @@
             const subidos = await subirCotizPdfs(id, files);
             const o = (ordersCache.find(x => x.id === id) || {}).data || {};
             const lista = cotizPdfsDe(o).concat(subidos);
-            await updateDoc(doc(db, 'orders', id), { cotizacionFinalPdfs: lista, cotizacionFinalPdfUrl: lista[0] ? lista[0].url : null });
+            await guardarPrivado(id, { cotizacionFinalPdfs: lista, cotizacionFinalPdfUrl: lista[0] ? lista[0].url : null });
         } catch (e) { alert('No se pudo agregar: ' + e.message); btn.disabled = false; btn.textContent = t; }
     };
 
@@ -430,7 +432,7 @@
         const btn = document.querySelector('#modal-nota .btn-guardar');
         btn.disabled = true; btn.textContent = 'Guardando…';
         try {
-            await updateDoc(doc(db, 'orders', notaId), { notaInterna: txt, notaInternaPor: usuario.nombre, notaInternaFecha: serverTimestamp() });
+            await guardarPrivado(notaId, { notaInterna: txt, notaInternaPor: usuario.nombre, notaInternaFecha: serverTimestamp() });   // nota interna: fuera de `orders` (2026-12-03)
             cerrarNota();
         } catch (e) { alert('No se pudo guardar la nota: ' + (e && e.message ? e.message : e)); }
         finally { btn.disabled = false; btn.textContent = 'Guardar nota'; }

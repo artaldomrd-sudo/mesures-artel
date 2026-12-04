@@ -860,6 +860,7 @@
                     await updateDoc(ref, { estado: 'completado', estadoPor: usuario.nombre, estadoPorEmail: usuario.email, estadoFecha: ahora, validadoPor: usuario.nombre, validadoPorEmail: usuario.email, validadoFecha: ahora, cerradoDesde: 'parte', ...(j.inicioReal ? {} : { inicioReal: ahora }) });
                     await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'completado', nota: 'Obra terminada (marcada desde Mi día)', por: usuario.nombre, porEmail: usuario.email, fecha: ahora });
                 } else if (it.estadoObra === 'pausa') {
+                    if (j.estado === 'completado') { console.warn('aplicarObras: ya completada, no se pausa', j.id); continue; }   // (auditoría 2026-12-03) otro la cerró entre tanto
                     // Con fecha: queda agendada ese día (como «Pausar obra» + fecha). Sin fecha (Dylan 2026-11-12: «no siempre sabrán cuándo
                     // podrán retomar»): queda en pausa sin fecha (enPausa, fecha null) hasta que alguien la retome o le ponga día.
                     const prev = Array.isArray(j.asignados) ? j.asignados.filter(a => a && a.email) : (j.instaladorEmail ? [{ email: j.instaladorEmail, nombre: j.instaladorNombre || '' }] : []);
@@ -868,7 +869,7 @@
                     // Si la oficina YA la agendó para un día futuro (fecha > hoy), «Pausada» no la deja sin fecha: se respeta esa agenda
                     // (caso Heinz 2026-12-03: agendada para mañana antes de que Roosevelt cerrara el día).
                     const yaAgendada = ymdDe(j.fecha) > hoyStr();
-                    const cambios = { modoFecha: 'unica', fechaFin: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', pausadoDesde: ahora, pausadoPor: usuario.nombre,
+                    const cambios = { modoFecha: 'unica', fechaFin: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', ...(yaAgendada ? {} : { pausadoDesde: ahora, pausadoPor: usuario.nombre }),
                         ...(yaAgendada ? { enPausa: false } : { enPausa: !cuando }),
                         ...(cuando ? { fecha: Timestamp.fromDate(cuando), retomas: arrayUnion({ fecha: cuando.toISOString(), por: usuario.nombre, porEmail: usuario.email, cuando: new Date().toISOString(), desde: 'parte' }) } : (yaAgendada ? {} : { fecha: null })) };
                     // Solo una obra que YA empezó queda «en proceso»: si estaba pendiente y nadie fue, sigue pendiente (con fecha nueva o en pausa)

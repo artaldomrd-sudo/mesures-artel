@@ -279,7 +279,7 @@ module.exports = function ({ db, FieldValue, hoySantoDomingo, enviarPushUsuario,
         const ini2 = new Date(addDias(D, -2) + 'T00:00:00-04:00'), fin2 = new Date(addDias(D, -1) + 'T00:00:00-04:00');
         const msgs = (await db.collection('mensajes').where('fecha', '>=', ini2).where('fecha', '<', fin2).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
         for (const m of msgs) {
-            if (m.tipo === 'informe_obra' || m.tipo === 'encuesta') continue;   // avisos del sistema a gerencia
+            if (['informe_obra', 'encuesta', 'aviso_coordinador', 'respuesta_coordinador'].includes(m.tipo)) continue;   // avisos del sistema (gerencia / Coordinador IA): no se puntúa el acuse (auditoría 2026-12-03)
             const env = aDate(m.fecha); if (!env) continue;
             const dests = m.paraTodos ? [...eq.keys()] : (Array.isArray(m.destinatarios) ? m.destinatarios.map((x) => String(x).toLowerCase()) : []);
             for (const em of dests) {

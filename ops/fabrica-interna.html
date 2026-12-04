@@ -60,12 +60,13 @@
     import { requireAuth, auth, signOut } from './auth-common.js';
     import { idProyectoDe, idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto (2026-11-03)
     import { montarAnticipoUI, anticipoChipHTML } from './anticipo-ui.js';
+    import { escucharPrivado, conPrivado } from './orders-privado.js';   // anticipo y teléfono viven fuera de `orders` (2026-12-03)
     import { enableNotifications } from './notifications.js';
     import { db } from './firebase-config.js';
     import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { openOrderPreview } from './order-preview.js';
     import { mismaObra } from './obras-util.js';
-    import { selectorEnvioHTML, leerSelectorEnvio, envioTxt } from './envios.js';
+    import { selectorEnvioHTML, leerSelectorEnvio, envioTxt, marcarEntregado } from './envios.js';
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js';
     import { escucharSuplidores, suplidorBotonHTML, enviadoChipHTML, montarSuplidorWA, montarSuplidoresAdmin } from './suplidor-wa.js';
     import { etiquetaPedido } from './estados.js';          // (auditoría 2026-11-12) nombres únicos de estado
@@ -222,6 +223,21 @@
             </div></div>`;
     }
     window.salidaAbrir = function (id) { const f = document.getElementById('salida-form-' + id); if (f) f.style.display = f.style.display === 'flex' ? 'none' : 'flex'; };
+    // «📦 Llegó sin el camión» (Dylan 2026-11-11, shutters de Niza traídos por Delvis). (auditoría 2026-12-03) el botón existía pero estas dos
+    // funciones no: ahora pasa por la ÚNICA escritura de Entregado (envios.js → marcarEntregado) con vía externa y quién lo trajo, igual
+    // que el Coordinador (marcar_entrega_externa); Transportes deja de esperarlo y el pedido se completa solo si no necesita instalador.
+    window.entregaExternaAbrir = function (id) { const f = document.getElementById('entrega-ext-' + id); if (f) f.style.display = f.style.display === 'flex' ? 'none' : 'flex'; };
+    window.entregaExterna = async function (id) {
+        const d = allOrders.find(x => x.id === id); const o = d ? d.data() : null; if (!o) return;
+        const quien = ((document.getElementById('entrega-ext-quien-' + id) || {}).value || '').trim();
+        const donde = ((document.getElementById('entrega-ext-donde-' + id) || {}).value || '').trim();
+        if (!quien) { alert('Escribe quién lo trajo (Delvis, un transportista, el cliente…).'); return; }
+        if (!confirm(`¿Marcar «${o.cliente || ''} — ${o.obra || ''}» como ENTREGADO sin el camión de ARTAL?\n\nLo trajo: ${quien}${donde ? '\nQuedó en: ' + donde : ''}\n\nTransportes dejará de esperarlo.`)) return;
+        try {
+            await marcarEntregado(db, id, o, usuario, { via: 'externo', quien, recibio: quien, nota: donde ? 'Quedó en ' + donde : '', desde: 'fabrica-interna' });
+            await updateDoc(doc(db, 'orders', id), { transporteExterno: true, entregaExternaPor: usuario.nombre, entregaExternaFecha: serverTimestamp() });
+        } catch (e) { alert('No se pudo marcar la entrega: ' + e.message); }
+    };
     async function fijarSalida(id, o, nueva, motivo) {
         const orig = o.fechaSalidaEstimadaOriginal || o.fechaSalidaEstimada || nueva;
         const desvio = Math.abs(diasEntre(orig, nueva));
@@ -320,7 +336,10 @@
     // (auditoría 2026-11-12) antes bajaba TODOS los completados con su ficha entera. Ahora: abiertos + listos, y los completados
     // solo si se instalaron en los últimos 30 días (`fechaInstalado`, que escriben Instalación y el cierre manual de Historial).
     const porFuente = { abiertos: [], completados: [] };
-    const unirOrders = () => { const m = new Map(); [...porFuente.abiertos, ...porFuente.completados].forEach(d => m.set(d.id, d)); allOrders = [...m.values()]; render(); };
+    // (2026-12-03) cada entrada conserva `.data()` (así lo lee el resto de la pantalla) pero ya unido con ordersPrivado / ordersPago.
+    let privMap = new Map();
+    escucharPrivado((m) => { privMap = m; unirOrders(); });
+    const unirOrders = () => { const m = new Map(); [...porFuente.abiertos, ...porFuente.completados].forEach(d => m.set(d.id, { id: d.id, data: () => conPrivado(privMap, d.id, d.data()) })); allOrders = [...m.values()]; render(); };
     const errLista = (err) => { document.getElementById('orders-list').innerHTML = '<p class="empty">Error cargando pedidos: ' + err.message + '</p>'; };
     onSnapshot(query(collection(db, 'orders'), where('status', 'in', [...PENDIENTES, 'listo_para_cargar'])), (snap) => { porFuente.abiertos = snap.docs; unirOrders(); }, errLista);
     onSnapshot(query(collection(db, 'orders'), where('fechaInstalado', '>=', new Date(Date.now() - 30 * 86400000))), (snap) => { porFuente.completados = snap.docs.filter(d => d.data().status === 'completado'); unirOrders(); }, () => {});
