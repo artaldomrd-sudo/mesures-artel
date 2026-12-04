@@ -155,6 +155,7 @@ function emailsAsignados(cita) {
 // guardado en usuarios/{email}).
 exports.enviarNotificacionCita = onDocumentCreated('citas/{citaId}', async (event) => {
     const cita = event.data.data();
+    if (cita.generadaPorServidor === true) return;   // (M17) la repetición automática de un recordatorio no es una cita nueva: sus avisos los manda enviarRecordatorios
     const emails = emailsAsignados(cita);
     if (!emails.length) return;
 
@@ -260,6 +261,7 @@ exports.instalacionActividad = onDocumentWritten('instalaciones/{id}', async (ev
         const cambios = { estado: 'en_proceso', estadoPor: 'Sistema ARTAL', estadoPorEmail: '', estadoFecha: FieldValue.serverTimestamp(), inicioReal: inicio, inicioDetectado: act.por };
         if (after.fecha && !after.fechaOriginal) cambios.fechaOriginal = after.fecha;
         if (!after.fecha) { cambios.fecha = inicio; cambios.modoFecha = 'unica'; cambios.fechaFin = null; }
+        if (after.enPausa === true || after.porAgendar === true) { cambios.enPausa = false; cambios.pausadoDesde = null; cambios.porAgendar = false; }   // (M19) si el equipo ya está trabajando, la obra no sigue «en pausa»
         await db.doc('instalaciones/' + id).update(cambios);
         await db.collection('movimientosInstalaciones').add({ instalacionId: id, cliente: after.cliente || '', obra: after.obra || '', estado: 'en_proceso', nota: 'En proceso por actividad en la obra (' + act.por + ' del equipo)', por: 'Sistema ARTAL', porEmail: '', fecha: FieldValue.serverTimestamp() });
         console.log('instalacionActividad:', id, after.cliente, after.obra, '→ en_proceso por', act.por);
@@ -893,6 +895,8 @@ async function procesarRecordatoriosMulti(coll, getEmails, urlDestino, tituloPre
         const offsets = Array.isArray(d.recordatorios) ? d.recordatorios : [];
         const enviados = Array.isArray(d.recordatoriosEnviados) ? d.recordatoriosEnviados.slice() : [];
         if (!fecha || !offsets.length) { await docu.ref.update({ recordatoriosPendientes: false }); continue; }
+        // (M18) Un trabajo ya terminado o un recordatorio ya hecho no avisa más (antes seguía mandando «mañana a las 8» de obras cerradas).
+        if ((coll === 'instalaciones' && d.estado === 'completado') || (coll === 'citas' && d.completada === true)) { await docu.ref.update({ recordatoriosPendientes: false }); continue; }
 
         let cambio = false;
         for (const off of offsets) {
@@ -1064,7 +1068,9 @@ function debeSeguirRepitiendo(c, nextDate, nextCount) {
 }
 async function procesarRecurrencias() {
     const ahora = Date.now();
-    const snap = await db.collection('citas').where('repetir', 'in', REP_FRECS).get();
+    // (M16) Solo las ocurrencias vivas: las ya generadas se quedaban en la consulta para siempre (Calendario y el servidor escriben
+    // siempre `repetirGenerado: false` al crear, así que el filtro no deja fuera ninguna).
+    const snap = await db.collection('citas').where('repetir', 'in', REP_FRECS).where('repetirGenerado', '==', false).get();
     for (const docu of snap.docs) {
         const c = docu.data();
         if (c.repetirGenerado === true) continue;
@@ -1090,7 +1096,7 @@ async function procesarRecurrencias() {
             repetir: c.repetir, repetirCada: cada, repetirModo: 'auto', repetirDias: Array.isArray(c.repetirDias) ? c.repetirDias : null,
             repetirFin: c.repetirFin || 'nunca', repetirFinValor: (c.repetirFinValor != null ? c.repetirFinValor : null),
             repetirInicio: c.repetirInicio || base.toISOString(),
-            repetirCount: nextCount, repetirGenerado: false, fechaCreacion: FieldValue.serverTimestamp()
+            repetirCount: nextCount, repetirGenerado: false, generadaPorServidor: true, fechaCreacion: FieldValue.serverTimestamp()   // (M17) sin push «Nueva cita» por cada repetición
         });
     }
 }
@@ -3656,7 +3662,7 @@ exports.parteAcuseCoordinador = onDocumentWritten('partesDiarios/{id}', async (e
         const snap = await db.collection('instalaciones').where('estado', 'in', ['pendiente', 'en_proceso']).limit(300).get();
         const ymdDe = (v) => { const d = v && v.toDate ? v.toDate() : (v ? new Date(v) : null); if (!d || isNaN(d)) return ''; return new Date(d.getTime() - 4 * 3600e3).toISOString().slice(0, 10); };
         snap.docs.map((d) => d.data()).filter((j) => (Array.isArray(j.asignados) ? j.asignados : []).some((x) => String(x && x.email || '').toLowerCase() === em) || String(j.instaladorEmail || '').toLowerCase() === em)
-            .forEach((j) => { const f = ymdDe(j.fecha); const r = Array.isArray(j.retomas) && j.retomas.length ? ymdDe(j.retomas[j.retomas.length - 1]) : ''; if (f === manana || r === manana || (j.estado === 'en_proceso' && !r && f && f < manana)) mananaTxt.push([j.cliente, j.obra].filter(Boolean).join(' — ') + (j.estado === 'en_proceso' ? ' (sigue en proceso)' : '')); });
+            .forEach((j) => { const f = ymdDe(j.fecha); const r0 = Array.isArray(j.retomas) && j.retomas.length ? j.retomas[j.retomas.length - 1] : null; const r = r0 ? ymdDe(r0 && r0.fecha !== undefined ? r0.fecha : r0) : ''; /* (M15) la retoma es {fecha, por…}: antes se pasaba el objeto y nunca casaba */ if (f === manana || r === manana || (j.estado === 'en_proceso' && !r && f && f < manana)) mananaTxt.push([j.cliente, j.obra].filter(Boolean).join(' — ') + (j.estado === 'en_proceso' ? ' (sigue en proceso)' : '')); });
     } catch (e) { console.error('parteAcuseCoordinador mañana', e); }
     const cuerpo = [
         `Recibido, ${nombre}. Tu parte del ${diaTxt(a.fecha)} llegó a las ${fRD(firma)}: ${personas} persona${personas === 1 ? '' : 's'}, ${horas} h en total.`,

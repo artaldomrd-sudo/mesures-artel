@@ -152,6 +152,8 @@ export function partesTxt(o, lista) {
 // Estado de la entrega para pintar: {clave, txt}.
 export function estadoEntrega(o) {
     if (!o || o.entregado !== true) return { clave: 'no', txt: '' };
+    // (auditoría 2026-12-03, M6) Una entrega de antes de las partes (sin `recibidoPartes` ni `entregaPartes`) no es «en parte»: es «Entregado».
+    if (o.docType !== 'COMPRA_DIRECTA' && o.recibidoPartes === undefined && o.entregaPartes === undefined) return { clave: 'completa', txt: 'Entregado' };
     if (entregaCompleta(o)) return { clave: 'completa', txt: 'Entregado completo' };
     const fab = faltaEnFabrica(o), resto = restoPorRecoger(o);
     const partes = [];

@@ -203,7 +203,7 @@
             },
             instalaciones: {
                 i1: { cliente: 'Val Caoba A21', obra: 'Val caoba A21', estado: 'pendiente', fecha: ts(1) },
-                i2: { cliente: 'Altea', obra: 'Villa 11 barandas', estado: 'pendiente', fecha: ts(0) },
+                i2: { cliente: 'Altea', obra: 'Villa 11 barandas', estado: 'pendiente', fecha: ts(0, 11) },
                 // Mi día (demo): lo previsto hoy para Wilson — una instalación de hoy, una reparación atrasada y una obra «en proceso» olvidada.
                 i3: { cliente: 'Marie Hélène', obra: 'Niza Villa personal', estado: 'pendiente', tipoTrabajo: 'instalacion', fecha: ts(0, 8), asignados: [{ email: W, nombre: 'Wilson' }, { email: 'ayudante4@demo.artal', nombre: 'Ayudante Cuatro' }] },
                 i4: { cliente: 'Gregory', obra: 'Riviera Coson 2', estado: 'pendiente', tipoTrabajo: 'reparacion_artal', fecha: ts(0, 13.5), fechaOriginal: ts(1), asignados: [{ email: W, nombre: 'Wilson' }] },   // atrasada de ayer, reprogramada para hoy
@@ -294,7 +294,13 @@
         else if (v === 'semana') renderSemana();
         else if (v === 'anteriores') renderAnteriores();
         else if (v === 'dia') renderDia();
-        else { try { renderMiDia(); } catch (_) { } }
+        else {
+            // (auditoría 2026-12-03, M2) Volver a «Mi día» desde un día pasado (corregir el parte del 28) deja la fecha en HOY: antes el plan
+            // seguía mostrando el parte de ese otro día. Gerencia y la vista previa eligen la fecha a propósito: no se les cambia.
+            const f = document.getElementById('p-fecha');
+            if (f && f.value && f.value !== hoyStr() && !esAdmin && !previewComo) { f.value = hoyStr(); cargarParte(); }
+            try { renderMiDia(); } catch (_) { }
+        }
         window.scrollTo({ top: 0 });
     };
     // Desde el 2026-12-02 el cierre de cada obra vive en Mi día; «Gestionar el día» es solo el último paso: horas (3) y enviado (4).
@@ -419,7 +425,8 @@
     onSnapshot(query(collection(db, 'orders'), where('fechaInstalado', '>=', hace45)), (s) => { ordersPartes.instalados = s.docs.map(d => ({ id: d.id, ...d.data() })); ordersUnir(); }, () => {});
     onSnapshot(query(collection(db, 'orders'), where('fechaEntregado', '>=', hace45)), (s) => { ordersPartes.entregados = s.docs.map(d => ({ id: d.id, ...d.data() })); ordersUnir(); }, () => {});
     const instPartes = { abiertos: [], recientes: [] };
-    const instUnir = () => { instCache = unir(Object.values(instPartes)); renderTodo(); renderMiDia(); };
+    let instListo = false;   // (M1) solo con los trabajos ya cargados se puede saber que una obra salió del plan
+    const instUnir = () => { instCache = unir(Object.values(instPartes)); instListo = true; renderTodo(); renderMiDia(); };
     onSnapshot(query(collection(db, 'instalaciones'), where('estado', 'in', ['pendiente', 'en_proceso'])), (s) => { instPartes.abiertos = s.docs.map(d => ({ id: d.id, ...d.data() })); instUnir(); }, () => {});
     onSnapshot(query(collection(db, 'instalaciones'), where('validadoFecha', '>=', hace45)), (s) => { instPartes.recientes = s.docs.map(d => ({ id: d.id, ...d.data() })); instUnir(); }, () => {});
     onSnapshot(collection(db, 'rrhhFeriados'), (s) => { feriados = new Set(s.docs.map(d => d.data().fecha).filter(Boolean)); renderTodo(); }, () => {});
@@ -430,7 +437,9 @@
     // y los pendientes de registro se arman con esto + los trabajos/pedidos que ya se cargan para la lista de obras.
     let informesMios = [], citasAbiertas = [], solChofer = [];
     const miEmail = String(usuario.email || '').toLowerCase();
-    onSnapshot(query(collection(db, 'mensajes'), where('destinatarios', 'array-contains', usuario.email)), (s) => { informesMios = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => (m.tipo === 'informe_coordinador' || m.tipo === 'aviso_coordinador') && (m.destinatarios || []).includes(usuario.email)); renderMiDia(); }, () => {});
+    // (M5) Solo los mensajes de los últimos 30 días (índice compuesto destinatarios CONTAINS + fecha, creado 2026-12-04): antes bajaba
+    // todos los mensajes de la persona (≈ 90 para Wilson) en cada apertura.
+    onSnapshot(query(collection(db, 'mensajes'), where('destinatarios', 'array-contains', usuario.email), where('fecha', '>=', new Date(Date.now() - 30 * 86400000))), (s) => { informesMios = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => (m.tipo === 'informe_coordinador' || m.tipo === 'aviso_coordinador') && (m.destinatarios || []).includes(usuario.email)); renderMiDia(); }, () => {});
     onSnapshot(query(collection(db, 'citas'), where('completada', '==', false)), (s) => { citasAbiertas = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.completada !== true); renderMiDia(); }, () => {});
     onSnapshot(query(collection(db, 'solicitudesMaterial'), where('estado', '==', 'chofer')), (s) => { solChofer = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.estado === 'chofer'); renderMiDia(); }, () => {});
     onSnapshot(doc(db, 'rrhhConfig', 'parteDiario'), (s) => { if (s.exists()) config = { ...config, ...s.data() }; const qj = document.getElementById('qs-jornada'); if (qj) qj.textContent = String(n2(config.horasJornada) || JORNADA_H); ready.cfg = true; arranque(); renderTodo(); }, () => { ready.cfg = true; arranque(); });   // (auditoría 2026-11-12) el «9 = jornada completa» sale de la configuración
@@ -538,6 +547,10 @@
     function arranque() {
         if (arrancado || !ready.emp || !ready.eq || !ready.cfg || !ready.partes) return;
         arrancado = true;
+        // (M3) Una pestaña que queda abierta de un día para otro (el teléfono en el camión) seguía con el plan de AYER: al cambiar el día se
+        // recarga sola, salvo que alguien esté escribiendo en ese momento.
+        const diaArranque = hoyStr();
+        setInterval(() => { if (hoyStr() !== diaArranque && !(document.activeElement && ['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName))) location.reload(); }, 60000);
         try { const pre = 'artal_midia_cierre_' + claveEmail(miEmail) + '_'; Object.keys(localStorage).filter(k => k.startsWith(pre) && k !== CIERRE_KEY()).forEach(k => localStorage.removeItem(k)); } catch (_) { }   // borradores de cierre de OTROS días (olvidados): fuera
         setTimeout(vistaInicial, 0);
         const f = document.getElementById('p-fecha');
@@ -766,7 +779,12 @@
     function renderResumen() {
         const box = document.getElementById('plan-items'); if (!box || !parteActual) return;
         const esHoy = parteActual.fecha === hoyStr(); if (!esHoy) return;
-        if (!(parteGuardado && parteGuardado.resumen)) { const ya = new Set(resumenActual.items.map(i => i.ref)); planDeHoy().filter(it => !it.buscar && it.cerrable !== false).forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); }); }
+        if (!(parteGuardado && parteGuardado.resumen)) {
+            const ya = new Set(resumenActual.items.map(i => i.ref)); const ph = planDeHoy().filter(it => !it.buscar && it.cerrable !== false);
+            ph.forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); });
+            // (M1) Una obra o recordatorio que la oficina reasignó o sacó del día ya no se exige (antes bloqueaba el envío hasta marcarla «No fuimos»).
+            if (instListo) { const enPlan = new Set(ph.map(it => it.ref)); resumenActual.items = resumenActual.items.filter(it => it.ref === 'buscar' || enPlan.has(it.ref) || !/^(inst|cita):/.test(it.ref)); }
+        }
         const act = document.activeElement; if (act && box.contains(act) && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT')) return;
         const puedeCerrar = !soloPlan();   // gerencia y vista previa también cierran por el encargado elegido (auditoría 2026-12-03)
         const tipoDe = (ref) => ref.startsWith('inst:') ? ((instCache.find(j => 'inst:' + j.id === ref) || {}).tipoTrabajo || 'instalación').replace(/_/g, ' ') : ref.startsWith('order:') || ref.startsWith('parada:') || ref === 'buscar' ? 'Transporte' : ref.startsWith('sol:') ? 'Material' : 'Recordatorio';
@@ -887,7 +905,9 @@
                     // (caso Heinz 2026-12-03: agendada para mañana antes de que Roosevelt cerrara el día).
                     const yaAgendada = ymdDe(j.fecha) > hoyStr();
                     const cambios = { modoFecha: 'unica', fechaFin: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', ...(yaAgendada ? {} : { pausadoDesde: ahora, pausadoPor: usuario.nombre }),
-                        ...(yaAgendada ? { enPausa: false } : { enPausa: !cuando }),
+                        // (M4) Una obra que NUNCA empezó y a la que no fueron no queda «en pausa» (eso es para obras a medias): queda POR AGENDAR
+                        // (pendiente, sin fecha, `porAgendar`) para que la oficina le ponga día; en Instalación sale en «Sin fecha», no en «Pausadas».
+                        ...(yaAgendada ? { enPausa: false, porAgendar: false } : (j.estado === 'en_proceso' || !!j.inicioReal) ? { enPausa: true, porAgendar: false } : { enPausa: false, porAgendar: true }),
                         ...(cuando ? { fecha: Timestamp.fromDate(cuando), retomas: arrayUnion({ fecha: cuando.toISOString(), por: usuario.nombre, porEmail: usuario.email, cuando: new Date().toISOString(), desde: 'parte' }) } : (yaAgendada ? {} : { fecha: null })) };
                     // Solo una obra que YA empezó queda «en proceso»: si estaba pendiente y nadie fue, sigue pendiente (con fecha nueva o en pausa)
                     // — antes se marcaba en proceso con inicioReal = hoy aunque no hubieran ido (Riviera Coson 2 y Aridia Portillos, 12/11).

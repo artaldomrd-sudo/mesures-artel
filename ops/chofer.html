@@ -400,6 +400,7 @@
     window.setPeriodo = function (p) {
         periodo = p;
         document.querySelectorAll('.per-btn').forEach(b => b.classList.toggle('active', b.dataset.per === p));
+        if (p === 'anio' || p === 'todo') cargarEntregadosViejos();   // (M10) las entregas de más de 120 días se cargan solo si se piden
         render(allDocs);
     };
     const fechaEntregaMs = (o) => (o.fechaEntregado && o.fechaEntregado.toDate) ? o.fechaEntregado.toDate().getTime() : 0;
@@ -512,10 +513,21 @@
     // listo. Esos pedidos (destino 'interno', aún Pendiente/En fábrica) se ven aquí con un aviso; al marcarlos «En ruta» o
     // «Entregado» pasan solos a Listo para cargar (trigger pedidoEntregadoInterno). Los de ALUCUFEL NUNCA aparecen antes de
     // que fábrica los marque listos (ALUCUFEL manda).
-    const q = query(collection(db, 'orders'), where('status', 'in', ['listo_para_cargar', 'parcialmente_listo', 'parcialmente_instalado', 'completado', 'pendiente_fabrica', 'en_fabrica']));
-    onSnapshot(q, (snap) => render(snap.docs), (err) => {
+    // (auditoría 2026-12-03, M10) Los completados ya no se bajan enteros (96 pedidos con toda la ficha en cada apertura): activos + entregas
+    // de los últimos 120 días; «Año» y «Todo» cargan el resto una sola vez (cargarEntregadosViejos).
+    const HACE_120 = new Date(Date.now() - 120 * 86400000);
+    const partesDocs = { activos: [], recientes: [], viejos: [] };
+    const unirDocs = () => { const m = new Map(); Object.values(partesDocs).forEach(a => a.forEach(d => m.set(d.id, d))); render([...m.values()]); };
+    onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['listo_para_cargar', 'parcialmente_listo', 'parcialmente_instalado', 'pendiente_fabrica', 'en_fabrica'])), (snap) => { partesDocs.activos = snap.docs; unirDocs(); }, (err) => {
         document.getElementById('orders-list').innerHTML = '<p class="empty">Error cargando pedidos: ' + err.message + '</p>';
     });
+    onSnapshot(query(collection(db, 'orders'), where('fechaEntregado', '>=', HACE_120)), (snap) => { partesDocs.recientes = snap.docs; unirDocs(); }, (err) => console.error('entregados recientes', err));
+    let viejosPedidos = false;
+    async function cargarEntregadosViejos() {
+        if (viejosPedidos) return; viejosPedidos = true;
+        try { const s = await getDocs(query(collection(db, 'orders'), where('fechaEntregado', '<', HACE_120))); partesDocs.viejos = s.docs; unirDocs(); }
+        catch (e) { viejosPedidos = false; console.error('entregados viejos', e); }
+    }
     // Pedidos de material que la oficina pasó al chofer: misma sección «Para buscar», por parada. «Lo traje» usa el formulario del
     // tablero de pedidos (montarAcciones → solForm): entra al inventario con la unidad convertida, precio y factura.
     onSnapshot(query(collection(db, 'solicitudesMaterial'), where('estado', '==', 'chofer')), (snap) => { matChofer = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.estado === 'chofer'); render(allDocs); }, () => { });
@@ -661,7 +673,7 @@
         const soyInstalador = (usuario.roles || []).includes('instalador');
         if (!esCompra && ella && (ella === yo || (yo.split(' ')[0] && ella === yo.split(' ')[0])) && !soyInstalador) { alert('El chofer no puede recibir por la obra. Escribe el nombre del instalador asignado o del cliente que recibió.'); return; }
         const { partes, faltan } = esCompra ? { partes: null, faltan: {} } : rcLeer(id);
-        if (!esCompra && !Object.keys(partes).length && !confirm('No marcaste ninguna parte como recibida.\n\n¿Confirmar igual? El pedido quedará como estaba (nada entregado ahora).')) return;
+        if (!esCompra && !Object.keys(partes).length) { alert('Marca qué recibió la obra (al menos una parte) antes de confirmar la entrega.'); return; }   // (M8) una entrega sin nada recibido no es una entrega
         const btn = document.querySelector(`#recepcion-${id} .btn-listo`); if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
         try {
             // (auditoría 2026-11-12) La escritura de «Entregado» vive en envios.js → marcarEntregado (la comparten Transportes, Instalación

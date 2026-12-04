@@ -13,7 +13,7 @@ import { listasFabrica, recibidas, restoPorRecoger, PARTE_TXT as _PARTE_TXT, lab
 // 2026-11-24 (caso Shirley): la regla vive en partes.js y se calcula contra lo RECIBIDO en obra (`recibidoPartes`), no contra la
 // foto de lo que fábrica decía tener listo. `entregaPartes` se sigue escribiendo con el mismo valor (compat servidor y entregas viejas).
 export const PARTE_TXT = _PARTE_TXT;
-const ESTADOS_RESTO = ['listo_para_cargar', 'parcialmente_listo', 'parcialmente_instalado'];
+const ESTADOS_RESTO = ['listo_para_cargar', 'parcialmente_listo', 'parcialmente_instalado', 'completado'];   // (M9) el resto sigue visible aunque la instalación ya cerró el pedido
 
 // Piezas que fábrica tiene listas de un ítem ('todo' de un pedido viejo = todas las partes del ítem).
 export const partesListas = (o, iid) => listasFabrica(o, iid);

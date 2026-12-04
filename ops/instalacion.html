@@ -811,6 +811,7 @@
         const fmt = (d) => d.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
         // En proceso (usuario 2026-10-01): se dice desde cuándo empezaron y, si falta terminar, cuándo vuelven.
         // Fecha en el pasado = la obra quedó en espera de volver (falta algo) → se pide «Retomar» con el día de regreso.
+        if (j.porAgendar === true && !j.fecha && j.estado === 'pendiente') return `📅 Por agendar · el equipo no fue el día previsto${j.pausadoPor ? ' (' + j.pausadoPor + ')' : ''} · la oficina le pone fecha`;   // (M4)
         if (j.enPausa === true && j.estado !== 'completado') {
             const pd = (j.pausadoDesde && j.pausadoDesde.toDate) ? j.pausadoDesde.toDate() : null;
             return `⏸ En pausa${pd ? ' desde el ' + fmt(pd) : ''} · hasta nuevo aviso${j.pausadoPor ? ' (' + j.pausadoPor + ')' : ''}`;
@@ -948,7 +949,7 @@
     function misionesHTML(j, puede) {
         const ms = misionesDe(j); if (!ms.length && !puede) return '';
         const hechas = ms.length - misionesPend(j).length;
-        const filas = ms.map((m, i) => `<div class="mision ${m.estado === 'terminada' ? 'ok' : ''}"><button type="button" class="chk" ${puede ? `onclick="misionToggle('${j.id}', ${i})"` : 'disabled'} title="${m.estado === 'terminada' ? 'Marcar pendiente' : 'Marcar terminada'}">✓</button><span class="tx"><b class="mtitulo">${esc(m.titulo || '')}</b>${m.detalle ? `<span class="det">${esc(m.detalle)}</span>` : ''}${misionFotosHTML(m)}<small>${m.estado === 'terminada' ? 'Terminada' + (m.terminadaPor ? ' por ' + esc(m.terminadaPor) : '') + (m.terminadaFechaISO ? ' · ' + esc(fmtIso(m.terminadaFechaISO)) : '') : 'Pendiente' + (m.creadoPor ? ' · pedida por ' + esc(m.creadoPor) : '') + (m.fechaISO ? ' · ' + esc(fmtIso(m.fechaISO)) : '')}</small></span>${esOficina ? `<button type="button" class="del" onclick="misionQuitar('${j.id}', ${i})" title="Quitar misión">✕</button>` : ''}</div>`).join('');
+        const filas = ms.map((m, i) => `<div class="mision ${m.estado === 'terminada' ? 'ok' : ''}"><button type="button" class="chk" ${puede ? `onclick="misionToggle('${j.id}', ${m.id ? `'${m.id}'` : i})"` : 'disabled'} title="${m.estado === 'terminada' ? 'Marcar pendiente' : 'Marcar terminada'}">✓</button><span class="tx"><b class="mtitulo">${esc(m.titulo || '')}</b>${m.detalle ? `<span class="det">${esc(m.detalle)}</span>` : ''}${misionFotosHTML(m)}<small>${m.estado === 'terminada' ? 'Terminada' + (m.terminadaPor ? ' por ' + esc(m.terminadaPor) : '') + (m.terminadaFechaISO ? ' · ' + esc(fmtIso(m.terminadaFechaISO)) : '') : 'Pendiente' + (m.creadoPor ? ' · pedida por ' + esc(m.creadoPor) : '') + (m.fechaISO ? ' · ' + esc(fmtIso(m.fechaISO)) : '')}</small></span>${esOficina ? `<button type="button" class="del" onclick="misionQuitar('${j.id}', ${m.id ? `'${m.id}'` : i})" title="Quitar misión">✕</button>` : ''}</div>`).join('');
         const b = misionB(j.id);
         return `<div class="misiones"><div class="mt"><span>🎯 Misiones de esta obra${ms.length ? ` · ${hechas} de ${ms.length} terminadas` : ''}</span></div>${filas || '<div style="font-size:12.5px;color:#8a93a0;padding:4px 0">Sin misiones: agrega lo que hay que hacer en esta obra.</div>'}
             ${puede ? `<div class="mision-add"><input type="text" id="mision-nueva-${j.id}" placeholder="Nueva misión (ej. desmontar vidrios y prensas)" value="${esc(b.titulo || '')}" onkeydown="if(event.key==='Enter'){event.preventDefault(); misionAgregar('${j.id}')}"><button type="button" id="mision-btn-${j.id}" onmousedown="event.preventDefault()" onclick="misionAgregar('${j.id}')">+ Agregar</button></div><div class="mision-mas" id="mision-mas-${j.id}">${misionMasHTML(j.id)}</div>` : ''}</div>`;
@@ -967,7 +968,7 @@
         const titulo = String(tituloDado || (inp && inp.value) || b.titulo || '').trim();
         if (!titulo) { alert('Escribe qué hay que hacer.'); if (inp) inp.focus(); return; }
         const ta = document.getElementById('mision-det-' + id);
-        const detalle = String((ta && ta.value) || b.detalle || '').trim();
+        const detalle = tituloDado ? '' : String((ta && ta.value) || b.detalle || '').trim();   // (M13) una misión dada por el código (Rectificar…) no arrastra el borrador que haya escrito
         const files = tituloDado ? [] : b.files.slice();
         const btn = document.getElementById('mision-btn-' + id);
         misionEnviando = true;
@@ -997,13 +998,13 @@
     window.misionToggle = async function (id, i) {
         try {
             let nota = '';
-            await misionesGuardar(id, (ms) => { const m = ms[i]; if (!m) return; if (m.estado === 'terminada') { m.estado = 'pendiente'; m.terminadaPor = null; m.terminadaFechaISO = null; nota = 'Misión reabierta: ' + m.titulo; } else { m.estado = 'terminada'; m.terminadaPor = usuario.nombre; m.terminadaFechaISO = new Date().toISOString(); nota = 'Misión terminada: ' + m.titulo; } }, '');
+            await misionesGuardar(id, (ms) => { const k = typeof i === 'string' ? ms.findIndex(x => x && x.id === i) : i; const m = ms[k]; if (!m) return; /* (M12) por id: el índice cambia si otro quitó una misión entre tanto */ if (m.estado === 'terminada') { m.estado = 'pendiente'; m.terminadaPor = null; m.terminadaFechaISO = null; nota = 'Misión reabierta: ' + m.titulo; } else { m.estado = 'terminada'; m.terminadaPor = usuario.nombre; m.terminadaFechaISO = new Date().toISOString(); nota = 'Misión terminada: ' + m.titulo; } }, '');
             const j = allJobs.find(x => x.id === id); if (nota) await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: id, cliente: (j || {}).cliente || '', obra: (j || {}).obra || '', estado: (j || {}).estado || 'en_proceso', nota, por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
         } catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); }
     };
     window.misionQuitar = async function (id, i) {
         if (!confirm('¿Quitar esta misión de la obra?')) return;
-        try { let t = ''; await misionesGuardar(id, (ms) => { t = (ms[i] || {}).titulo || ''; ms.splice(i, 1); }, 'Misión quitada'); } catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); }
+        try { let t = ''; await misionesGuardar(id, (ms) => { const k = typeof i === 'string' ? ms.findIndex(x => x && x.id === i) : i; if (k < 0 || !ms[k]) return; t = ms[k].titulo || ''; ms.splice(k, 1); }, 'Misión quitada'); } catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); }
     };
     function jobCardHTML(j, opts) {
         const hist = !!(opts && opts.hist);   // en Historial, quien no es admin solo consulta
@@ -1259,6 +1260,7 @@
             if (!allJobs.length) return;
             abrirPorEnlace.hecho = true;
             if (allJobs.some(j => j.id === abrirPorEnlace.job)) { abrirJob(abrirPorEnlace.job); irAlHilo('instalaciones', abrirPorEnlace.job); }
+            else { const id = abrirPorEnlace.job; window.__traerJob(id).then(ok => { if (ok) { abrirJob(id); irAlHilo('instalaciones', id); } else alert('Ese trabajo ya no existe.'); }); }   // (M14) trabajo de más de 90 días
             return;
         }
         if (abrirPorEnlace.order) {
@@ -1486,8 +1488,22 @@
     })();
 
     /* ===== Listeners ===== */
-    onSnapshot(collection(db, 'instalaciones'), (snap) => { allJobs = snap.docs.map(d => ({ id: d.id, ...d.data() })); hiloAvisarNuevos('instalaciones', snap); renderTodo(); completarPedidosReferenciados(); },
+    // (auditoría 2026-12-03, M14) Ya no se baja la colección entera (120 trabajos, 107 completados, con sus hilos y fotos): los abiertos +
+    // los completados de los últimos 90 días (validadoFecha). Un enlace ?job= a un trabajo más viejo lo trae aparte (jobsExtra).
+    const HACE_90 = new Date(Date.now() - 90 * 86400000);
+    const jobsPartes = { abiertos: [], recientes: [] }, jobsExtra = new Map();
+    const jobsUnir = (snap) => {
+        const m = new Map(); jobsExtra.forEach((j, id) => m.set(id, j)); Object.values(jobsPartes).forEach(a => a.forEach(j => m.set(j.id, j)));
+        allJobs = [...m.values()]; if (snap) hiloAvisarNuevos('instalaciones', snap); renderTodo(); completarPedidosReferenciados();
+    };
+    onSnapshot(query(collection(db, 'instalaciones'), where('estado', 'in', ['pendiente', 'en_proceso'])), (snap) => { jobsPartes.abiertos = snap.docs.map(d => ({ id: d.id, ...d.data() })); jobsUnir(snap); },
         (err) => { document.getElementById('jobs-list').innerHTML = '<p class="empty">Error: ' + err.message + '</p>'; });
+    onSnapshot(query(collection(db, 'instalaciones'), where('validadoFecha', '>=', HACE_90)), (snap) => { jobsPartes.recientes = snap.docs.map(d => ({ id: d.id, ...d.data() })); jobsUnir(snap); },
+        (err) => console.error('trabajos recientes', err));
+    window.__traerJob = async function (id) {   // un trabajo fuera de las dos consultas (enlace viejo): se trae una vez y se mantiene en la lista
+        if (jobsExtra.has(id) || allJobs.some(j => j.id === id)) return true;
+        try { const s = await getDoc(doc(db, 'instalaciones', id)); if (!s.exists()) return false; jobsExtra.set(id, { id: s.id, ...s.data() }); jobsUnir(null); return true; } catch (e) { console.error('traerJob', e); return false; }
+    };
 
     onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['listo_para_cargar', 'parcialmente_listo', 'parcialmente_instalado'])), (snap) => {
         ordersDocs = snap.docs; renderPorInstalar(); renderBadges();
@@ -2269,7 +2285,8 @@
     };
     window.reprogramarJob = async function (id) {
         const val = document.getElementById('reprog-input-' + id).value; if (!val) { alert('Elige la nueva fecha y hora.'); return; }
-        try { await updateDoc(doc(db, 'instalaciones', id), { fecha: Timestamp.fromDate(new Date(val)), fechaFin: null, modoFecha: 'unica', recordatoriosEnviados: [], enPausa: false, pausadoDesde: null }); }   // una fecha nueva saca la obra de «Pausadas»   // fechaFin: null → al editar no vuelve a ser un rango con fin anterior al inicio
+        const jr = allJobs.find(x => x.id === id) || {};
+        try { await updateDoc(doc(db, 'instalaciones', id), { fecha: Timestamp.fromDate(new Date(val)), fechaFin: null, modoFecha: 'unica', recordatoriosEnviados: [], recordatoriosPendientes: Array.isArray(jr.recordatorios) && jr.recordatorios.length > 0, enPausa: false, pausadoDesde: null, porAgendar: false }); }   // (M18) la fecha nueva vuelve a armar los avisos   // una fecha nueva saca la obra de «Pausadas»   // fechaFin: null → al editar no vuelve a ser un rango con fin anterior al inicio
         catch (e) { alert('No se pudo reprogramar: ' + e.message); }
     };
     window.eliminarJob = async function (id) {
@@ -2627,7 +2644,8 @@
         const d = (ordersCache.find(x => x.id === orderId) || {}).data || {};
         if (!confirm(`¿Marcar "${d.cliente || ''} — ${d.obra || ''}" como SOLO RECOGER (no requiere instalación)?`)) return;
         try {
-            await updateDoc(doc(db, 'orders', orderId), { sinInstalacion: true, sinInstalacionPor: usuario.nombre, sinInstalacionFecha: serverTimestamp() });
+            // (M7) Si el chofer YA lo entregó, «solo recoger» lo cierra aquí mismo (la misma regla que aplica Transportes al entregar una compra directa).
+            await updateDoc(doc(db, 'orders', orderId), { sinInstalacion: true, sinInstalacionPor: usuario.nombre, sinInstalacionFecha: serverTimestamp(), ...(d.entregado === true && d.status !== 'completado' ? { status: 'completado', cierreAutomatico: 'solo_recoger_entregado', cierreAutomaticoFecha: serverTimestamp() } : {}) });
             // A13: el trabajo automático que fábrica creó al marcarlo listo se cierra si nadie lo tocó (pendiente, sin inicio, sin fotos ni
             // mensajes); si ya tiene actividad se deja y se avisa. Queda registro en la auditoría y una copia en la papelera.
             for (const j of jobsDeOrden(orderId)) {
@@ -2649,6 +2667,7 @@
         const snap = await getDoc(doc(db, 'orders', id));
         // Los pedidos "directo a instalación" no pasan por el chofer, así que no se exige entrega.
         if (!snap.exists() || (snap.data().entregado !== true && snap.data().directoInstalacion !== true)) { alert('El chofer todavía no ha entregado este pedido. No puedes registrar la instalación hasta confirmar la entrega.'); return; }
+        const ee = estadoEntrega(snap.data()); if (ee.clave === 'parcial' && !confirm('Este pedido está ' + ee.txt + '.\n\n¿Marcar la instalación igual?')) return;   // (M8) instalar con material aún en fábrica se confirma a propósito
         try {
             await confirmarBiometria(usuario);
         } catch (e) {
