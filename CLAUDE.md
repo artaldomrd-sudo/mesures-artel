@@ -3618,6 +3618,41 @@ Villa 5, cantidades por poner), Sophie, Jean Pierre (vinculada a su cotización)
   vacaciones» y, si `pagoFuera`, la deducción «Adelanto de vacaciones ya pagado» por el mismo monto (neto igual, ISR/TSS
   correctos). Ítems con `vacId`; se reconstruyen en cada `generarNomina` (`conVacaciones`).
 
+### Datos sensibles FUERA de `orders`: ordersPrivado / ordersPago (2026-12-03)
+
+Dylan: «nadie debería poder ver informaciones sensibles como teléfono de cliente y anticipo sin que nosotros lo elijamos, NUNCA».
+`orders` lo lee todo el operativo (ALUCUFEL, chofer, instaladores, ayudantes) y una regla de Firestore no puede ocultar campos sueltos, así
+que lo sensible vive en dos colecciones aparte, unidas por el mismo id del pedido:
+- **`ordersPrivado/{orderId}`** (lee y escribe `oficina()`; borra admin): `clienteTelefono`, `notaInterna*`, `cotizacionFinalPdf*` (la
+  cotización que recibió el cliente, con precios), `contratistaPdf*` (el costo que cotizó ALUCUFEL), `precioTotal`/`totalCotizacion`,
+  `cotizCli` y `precios {itemId: precioCliente}` del cuaderno.
+- **`ordersPago/{orderId}`** (lee SOLO admin = Anny y Dylan; escribe SOLO el servidor): `anticipo`, `anticipos[]`.
+- **Trigger `ordersPrivadoMover`** (functions/index.js, `PRIV_CAMPOS`/`PAGO_CAMPOS`): en cada escritura de `orders` saca esos campos
+  (también `appJSON.cotizCli` y `appJSON.cardsState.*.precioCliente`, con `FieldPath`) y los deja en su colección; un pedido nuevo con
+  `cotizacionOrigenId` o `reenvioDe` hereda teléfono y pago del original. Así el cuaderno (`index.html`, otra área) sigue mandando
+  `clienteTelefono` sin cambios y ALUCUFEL sigue subiendo `contratistaPdfUrl` a `orders`: duran un instante ahí.
+- **Servidor**: `anticipoPedidoAplicar`/`Quitar` y `espejarAnticipoEnFab` escriben en `ordersPago` (`listaAnticipos(p, o)` cae a
+  `orders.anticipos` si el doc de pago no existe todavía); `aplicarAnticiposCitrus` y el Coordinador (`functions/coordinador.js`,
+  `anticipoDe(o)`) unen el pago; `pedidoEnlazarCliente` lee el teléfono de `ordersPrivado` cuando ya no está en el pedido.
+- **Pantallas**: `ops/orders-privado.js` → `escucharPrivado(cb)` (suscribe a las dos colecciones, cada una falla en silencio si el rol no
+  puede), `conPrivado(mapa, id, o)` y `guardarPrivado(id, datos)`. Cotizaciones (`ordersRaw`/`fabRaw` + `mezclar()`), Historial
+  (`mezclarOrders()`) y Fábrica interna (`unirOrders` envuelve cada doc en `{id, data: () => conPrivado(...)}`) unen antes de pintar; la
+  nota interna y el PDF al cliente se guardan con `guardarPrivado`; «aprobar y enviar a fábrica» y «Reenviar» ya no copian teléfono ni
+  anticipo (los hereda el servidor). `anticipo-ui.js` no cambió: recibe el pedido ya unido.
+- **Reglas de `orders`** (`protegidosObra()`/`protegidosFabrica()`): oficina escribe todo; obra (cuaderno, Instalación, Transportes, Mi
+  día) todo menos cliente/obra/docType/destino/clienteId/pago/precios/notas/PDFs; ALUCUFEL (`fabrica`/`contratista`) además sin
+  appJSON/items/idProyecto/teléfono/medición/entregado/instalado/asignados; crear = oficina u obra sin `anticipo*`; borrar = solo admin.
+  Además: `clientes` fuera de la lectura general (`oficina() || obra()`), borrar `citas`/`instalaciones` solo oficina, `partesDiarios`
+  solo lo escribe su encargado (`encargadoEmail` = su correo; otro instalador solo crea un `borrador:true` o toca `lineas`/
+  `incluidosEmails`/`actualizado`/`editadoPor`), `rrhhAsistencia` el encargado solo con `estado:'ausente'`. Banco
+  `herramientas/probar-reglas.py`: 164/164.
+- **Migración** (scratchpad `migrar-privado.mjs`, REST con la sesión de firebase-tools): 199 pedidos, 112 con algo sensible (58 teléfonos,
+  40 notas, 78 PDFs al cliente, 58 costos de ALUCUFEL, 35 pagos; 0 precios del cuaderno). Respaldo completo en
+  `herramientas/respaldos/orders-<fecha>.json` (fuera de git). Hasta que se peguen las reglas y se desplieguen las functions, la oficina
+  no ve teléfono/anticipo/PDFs y guardar nota interna o PDF al cliente falla por permisos.
+- **Pendiente de decisión**: `contable` (Yunairy, externa) está en `oficina()` → lee `ordersPrivado`; el equipo de obra sigue leyendo
+  `clientes` (teléfono) para la encuesta por WhatsApp y el cuaderno; `costoPdf` solo se protege al llegar (ALUCUFEL no lo relee).
+
 ### Bloqueo provisional por rol en firestore.rules (2026-09-29)
 
 Usuario: «cada quien solo puede ver lo que le pertenece… haz un bloqueo provisional». Antes cualquier sesión leía TODO y
