@@ -72,6 +72,13 @@
     /* Cierre de cada obra en Mi día (2026-12-02) */
     #plan-items .item { background: var(--md-bg); margin: 0 0 10px; } #plan-items .item:last-child { margin-bottom: 0; }
     #plan-items .item.ok { border: 1.5px solid var(--md-ok); } #plan-items .item.pausa { border: 1.5px solid var(--md-blue); } #plan-items .item.no { border: 1.5px solid var(--md-bad); }
+    /* Obras del día que lleva OTRO encargado (2026-12-03): solo lectura, debajo de lo propio. */
+    #plan-items .item.ro { background: var(--md-gray); border: 1.5px dashed var(--md-line); }
+    #plan-items .lleva { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; background: var(--md-card); color: var(--md-blue); border: 1px solid var(--md-line); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; font-weight: bold; }
+    #plan-items .lleva.sin { color: var(--md-bad); } #plan-items .lleva.mini { margin: 0 0 0 4px; padding: 2px 8px; font-size: 11.5px; vertical-align: middle; }
+    #plan-items .marca-ro { margin-top: 8px; font-size: 13px; font-weight: bold; } #plan-items .marca-ro.ok { color: var(--md-ok); } #plan-items .marca-ro.pausa { color: var(--md-blue); } #plan-items .marca-ro.no { color: var(--md-bad); } #plan-items .marca-ro.mut { color: var(--md-mut); font-weight: normal; }
+    #plan-items .marca-nota { font-size: 13px; color: var(--md-mut); font-style: italic; margin-top: 3px; }
+    #plan-items .sec-otras { font-size: 12.5px; color: var(--md-mut); font-weight: bold; text-transform: uppercase; letter-spacing: .3px; margin: 16px 0 8px; }
     #plan-items .item .inp { background: var(--md-card); }
     .nofui-link { background: transparent; border: 0; color: var(--md-mut); font-size: 13px; text-decoration: underline; font-family: 'Arimo'; cursor: pointer; padding: 8px 0 0; } .nofui-link.on { color: var(--md-bad); font-weight: bold; text-decoration: none; }
     .lab-campo { display: block; font-size: 14px; font-weight: bold; margin-top: 12px; } .lab-campo .ob { color: var(--md-bad); font-weight: normal; }
@@ -200,6 +207,7 @@
                 // Mi día (demo): lo previsto hoy para Wilson — una instalación de hoy, una reparación atrasada y una obra «en proceso» olvidada.
                 i3: { cliente: 'Marie Hélène', obra: 'Niza Villa personal', estado: 'pendiente', tipoTrabajo: 'instalacion', fecha: ts(0), asignados: [{ email: W, nombre: 'Wilson' }, { email: 'ayudante4@demo.artal', nombre: 'Ayudante Cuatro' }] },
                 i4: { cliente: 'Gregory', obra: 'Riviera Coson 2', estado: 'pendiente', tipoTrabajo: 'reparacion_artal', fecha: ts(0), fechaOriginal: ts(1), asignados: [{ email: W, nombre: 'Wilson' }] },   // atrasada de ayer, reprogramada para hoy
+                i9: { cliente: 'Daria', obra: 'Casa naranjitos', estado: 'en_proceso', tipoTrabajo: 'instalacion', fecha: ts(0), inicioReal: ts(2), asignados: [{ email: M, nombre: 'Miki' }, { email: 'instalador3@demo.artal', nombre: 'Instalador Tres' }], misiones: [{ id: 'm9', titulo: 'Sellar las ventanas del patio', estado: 'pendiente', creadoPor: 'Dylan' }] },   // (2026-12-03) obra de hoy que lleva OTRO encargado: Wilson la ve debajo, en solo lectura
                 // Mi semana (demo, 2026-12-01): dos trabajos de los próximos días y uno completado ayer (Semanas anteriores).
                 i6: { cliente: 'Sol de Arena', obra: 'Edificio 2 — barandas', estado: 'pendiente', tipoTrabajo: 'instalacion', fecha: ts(-1), asignados: [{ email: W, nombre: 'Wilson' }, { email: 'ayudante4@demo.artal', nombre: 'Ayudante Cuatro' }] },
                 i7: { cliente: 'Yomayra', obra: 'Xcape apartamento b2b', estado: 'pendiente', tipoTrabajo: 'medicion', fecha: ts(-3), asignados: [{ email: W, nombre: 'Wilson' }] },
@@ -264,7 +272,8 @@
     const { marcarEntregado } = await import('./envios.js');   // «Entregado» único (auditoría 2026-11-12); en demo recibe el Firestore simulado
     const { etiquetaTrabajo } = await import('./estados.js');
     const { restoPorRecoger, partesTxt } = await import('./partes.js');
-    const { pendientesChofer, resumenParaBuscar } = await import('./chofer-pendientes.js');   // lo que hay que BUSCAR, por parada (2026-11-28)   // qué recoger por partes (2026-11-24)
+    const { pendientesChofer, resumenParaBuscar } = await import('./chofer-pendientes.js');
+    const { responsableParte, encargadosAsignados } = await import('./parte-responsable.js');   // quién lleva el parte de cada obra (2026-12-03)   // lo que hay que BUSCAR, por parada (2026-11-28)   // qué recoger por partes (2026-11-24)
 
     // Ayudantes (Emerson) y no encargados (Roosevelt) también entran (Dylan 2026-11-12: «que puedan ver el programa del día cada
     // día»): ven SOLO «Mi plan» (informe del Coordinador con sus líneas, lo previsto a su nombre, lo que les falta cerrar); el parte
@@ -577,9 +586,14 @@
     const asignadoA = (arr, em) => (Array.isArray(arr) ? arr : []).some(a => String(a && a.email || a || '').toLowerCase() === em);
     const esDeQuien = (j) => { const em = encargadoSel().email.toLowerCase(); return em === miEmail ? esMioJob(j) : (asignadoA(j.asignados, em) || String(j.instaladorEmail || '').toLowerCase() === em); };
     const esCitaDeQuien = (c) => { const em = encargadoSel().email.toLowerCase(); return em === miEmail ? esMiaCita(c) : (asignadoA(c.asignados, em) || String(c.asignadoEmail || '').toLowerCase() === em); };
-    function planDelDia(dia) {
-        const items = [];
-        instCache.filter(j => esDeQuien(j) && ['pendiente', 'en_proceso'].includes(j.estado) && !(j.enPausa === true)).forEach(j => {
+    // TODAS las obras del día para todo el equipo (Dylan 2026-12-03: «todo el equipo puede ver todas las obras asignadas del día como
+    // referencia para saber cómo está organizado el día, pero cada quien se encarga de lo suyo y le aparece eso de primero»). Cada obra
+    // lleva `mio` (quien mira está asignado), `lleva` (el encargado que lleva el parte: responsableParte = el de más rango asignado,
+    // Wilson › Miki › Roosevelt) y `cerrable` (quien mira ES ese encargado: solo él la marca Terminada / Pausada y la mete en su parte).
+    // Las propias van primero. Con `todos` apagado (Mi semana, programa de un día) solo las propias, como antes.
+    function planDelDia(dia, todos) {
+        const items = [], quien = encargadoSel().email.toLowerCase();
+        instCache.filter(j => (todos || esDeQuien(j)) && ['pendiente', 'en_proceso'].includes(j.estado) && !(j.enPausa === true)).forEach(j => {
             const f = ymdDe(j.fecha); const rl = Array.isArray(j.retomas) && j.retomas.length ? j.retomas[j.retomas.length - 1] : null; const retoma = rl ? ymdDe(rl && rl.fecha !== undefined ? rl.fecha : rl) : '';   // la retoma es un objeto {fecha, por…}: antes se pasaba entero y nunca casaba
             // ESTRICTO por fecha (Dylan 2026-12-02, decisión final: «pausa todo lo que queda en proceso que no esté agendado hoy; de ahora en
             // adelante todo se marcará correctamente»): solo la obra con fecha de ese día o retomada ese día. Una obra en proceso sin fecha
@@ -587,13 +601,15 @@
             if (f !== dia && retoma !== dia) return;
             const tag = j.estado === 'en_proceso' ? 'en proceso' + (j.inicioReal ? ' desde ' + fechaCorta(j.inicioReal) : '') : (dia === hoyStr() ? 'hoy' : '');
             const mp = (Array.isArray(j.misiones) ? j.misiones : []).filter(m => m && m.estado !== 'terminada');
-            items.push({ ref: 'inst:' + j.id, ico: '🔧', label: [j.cliente, j.obra].filter(Boolean).join(' — '), sub: (j.tipoTrabajo || 'instalación').replace(/_/g, ' ') + (mp.length ? ' · ' + mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => m.titulo).join(' · ') : ''), tag, cl: '' });
+            const mio = esDeQuien(j), lleva = responsableParte(j, config), cerrable = !!(lleva && String(lleva.email).toLowerCase() === quien);
+            const otros = (Array.isArray(j.asignados) ? j.asignados : []).filter(a => a && a.email && String(a.email).toLowerCase() !== quien).map(a => a.nombre || a.email);
+            items.push({ ref: 'inst:' + j.id, ico: '🔧', label: [j.cliente, j.obra].filter(Boolean).join(' — '), sub: (j.tipoTrabajo || 'instalación').replace(/_/g, ' ') + (mp.length ? ' · ' + mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => m.titulo).join(' · ') : ''), tag, cl: '', mio, lleva, cerrable, otros, variosEnc: encargadosAsignados(j, config).length > 1 });
         });
-        citasAbiertas.filter(c => esCitaDeQuien(c) && !(c.completadoPor || []).includes(encargadoSel().email)).forEach(c => { if (ymdDe(c.fecha) !== dia) return; items.push({ ref: 'cita:' + c.id, ico: '🔔', label: c.titulo || c.descripcion || 'Recordatorio', sub: '', tag: dia === hoyStr() ? 'hoy' : '', cl: '' }); });
-        return items;
+        citasAbiertas.filter(c => esCitaDeQuien(c) && !(c.completadoPor || []).includes(encargadoSel().email)).forEach(c => { if (ymdDe(c.fecha) !== dia) return; items.push({ ref: 'cita:' + c.id, ico: '🔔', label: c.titulo || c.descripcion || 'Recordatorio', sub: '', tag: dia === hoyStr() ? 'hoy' : '', cl: '', mio: true, cerrable: true }); });
+        return items.sort((x, y) => (x.mio ? 0 : 1) - (y.mio ? 0 : 1));   // lo propio primero (sort estable)
     }
     function planDeHoy() {
-        const items = planDelDia(hoyStr());
+        const items = planDelDia(hoyStr(), true);
         if (soyChofer()) {
             const lugarDe = (o) => [o.cliente, o.obra].filter(Boolean).join(' — ');
             ordersCache.filter(o => esMioPedido(o) && o.entregado !== true && o.enRuta === true).forEach(o => items.push({ ref: 'order:' + o.id, ico: '🚚', label: 'Entregar: ' + lugarDe(o), sub: fechaCorta(o.fechaEnRuta) ? 'en ruta desde ' + fechaCorta(o.fechaEnRuta) : '', tag: '', cl: '' }));
@@ -725,7 +741,7 @@
     let resumenActual = { items: [], cumplido: '', noCumplido: '' };
     function prepararResumen(ex) {
         if (ex && ex.resumen) resumenActual = { items: (ex.resumen.items || []).map(i => ({ ...i })), cumplido: ex.resumen.cumplido || '', noCumplido: ex.resumen.noCumplido || '' };
-        else if (parteActual && parteActual.fecha === hoyStr()) resumenActual = { items: planDeHoy().filter(it => !it.buscar).map(it => ({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional })), cumplido: '', noCumplido: '' };
+        else if (parteActual && parteActual.fecha === hoyStr()) resumenActual = { items: planDeHoy().filter(it => !it.buscar && it.cerrable !== false).map(it => ({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional })), cumplido: '', noCumplido: '' };
         else resumenActual = { items: [], cumplido: '', noCumplido: '' };
     }
     // CIERRE DE CADA OBRA EN MI DÍA (Dylan 2026-12-02: «la obra lo más sencillo posible: solo se ve la obra y botón Terminada / Pausada, y
@@ -735,14 +751,35 @@
     function renderResumen() {
         const box = document.getElementById('plan-items'); if (!box || !parteActual) return;
         const esHoy = parteActual.fecha === hoyStr(); if (!esHoy) return;
-        if (!(parteGuardado && parteGuardado.resumen)) { const ya = new Set(resumenActual.items.map(i => i.ref)); planDeHoy().filter(it => !it.buscar).forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); }); }
+        if (!(parteGuardado && parteGuardado.resumen)) { const ya = new Set(resumenActual.items.map(i => i.ref)); planDeHoy().filter(it => !it.buscar && it.cerrable !== false).forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); }); }
         const act = document.activeElement; if (act && box.contains(act) && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT')) return;
         const puedeCerrar = !soloPlan() && !esAdmin;
         const tipoDe = (ref) => ref.startsWith('inst:') ? ((instCache.find(j => 'inst:' + j.id === ref) || {}).tipoTrabajo || 'instalación').replace(/_/g, ' ') : ref.startsWith('order:') || ref.startsWith('parada:') || ref === 'buscar' ? 'Transporte' : ref.startsWith('sol:') ? 'Material' : 'Recordatorio';
         const campo = (it, i, obligatorio, ph) => `<label class="lab-campo">${obligatorio ? 'Qué se hizo, qué quedó sin hacer y por qué <span class="ob">(obligatorio)</span>' : '¿Qué se hizo? Si algo quedó sin hacer, qué y por qué'}<textarea class="inp" rows="2" placeholder="${esc(ph)}" oninput="resNota(${i}, this.value)">${esc(it.nota || '')}</textarea></label>`;
         const motivosHtml = (it, i) => `<div class="chips">${MOTIVOS.filter(m => m[0]).map(m => `<button type="button" class="${m[0] === it.motivo ? 'on' : ''}" onclick="resMotivo(${i}, '${m[0]}'); renderResumen()">${esc(m[1].replace(' (explica)', ''))}</button>`).join('')}</div>`;
+        const plan = planDeHoy();
+        const coordHtmlDe = (it) => { const cl1 = coordParaObra(it.label), det = coordDetalleObra(it.label), abierto = coordAbiertos.has(it.ref); return (cl1.length || det.length) ? `<button type="button" class="ver-det${abierto ? ' on' : ''}" onclick="coordToggle('${it.ref}')">📋 ${abierto ? 'Ocultar detalles' : 'Ver detalles del Coordinador'} ${abierto ? '▴' : '▾'}</button>${abierto ? `<div class="coord-det">${cl1.map(t => `<div class="coord-line">${esc(t)}</div>`).join('')}${det.filter(t => !cl1.some(c => t.includes(c))).map(t => `<div class="coord-par">${esc(t)}</div>`).join('')}</div>` : ''}` : ''; };
+        // Obra que lleva OTRO encargado (o nadie): solo lectura, con quién la lleva, quiénes van y cómo la cerró él (de su parte de hoy).
+        const marcaDe = (it) => {
+            if (!it.lleva) return '';
+            const p = partes.find(x => x.fecha === hoyStr() && !x.borrador && String(x.encargadoEmail || '').toLowerCase() === String(it.lleva.email).toLowerCase());
+            const r = p && p.resumen && Array.isArray(p.resumen.items) ? p.resumen.items.find(x => x.ref === it.ref) : null;
+            if (!r || !r.estadoObra) return `<div class="marca-ro mut">todavía sin cerrar</div>`;
+            const nom = (it.lleva.nombre || '').split(' ')[0], hora = p.resumen.fechaISO ? new Date(p.resumen.fechaISO).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' }) : '';
+            const t = r.estadoObra === 'terminada' ? ['✅', 'Terminada', 'ok'] : r.estadoObra === 'pausa' ? ['⏸', 'Pausada', 'pausa'] : ['✖', 'No fueron' + (r.motivo ? ' · ' + motivoLabel(r.motivo) : ''), 'no'];
+            return `<div class="marca-ro ${t[2]}">${t[0]} ${esc(nom)} la marcó ${t[1]}${hora ? ' · ' + hora : ''}</div>${(r.nota || '').trim() ? `<div class="marca-nota">«${esc(r.nota.trim())}»</div>` : ''}`;
+        };
+        const roHtml = (it) => {
+            const jj = instCache.find(x => 'inst:' + x.id === it.ref) || {};
+            const mp = Array.isArray(jj.misiones) ? jj.misiones.filter(m => m && m.estado !== 'terminada') : [];
+            const sub = [tipoDe(it.ref), it.tag, mp.length ? mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ');
+            const quienes = (Array.isArray(jj.asignados) ? jj.asignados : []).map(a => a && (a.nombre || a.email)).filter(Boolean).join(', ');
+            const lleva = it.lleva ? `<span class="lleva">📋 La lleva ${esc(it.lleva.nombre || it.lleva.email)}${it.mio ? ' · vas con ' + (it.lleva.nombre || '').split(' ')[0] : ''}</span>` : `<span class="lleva sin">📋 Sin encargado asignado · avisa a la oficina</span>`;
+            return `<div class="item ro"><div class="n">${esc(it.label)}</div><div class="s">${sub}${quienes ? ' · ' + esc(quienes) : ''}</div>${lleva}${marcaDe(it)}${coordHtmlDe(it)}</div>`;
+        };
         const itemHtml = (it, i) => {
             const esObra = it.ref.startsWith('inst:');
+            const pl = plan.find(p => p.ref === it.ref) || {};
             const titulo = esc(it.label.replace(/^(Entregar|Cargar|Recoger el resto|Comprar \/ retirar): /, ''));
             const sub = esc(it.label.startsWith('Entregar') ? 'Entregar' : it.label.startsWith('Cargar') || it.label.startsWith('Recoger') ? 'Cargar' : it.label.startsWith('Comprar') || it.label.startsWith('Parada') ? 'Retirar material' : tipoDe(it.ref));
             if (!esObra) {
@@ -753,9 +790,8 @@
             const jj = instCache.find(x => 'inst:' + x.id === it.ref); const empezada = !!(jj && (jj.estado === 'en_proceso' || jj.inicioReal));
             const mp = jj && Array.isArray(jj.misiones) ? jj.misiones.filter(m => m && m.estado !== 'terminada') : [];
             const tag = jj ? (jj.estado === 'en_proceso' ? 'en proceso' + (jj.inicioReal ? ' desde ' + fechaCorta(jj.inicioReal) : '') : 'hoy') : '';
-            const subObra = [sub.split(' · ')[0], tag, mp.length && !eo ? mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ');
-            const cl1 = coordParaObra(it.label), det = coordDetalleObra(it.label), abierto = coordAbiertos.has(it.ref);
-            const coordHtml = (cl1.length || det.length) ? `<button type="button" class="ver-det${abierto ? ' on' : ''}" onclick="coordToggle('${it.ref}')">📋 ${abierto ? 'Ocultar detalles' : 'Ver detalles del Coordinador'} ${abierto ? '▴' : '▾'}</button>${abierto ? `<div class="coord-det">${cl1.map(t => `<div class="coord-line">${esc(t)}</div>`).join('')}${det.filter(t => !cl1.some(c => t.includes(c))).map(t => `<div class="coord-par">${esc(t)}</div>`).join('')}</div>` : ''}` : '';
+            const subObra = [sub.split(' · ')[0], tag, pl.otros && pl.otros.length ? 'con ' + esc(pl.otros.join(', ')) : '', mp.length && !eo ? mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ') + (pl.variosEnc && puedeCerrar ? ' <span class="lleva mini">📋 Tú llevas el parte</span>' : '');
+            const coordHtml = coordHtmlDe(it);
             if (!puedeCerrar) return `<div class="item"><div class="n">${titulo}</div><div class="s">${subObra}</div>${coordHtml}</div>`;
             const misHtml = mp.length && eo && eo !== 'nofui' ? `<div class="s" style="margin-top:10px">Misiones de esta obra · marca las terminadas hoy</div><div class="chips" style="margin-top:6px">${mp.map(m => `<button type="button" class="${(it.misionesHechas || []).includes(m.id) ? 'on' : ''}" onclick="resMision(${i}, '${m.id}'); renderResumen()">${(it.misionesHechas || []).includes(m.id) ? '✓ ' : ''}${esc(m.titulo)}</button>`).join('')}</div>` : '';
             // Dylan 2026-12-02: el equipo NO elige cuándo vuelve; la obra pausada la agenda la oficina y reaparece ese día.
@@ -768,8 +804,10 @@
                 ${regresoHtml}${misHtml}${campoHtml}</div>`;
         };
         const items = resumenActual.items.filter(it => it.ref !== 'buscar');
-        box.innerHTML = items.length ? items.map(it => itemHtml(it, resumenActual.items.indexOf(it))).join('') : `<p style="margin:0;color:var(--md-mut)">Nada agendado a tu nombre hoy.</p>`;
-        const h3 = document.getElementById('plan-titulo'); if (h3) { const n = items.length, c = items.filter(it => it.ref.startsWith('inst:') ? !!it.estadoObra : it.hecho != null).length; h3.textContent = 'Tu plan de hoy' + (n ? ' · ' + (puedeCerrar ? c + ' de ' + n + (n === 1 ? ' cerrada' : ' cerradas') : n + (n === 1 ? ' trabajo' : ' trabajos')) : ''); }
+        const ro = plan.filter(it => it.ref.startsWith('inst:') && it.cerrable === false), roMias = ro.filter(it => it.mio), roOtras = ro.filter(it => !it.mio);
+        const propias = items.map(it => itemHtml(it, resumenActual.items.indexOf(it))).join('') + roMias.map(roHtml).join('');
+        box.innerHTML = (propias || `<p style="margin:0;color:var(--md-mut)">Nada agendado a tu nombre hoy.</p>`) + (roOtras.length ? `<div class="sec-otras">Las demás obras del equipo hoy</div>` + roOtras.map(roHtml).join('') : '');
+        const h3 = document.getElementById('plan-titulo'); if (h3) { const n = items.length, c = items.filter(it => it.ref.startsWith('inst:') ? !!it.estadoObra : it.hecho != null).length, nm = n + roMias.length; h3.textContent = 'Tu plan de hoy' + (puedeCerrar && n ? ' · ' + c + ' de ' + n + (n === 1 ? ' cerrada' : ' cerradas') : (nm ? ' · ' + nm + (nm === 1 ? ' trabajo' : ' trabajos') : '')); }
         const b = document.getElementById('btn-ir-cerrar'); if (b && puedeCerrar) { const todo = items.length && items.every(it => it.ref.startsWith('inst:') ? !!it.estadoObra : it.hecho != null); b.classList.toggle('sec', !todo); }
     }
     // Lo que se cumplió / no se cumplió, generado desde las tarjetas (lo leen el Coordinador, el acuse nocturno y Seguimiento; antes
@@ -1001,10 +1039,20 @@
         if (repetidas.length && !confirm('Hay dos filas de la misma persona en la misma obra (las horas se sumarían dos veces):\n\n' + repetidas.join('\n') + '\n\n¿Es correcto? Cancelar = volver y quitar la fila repetida con ✕.')) return;
         // Resumen del día (obligatorio en el parte de HOY): cada cosa prevista marcada, motivo en las ❌, y las dos líneas.
         const esHoyParte = fecha === hoyStr();
+        // Cada encargado reporta SOLO a la gente de las obras que él lleva (Dylan 2026-12-03): si una obra abierta la lleva otro encargado
+        // (responsableParte: el de más rango asignado), las horas de esa obra —las suyas y las de los ayudantes— van en el parte de ÉL.
+        const encEm = String(enc.email || '').toLowerCase();
+        const llevaOtro = (j) => { const r = responsableParte(j, config); return r && String(r.email).toLowerCase() !== encEm ? r : null; };
+        const ajenas = [...new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey))].map(k => {
+            const js = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && obraKeyDe(j.cliente, j.obra) === k);
+            const j = js.find(x => ymdDe(x.fecha) === fecha) || js[0]; const r = j && llevaOtro(j);
+            return r ? { obra: [j.cliente, j.obra].filter(Boolean).join(' — '), quien: r.nombre || r.email } : null;
+        }).filter(Boolean);
+        if (ajenas.length) { alert('No se puede enviar:\n\n' + ajenas.map(a => '• ' + a.obra + ' la lleva ' + a.quien + ': las horas de esa obra (las tuyas y las de los ayudantes) van en SU parte.').join('\n') + '\n\nQuita esas filas de tu parte. Si de verdad la llevas tú, la oficina tiene que cambiar quién va a esa obra.'); setPaso(3); return; }
         if (esHoyParte) {
-            // Obras con horas en el parte que no estaban en lo previsto: también hay que decir cómo quedaron.
+            // Obras con horas en el parte que no estaban en lo previsto: también hay que decir cómo quedaron (solo las que lleva este encargado).
             const keysLineas = new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey));
-            const faltan = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && keysLineas.has(obraKeyDe(j.cliente, j.obra)) && !resumenActual.items.some(i => i.ref === 'inst:' + j.id));
+            const faltan = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && keysLineas.has(obraKeyDe(j.cliente, j.obra)) && !llevaOtro(j) && !resumenActual.items.some(i => i.ref === 'inst:' + j.id));
             if (faltan.length) { faltan.forEach(j => resumenActual.items.push({ ref: 'inst:' + j.id, label: [j.cliente, j.obra].filter(Boolean).join(' — '), hecho: null, motivo: '', nota: '', estadoObra: '', regreso: '' })); alert('Trabajaste en ' + faltan.map(j => [j.cliente, j.obra].filter(Boolean).join(' — ')).join(' · ') + ': di cómo quedó la obra (paso 1).'); setPaso(1); return; }
             if (!validarCierre()) return;
             Object.assign(resumenActual, resumenTexto(resumenActual.items));   // cumplido / noCumplido salen de las tarjetas (2026-12-02)
