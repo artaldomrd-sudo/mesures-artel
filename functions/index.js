@@ -377,6 +377,7 @@ function fichaCoincide(f, pedido) {
 exports.pedidoEnlazarCliente = onDocumentWritten('orders/{id}', async (event) => {
     const after = event.data.after.exists ? event.data.after.data() : null; if (!after) return;
     if (after.clienteId || !after.cliente) return;
+    if (after.clienteEnlace === 'desvinculado') return;   // (auditoría 2026-12-03, alto 12) la oficina acaba de quitar el vínculo para elegir otra ficha: no re-enlazar por nombre
     const before = event.data.before.exists ? event.data.before.data() : {};
     const relevante = !event.data.before.exists || before.cliente !== after.cliente || before.clienteTelefono !== after.clienteTelefono || before.clienteDocumento !== after.clienteDocumento || before.clienteId !== after.clienteId;
     if (!relevante) return;

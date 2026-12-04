@@ -8,7 +8,7 @@
 // «En espera» cuando fábrica marca piezas que no estaban en esa foto. `restoEnRuta` = el chofer ya salió a buscar el resto.
 
 import { vaEnTransportes } from './envios.js';
-import { listasFabrica, recibidas, restoPorRecoger, PARTE_TXT as _PARTE_TXT, labelParte } from './partes.js';
+import { listasFabrica, recibidas, restoPorRecoger, PARTE_TXT as _PARTE_TXT, labelParte, listasParaRecoger } from './partes.js';
 
 // 2026-11-24 (caso Shirley): la regla vive en partes.js y se calcula contra lo RECIBIDO en obra (`recibidoPartes`), no contra la
 // foto de lo que fábrica decía tener listo. `entregaPartes` se sigue escribiendo con el mismo valor (compat servidor y entregas viejas).
@@ -20,7 +20,7 @@ export const partesListas = (o, iid) => listasFabrica(o, iid);
 // Foto de lo que hay listo AHORA (se guardaba al entregar; hoy marcarEntregado guarda lo recibido).
 export function fotoPartes(o) {
     const out = {};
-    (o.items || []).forEach(it => { const iid = String(it.id); const l = listasFabrica(o, iid); if (l.length) out[iid] = l; });
+    (o.items || []).forEach(it => { const iid = String(it.id); const l = listasParaRecoger(o, iid); if (l.length) out[iid] = l; });   // (alto 5) sin partes marcadas y pedido listo → todo
     return out;
 }
 // Lo que fábrica marcó listo y todavía no llegó a la obra: [{ iid, nombre, partes: [...] }]. Solo pedidos de fábrica ya entregados en parte y no cerrados.

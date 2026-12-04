@@ -94,6 +94,15 @@ export function listasFabrica(o, iid) {
     if (pf && typeof pf === 'object') { const l = Object.keys(pf).filter(k => pf[k] === true); if (l.length) return l; }
     return ((o || {}).itemsListosFabrica || {})[iid] === true ? partesDeItem(o, iid).map(p => p.k) : [];
 }
+// (auditoría 2026-12-03, alto 5) Lo que el CHOFER puede recoger/recibir de un ítem: lo que fábrica marcó, o, si en TODO el pedido no hay
+// ninguna parte marcada y el pedido ya está listo para cargar (fábrica interna pasada a listo por el servidor sin marcar partes, caso
+// Aloha parte 2), el ítem completo. Así «Entregado» no deja el pedido «en parte: todo en fábrica» para siempre. Las pantallas de fábrica
+// siguen usando `listasFabrica` (ahí «nada marcado» sí significa nada marcado).
+export function nadaMarcadoEnFabrica(o) { return !!o && o.docType !== 'COMPRA_DIRECTA' && itemsDe(o).every(iid => !listasFabrica(o, iid).length); }
+export function listasParaRecoger(o, iid) {
+    const l = listasFabrica(o, iid); if (l.length) return l;
+    return nadaMarcadoEnFabrica(o) && (o.status === 'listo_para_cargar' || o.enRuta === true) ? partesDeItem(o, iid).map(p => p.k) : [];
+}
 // Lo que ya llegó a la obra de un ítem (claves).
 export function recibidas(o, iid) {
     const r = ((o || {}).recibidoPartes || (o || {}).entregaPartes || {})[iid];

@@ -209,7 +209,13 @@
         const bd = document.getElementById('c-bloqueo'); if (bd && !bd.dataset.tocado) { const v = config.bloqueoDesde ? new Date(config.bloqueoDesde) : null; bd.value = v && !isNaN(v) ? `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}T${pad(v.getHours())}:${pad(v.getMinutes())}` : ''; }
     }
     window.guardarConfig = async function () {
-        const encargados = Array.from(document.querySelectorAll('#enc-list input[type="checkbox"]:checked')).map(c => { const u = equipo[c.value] || {}; const d = document.querySelector(`#enc-list input[data-desde="${c.value}"]`); return { email: c.value, nombre: u.nombre || c.value, desde: d && d.value ? d.value : '' }; });
+        // (auditoría 2026-12-03, alto 4) el ORDEN de la lista es la jerarquía del parte (Wilson › Miki › Roosevelt): se conserva el orden
+        // guardado, los nuevos van al FINAL y arrancan con «desde» = hoy (si no, el bloqueo les exigiría los 6 días anteriores).
+        const hoyYmd = (() => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
+        const marcados = Array.from(document.querySelectorAll('#enc-list input[type="checkbox"]:checked')).map(c => c.value);
+        const previos = (config.encargados || []).map(e => e.email).filter(em => marcados.includes(em));
+        const orden = previos.concat(marcados.filter(em => !previos.includes(em)));
+        const encargados = orden.map(em => { const u = equipo[em] || {}; const d = document.querySelector(`#enc-list input[data-desde="${em}"]`); const prev = (config.encargados || []).find(e => e.email === em); return { email: em, nombre: u.nombre || em, desde: d && d.value ? d.value : (prev ? (prev.desde || '') : hoyYmd) }; });
         const bdv = (document.getElementById('c-bloqueo') || {}).value || ''; const bloqueoDesde = bdv ? new Date(bdv).toISOString() : '';
         const jefeR = document.querySelector('#enc-list input[name="jefe"]:checked'); const jefe = jefeR ? jefeR.value : (encargados[0] || {}).email || '';
         if (jefe && !encargados.some(e => e.email === jefe)) { alert('El supervisor debe estar marcado también como encargado.'); return; }

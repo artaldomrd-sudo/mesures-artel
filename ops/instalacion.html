@@ -1359,7 +1359,7 @@
         body.innerHTML = jobCardHTML(j);
         panel.style.display = 'block';
     }
-    window.abrirJob = function (id) { jobAbierto = id; renderJobPanel(); document.body.style.overflow = 'hidden'; };
+    window.abrirJob = function (id) { jobAbierto = id; renderJobPanel(); document.body.style.overflow = 'hidden'; completarPedidosReferenciados(); };   // (alto 8) el pedido de un trabajo cerrado se trae solo al abrirlo
     window.cerrarJob = function () { jobAbierto = null; renderJobPanel(); document.body.style.overflow = ''; };
 
     function renderGrid() {
@@ -1500,12 +1500,17 @@
     let ordersActivos = [], ordersExtra = new Map(), ordersPidiendo = new Set();
     const armarOrdersCache = () => { ordersCache = ordersActivos.concat([...ordersExtra.values()].filter(x => !ordersActivos.some(a => a.id === x.id))); ordersClientesCache = ordersCache.map(o => o.data); };
     async function completarPedidosReferenciados() {
-        const ids = [...new Set(allJobs.flatMap(j => [j.orderId, j.pedidoReferenciaId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])]).filter(Boolean))]
+        // (auditoría 2026-12-03, alto 8) antes pedía uno a uno los pedidos de los 107 trabajos COMPLETADOS (≈100 lecturas en serie, decenas de
+        // segundos en el teléfono) solo para «Instalado por…» de obras cerradas. Ahora: solo trabajos abiertos + el abierto en el panel, en lotes de 10.
+        const relevantes = allJobs.filter(j => j.estado !== 'completado' || j.id === jobAbierto);
+        const ids = [...new Set(relevantes.flatMap(j => [j.orderId, j.pedidoReferenciaId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])]).filter(Boolean))]
             .filter(id => !ordersActivos.some(a => a.id === id) && !ordersExtra.has(id) && !ordersPidiendo.has(id));
         if (!ids.length) return;
         ids.forEach(id => ordersPidiendo.add(id));
         let cambio = false;
-        for (const id of ids) { try { const s = await getDoc(doc(db, 'orders', id)); if (s.exists()) { ordersExtra.set(id, { id, data: s.data() }); cambio = true; } } catch (_) { } ordersPidiendo.delete(id); }
+        for (let i = 0; i < ids.length; i += 10) {
+            await Promise.all(ids.slice(i, i + 10).map(async (id) => { try { const s = await getDoc(doc(db, 'orders', id)); if (s.exists()) { ordersExtra.set(id, { id, data: s.data() }); cambio = true; } } catch (_) { } ordersPidiendo.delete(id); }));
+        }
         if (cambio) { armarOrdersCache(); renderTodo(); }
     }
     onSnapshot(query(collection(db, 'orders'), where('status', 'in', ESTADOS_ACTIVOS_INST)), (snap) => {
@@ -2241,7 +2246,7 @@
                         }
                     }
                     if (avisos.length) alert('Horas ajustadas al parte de ' + (c.enc.nombre || c.enc.email) + ':\n\n' + avisos.join('\n') + '\n\nSi hay que corregir algo, se hace en Parte diario.');
-                    const incluidosEmails = [...new Set(lineas.map(l => { const e = rrhhEmpleados.find(x => x.id === l.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];
+                    const incluidosEmails = [...new Set(lineas.filter(l => l.tipo !== 'ausente' && Number(l.horas) > 0).map(l => { const e = rrhhEmpleados.find(x => x.id === l.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];   // (alto 13) solo con horas
                     const datos = { fecha, encargadoEmail: c.enc.email, encargadoNombre: c.enc.nombre || c.enc.email, lineas, incluidosEmails, actualizado: serverTimestamp(), editadoPor: usuario.nombre };
                     if (!ex.exists()) Object.assign(datos, { borrador: true, nota: '', creado: serverTimestamp() });   // borrador: NO cuenta como parte enviado
                     await setDoc(ref, datos, { merge: true });

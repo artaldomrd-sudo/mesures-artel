@@ -3988,6 +3988,20 @@ trabajar más de 9 h en un día (a menos que haya 1/2/3 horas extras) pero dupli
   solo cliente contra los trabajos de ese cliente (`ajenas`/`faltan`).
 - **`aplicarObras`**: salta la obra si al enviar ya la lleva otro encargado (`responsableParte` ≠ encargado del parte) o ya está completada.
 
+### Altos 4–13 de la auditoría de Instalación/Transportes (2026-12-04)
+
+- **Seguimiento** (`guardarConfig`): conserva el ORDEN guardado de los encargados (es la jerarquía del parte), los nuevos van al final con
+  `desde` = hoy (antes se reordenaba alfabéticamente y `desde` quedaba vacío → el bloqueo exigía 6 días atrás).
+- **Transportes**: `listasParaRecoger`/`nadaMarcadoEnFabrica` (`ops/partes.js`): un pedido listo (o en ruta) sin NINGUNA parte marcada por
+  fábrica se recoge/recibe completo (`queRecogerHTML`, `recepcionPartesHTML`, `fotoPartes` de chofer-pendientes; las pantallas de fábrica
+  siguen con `listasFabrica`). `render(docs)` no repinta si hay un formulario de recepción abierto o foco dentro de la lista
+  (`hayFormularioAbierto`, `renderDiferido` → `renderSiPendiente()` al cerrar). `sacarDelViaje(id, o)` (extraído de «No va en ruta») lo
+  usa también «No está listo» sobre un pedido en ruta: sale del viaje y se reparte el costo antes de volver a fábrica.
+- **Instalación**: `completarPedidosReferenciados` solo trae los pedidos de trabajos ABIERTOS (+ el abierto en el panel, llamado desde
+  `abrirJob`) en lotes de 10 en paralelo (antes ≈100 lecturas en serie por los 107 completados).
+- **Historial / servidor**: «cambiar» ficha escribe `clienteEnlace:'desvinculado'` y `pedidoEnlazarCliente` no re-enlaza con esa bandera.
+- **Parte**: `incluidosEmails` (Mi día e Instalación) solo con quien tiene horas > 0 y no está «ausente» (puntos daba +10 y −5 el mismo día).
+
 ### Quién lleva el parte de cada obra: Roosevelt tercer encargado (2026-12-03)
 
 Dylan: «Roosevelt tomará más responsabilidades en obras pequeñas… cada encargado se encarga de su parte; si ponemos todo el equipo en una

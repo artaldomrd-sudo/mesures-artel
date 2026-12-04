@@ -167,7 +167,7 @@
     // compras directas; se cierran con «Lo traje» (el mismo formulario del tablero de pedidos: inventario, precio, factura).
     import { montarAcciones, nombreDe, cantidadTxt, paradaDe } from './solicitudes-material.js?v=20261128';
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js?v=20261112b';
-    import { itemsDe, listasFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
+    import { itemsDe, listasFabrica, listasParaRecoger, nadaMarcadoEnFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
     import { borrarConRegistro } from './papelera.js';
     import { viaDe, envioTxt, VIAS, marcarEntregado } from './envios.js';
     import { etiquetaPedido, ESTADO_PEDIDO } from './estados.js';   // nombres únicos de los estados (auditoría 2026-11-12)
@@ -192,20 +192,21 @@
     // Qué recoger de un pedido de fábrica, ítem por ítem (listo en fábrica / sigue en fábrica / ya en obra).
     function queRecogerHTML(o) {
         const items = itemsDe(o); if (!items.length) return '';
+        const sinMarcar = nadaMarcadoEnFabrica(o) && (o.status === 'listo_para_cargar' || o.enRuta === true);   // (alto 5) listo sin partes marcadas = todo
         const filas = items.map(iid => {
-            const listas = listasFabrica(o, iid), ya = recibidas(o, iid), set = partesDeItem(o, iid);
+            const listas = listasParaRecoger(o, iid), ya = recibidas(o, iid), set = partesDeItem(o, iid);
             const chips = set.map(p => ya.includes(p.k) ? `<span class="qr-chip obra">✓ ${esc(p.l)} · en obra</span>` : listas.includes(p.k) ? `<span class="qr-chip listo">${esc(p.l)}</span>` : `<span class="qr-chip fab">${esc(p.l)} · en fábrica</span>`).join('');
             return `<div class="qr-item"><b>${esc(refItem(o, iid))}</b>${chips}</div>`;
         }).join('');
         const resto = restoPorRecoger(o), fab = faltaEnFabrica(o);
-        const linea = !resto.length ? (fab.length ? 'Nada listo para recoger todavía.' : 'Todo entregado.') : (fab.length ? `Recoge lo verde. Sigue en fábrica: ${esc(partesTxt(o, fab))}.` : 'Está todo listo: recoge el pedido completo.');
+        const linea = sinMarcar ? 'Fábrica no marcó partes: se recoge el pedido completo.' : !resto.length ? (fab.length ? 'Nada listo para recoger todavía.' : 'Todo entregado.') : (fab.length ? `Recoge lo verde. Sigue en fábrica: ${esc(partesTxt(o, fab))}.` : 'Está todo listo: recoge el pedido completo.');
         return `<div class="qr-box"><div class="qr-t">📦 Qué recoger</div>${filas}<div style="font-size:12.5px;color:#556;margin-top:6px;">${linea}</div></div>`;
     }
     // Recepción por partes (2026-11-24): viene marcado lo que fábrica dijo que está listo; el chofer quita lo que NO le entregan.
     function recepcionPartesHTML(id, o) {
         const items = itemsDe(o); if (!items.length) return '';
         return items.map(iid => {
-            const listas = listasFabrica(o, iid), ya = recibidas(o, iid), set = partesDeItem(o, iid);
+            const listas = listasParaRecoger(o, iid), ya = recibidas(o, iid), set = partesDeItem(o, iid);   // (alto 5)
             const chips = set.map(p => {
                 if (ya.includes(p.k)) return `<span class="rc-chip on" style="cursor:default"><input type="checkbox" checked disabled>${esc(p.l)} · ya en obra</span>`;
                 if (listas.includes(p.k)) return `<label class="rc-chip on" data-rc="${id}" data-iid="${iid}" data-k="${p.k}"><input type="checkbox" checked onchange="rcToggle(this)">${esc(p.l)}</label>`;
@@ -419,9 +420,19 @@
         return diff === 0 ? 'Hoy · ' + txt : diff === 1 ? 'Ayer · ' + txt : txt;
     };
 
+    // (auditoría 2026-12-03, alto 6) si hay un formulario de recepción abierto (nombre, firma, cantidades) o el foco está dentro de la
+    // lista, un cambio ajeno (fábrica marca una pieza, una compra nueva, la foto de la factura) NO repinta: se guarda y se pinta al cerrar.
+    let renderDiferido = null;
+    function hayFormularioAbierto() {
+        const list = document.getElementById('orders-list'); if (!list) return false;
+        if ([...list.querySelectorAll('.recepcion-form')].some(f => f.style.display === 'block')) return true;
+        const a = document.activeElement; return !!(a && list.contains(a) && /^(INPUT|TEXTAREA|SELECT|CANVAS)$/.test(a.tagName));
+    }
+    function renderSiPendiente() { if (renderDiferido) { const d = renderDiferido; renderDiferido = null; render(d); } }
     function render(docs) {
         renderAvisoRuta();
         const list = document.getElementById('orders-list');
+        if (hayFormularioAbierto()) { renderDiferido = docs; return; }
         // Los pedidos "directo a instalación" no pasan por transporte (se instalan en obra): se
         // excluyen de Transportes para no confundir al chofer.
         docs = docs.filter(d => d.data().directoInstalacion !== true);
@@ -629,6 +640,7 @@
         if (!form) return;
         form.style.display = form.style.display === 'block' ? 'none' : 'block';
         if (form.style.display === 'block') { rcResumen(id); form.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+        else renderSiPendiente();   // (alto 6) al cerrar el formulario se pinta lo que llegó mientras tanto
     };
 
     window.limpiarFirma = function (id) {
@@ -677,13 +689,12 @@
     // entregado) y sale del viaje; si su obra ya no tiene ningún otro pedido a bordo, el costo del viaje se reparte de
     // nuevo entre las obras que quedan (y se actualiza en sus pedidos); si el viaje queda vacío se borra con registro
     // en la papelera. Deja `enRutaDeshecho` en el pedido y `quitados[]` en el viaje para poder auditar.
-    window.quitarDeRuta = async function (id) {
-        const d = allDocs.find(x => x.id === id); const o = d ? d.data() : {};
-        if (!confirm(`¿Quitar «${(o.cliente || '') + ' — ' + (o.obra || '')}» de la ruta?\n\nVuelve a «En espera» y sale del viaje; los demás pedidos del viaje no cambian.`)) return;
-        const btns = document.querySelectorAll(`button[onclick="quitarDeRuta('${id}')"]`); btns.forEach(b => { b.disabled = true; });
-        try {
-            const viajeId = o.viajeId || null;
-            if (viajeId) {
+    // Saca UN pedido de su viaje (y reparte de nuevo el costo entre las obras que quedan). Lo usan «No va en ruta» y, desde la auditoría
+    // 2026-12-03 (alto 7), también «No está listo» sobre un pedido en ruta: antes el pedido volvía a fábrica pero seguía dentro del viaje y
+    // Costo de obras le cobraba su parte del combustible a una obra que no recibió nada.
+    async function sacarDelViaje(id, o) {
+        const viajeId = o.viajeId || null;
+        if (viajeId) {
                 const vs = await getDoc(doc(db, 'viajes', viajeId));
                 if (vs.exists()) {
                     const v = vs.data();
@@ -700,7 +711,15 @@
                         if (repartoCambio) for (const p of pedidos) await updateDoc(doc(db, 'orders', p.id), { viajeCosto: costoObra, viajeObras: obras.length });
                     }
                 }
-            }
+        }
+        return viajeId;
+    }
+    window.quitarDeRuta = async function (id) {
+        const d = allDocs.find(x => x.id === id); const o = d ? d.data() : {};
+        if (!confirm(`¿Quitar «${(o.cliente || '') + ' — ' + (o.obra || '')}» de la ruta?\n\nVuelve a «En espera» y sale del viaje; los demás pedidos del viaje no cambian.`)) return;
+        const btns = document.querySelectorAll(`button[onclick="quitarDeRuta('${id}')"]`); btns.forEach(b => { b.disabled = true; });
+        try {
+            const viajeId = await sacarDelViaje(id, o);
             const deshecho = { por: usuario.nombre || '', porEmail: usuario.email || '', fechaISO: new Date().toISOString(), viajeId: viajeId || '', eraResto: o.entregado === true };
             await updateDoc(doc(db, 'orders', id), o.entregado === true
                 ? { restoEnRuta: false, fechaRestoEnRuta: null, viajeId: null, viajeVehiculo: null, viajeRuta: null, viajeCosto: null, viajeObras: null, enRutaDeshecho: deshecho }
@@ -715,8 +734,10 @@
         // Se borra también la marca "en ruta": si no, cuando fábrica lo vuelva a dejar listo
         // reaparece aquí como "en ruta hace N horas" con la fecha vieja (bug real, Woof Woof 2026-09-21).
         try {
+            const d = allDocs.find(x => x.id === id); const o = d ? d.data() : {};
+            if (o.enRuta === true || o.viajeId) await sacarDelViaje(id, o);   // (alto 7) fuera del viaje y de su costo antes de devolverlo
             await updateDoc(doc(db, 'orders', id), {
-                status: 'en_fabrica', enRuta: false, fechaEnRuta: null, listoAutomatico: null,
+                status: 'en_fabrica', enRuta: false, fechaEnRuta: null, listoAutomatico: null, viajeId: null, viajeVehiculo: null, viajeRuta: null, viajeCosto: null, viajeObras: null,
                 noListoPor: usuario.nombre, noListoPorEmail: usuario.email, noListoFecha: serverTimestamp(), noListoMotivo: motivo.trim(),
                 comentarioParaFabrica: '↩ Devuelto por transporte (' + usuario.nombre + '): ' + motivo.trim(), comentarioParaFabricaAtendido: false
             });

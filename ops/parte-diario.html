@@ -1103,7 +1103,7 @@
             const porParte = new Map(); dupBorrador.forEach(d => { const a = porParte.get(d.parte) || new Set(); a.add(d.empleadoId); porParte.set(d.parte, a); });
             for (const [p, ids] of porParte) {
                 const restantes = (p.lineas || []).filter(x => !ids.has(x.empleadoId));
-                const emails = [...new Set(restantes.map(x => { const e = empPorId(x.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];
+                const emails = [...new Set(restantes.filter(x => x.tipo !== 'ausente' && (n2(x.horas) || 0) > 0).map(x => { const e = empPorId(x.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];
                 try { await setDoc(doc(db, 'partesDiarios', p.id || parteId(p.fecha, p.encargadoEmail)), { lineas: restantes, incluidosEmails: emails, actualizado: serverTimestamp(), editadoPor: usuario.nombre + ' (desde su parte)' }, { merge: true }); }
                 catch (e) { alert('No se pudo corregir el borrador de ' + (p.encargadoNombre || p.encargadoEmail) + ': ' + e.message); return; }
             }
@@ -1111,7 +1111,8 @@
         // G3: el costo por hora ya no va en la línea (lo veían los encargados); el servidor lo congela en partesCostos (solo finanzas).
         lineas.forEach(l => { delete l.costoHora; });
         const id = parteId(fecha, enc.email);
-        const incluidosEmails = [...new Set(lineas.map(l => { const e = empPorId(l.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];
+        // (auditoría 2026-12-03, alto 13) «incluido en el parte de otro» = tiene HORAS; una línea «ausente» (o con 0 h) no cuenta (daba +10 y −5 el mismo día).
+        const incluidosEmails = [...new Set(lineas.filter(l => l.tipo !== 'ausente' && (n2(l.horas) || 0) > 0).map(l => { const e = empPorId(l.empleadoId); return e && e.correo ? String(e.correo).toLowerCase() : ''; }).filter(Boolean))];
         const datos = { fecha, encargadoEmail: enc.email, encargadoNombre: enc.nombre, lineas, incluidosEmails, nota: parteActual.nota, actualizado: serverTimestamp(), editadoPor: usuario.nombre };
         if (esHoyParte || resumenActual.items.length || resumenActual.cumplido || resumenActual.noCumplido) datos.resumen = { items: resumenActual.items.filter(i => !(i.opcional && !i.estadoObra && i.hecho == null)).map(i => ({ ref: i.ref, label: i.label, hecho: i.hecho === true, motivo: i.motivo || '', nota: (i.nota || '').trim(), estadoObra: i.estadoObra || '', regreso: i.regreso || '', misionesHechas: i.misionesHechas || [] })), cumplido: resumenActual.cumplido.trim(), noCumplido: resumenActual.noCumplido.trim(), fechaISO: new Date().toISOString(), por: usuario.nombre };
         // Un borrador (horas cargadas al validar trabajos) pasa a parte enviado AHORA: `creado` = momento real del envío
