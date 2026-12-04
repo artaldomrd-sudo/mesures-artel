@@ -4002,6 +4002,32 @@ trabajar más de 9 h en un día (a menos que haya 1/2/3 horas extras) pero dupli
 - **Historial / servidor**: «cambiar» ficha escribe `clienteEnlace:'desvinculado'` y `pedidoEnlazarCliente` no re-enlaza con esa bandera.
 - **Parte**: `incluidosEmails` (Mi día e Instalación) solo con quien tiene horas > 0 y no está «ausente» (puntos daba +10 y −5 el mismo día).
 
+### Medios de la auditoría de Instalación/Transportes + hora prevista en Mi día (2026-12-04)
+
+- **Mi día en orden del día con la hora en el título** (Dylan: «en la página de Wilson le aparece primero Delvis y después Vero
+  solucentro, en orden del día es al revés; agrega los horarios previstos en el título con un color visible»): `planDelDia` añade a cada
+  ítem `ts` (hora de `j.fecha` si es de ese día; si entra por una retoma de hoy, la hora de la retoma solo ORDENA) y `hora`
+  (`horaPrevista(v)`: «8:00 am», vacío a medianoche = agendada sin hora); orden = lo propio primero y dentro por `ts` (sin hora al final).
+  `horaChip(h)` pinta el chip amarillo `.hora-chip` (⏰ 8:00 am) delante del título en las tarjetas de cierre (`itemHtml` usa `pl.hora` del
+  plan), en las de solo lectura (`roHtml`) y en el programa de un día (`renderDia`); `renderResumen` pinta `resumenActual.items` en el orden
+  del plan (`pos`), sin reordenar el array. El demo (`ts(n, h)`) lleva horas distintas.
+- **Medios M1–M19** (todos salvo los 4 de DATOS, que esperan el OK de Dylan por ítem): M1 `renderResumen` quita del cierre lo que ya no
+  está en el plan (`instListo`); M2 `setVista('plan')` vuelve la fecha a hoy (no para admin/vista previa); M3 recarga al cambiar el día
+  (cada 60 s, si nadie escribe); M4 «Otro día» en obra sin empezar → `porAgendar:true, enPausa:false, fecha:null` («📅 Por agendar» en
+  Instalación; `reprogramarJob` y `instalacionActividad` lo quitan); M5 mensajes de Mi día acotados a 30 días con el índice
+  `mensajes(destinatarios CONTAINS, fecha ASC)` creado por API el 2026-12-04 (script `indice.js` del scratchpad: token de firebase-tools +
+  REST de índices); M6 `estadoEntrega` = «Entregado» si la entrega es anterior a las partes (sin `recibidoPartes`/`entregaPartes`); M7
+  `marcarSinInstalacion` cierra (`status:'completado'`, `cierreAutomatico:'solo_recoger_entregado'`) si ya estaba entregado; M8
+  `confirmarEntrega` bloquea una entrega sin ninguna parte y `confirmarInstalacionBio` pide confirmar con entrega parcial; M9
+  `ESTADOS_RESTO` incluye `completado`; M10 Transportes baja activos + `fechaEntregado >= 120 días` y «Año/Todo» cargan el resto una vez
+  (`cargarEntregadosViejos`); M12/M13 misiones por `m.id` (índice solo para misiones viejas sin id) y `misionAgregar(id, tituloDado)` no
+  arrastra el borrador; M14 Instalación baja `estado in [pendiente, en_proceso]` + `validadoFecha >= 90 días` (`jobsUnir`; un `?job=`
+  viejo se trae con `__traerJob` y queda en `jobsExtra`); servidor (deploy pendiente de Dylan): M15 acuse nocturno lee la retoma como
+  objeto, M16 `procesarRecurrencias` consulta solo `repetirGenerado == false` (Calendario y el servidor siempre lo escriben), M17 la
+  ocurrencia generada lleva `generadaPorServidor:true` y `enviarNotificacionCita` no manda push por ella, M18 `procesarRecordatoriosMulti`
+  apaga los avisos de trabajos completados y citas hechas (y `reprogramarJob` rearma `recordatoriosPendientes`), M19 `instalacionActividad`
+  pone `enPausa:false`. Trampa propia (dos veces): un comentario `//` al final de un reemplazo se come el resto de una línea larga → usar `/* */`.
+
 ### Quién lleva el parte de cada obra: Roosevelt tercer encargado (2026-12-03)
 
 Dylan: «Roosevelt tomará más responsabilidades en obras pequeñas… cada encargado se encarga de su parte; si ponemos todo el equipo en una
