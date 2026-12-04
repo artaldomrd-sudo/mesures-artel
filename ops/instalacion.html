@@ -550,6 +550,7 @@
     import { idProyectoDe, idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto PRY-AAAA-NNN (2026-11-03)
     import { etiquetaPedido, etiquetaTrabajo, ESTADO_PEDIDO, ESTADO_TRABAJO } from './estados.js';   // nombres únicos de estados (auditoría 2026-11-12)
     import { estadoEntrega } from './partes.js';   // «Entregado en parte · falta …» (2026-11-24)
+    import { responsableParte } from './parte-responsable.js';   // quién lleva el parte diario de cada obra (2026-12-03)
     import {
         collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDoc, getDocs, setDoc, Timestamp, serverTimestamp, arrayUnion
     } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
@@ -1052,7 +1053,7 @@
                 <span class="hora">${hora}</span>
             </div>
             <div class="job-meta">
-                <span class="estado-badge ${estado}">${esc(etiquetaTrabajo(j))}</span>${tipoChipHTML(j)}
+                <span class="estado-badge ${estado}">${esc(etiquetaTrabajo(j))}</span>${tipoChipHTML(j)}${parteChipHTML(j)}
                 · ${asignadoTxt(j)}
                 ${j.direccion ? '<br>📌 ' + esc(j.direccion) : ''}
                 ${j.notas ? '<br>' + esc(j.notas) : ''}
@@ -1076,7 +1077,7 @@
                 sec.push(`<button onclick="abrirRecTrabajo('${j.id}')">🔔 Recordatorio</button>`);
                 return principal + `<div class="acciones-sec">${sec.join('')}</div>`;
             })()}
-            ${(puedeCambiarEstado && estado === 'en_proceso') ? `<div class="reprog-row" id="retomar-${j.id}"><span style="font-size:12.5px;color:#556">Obra en pausa. ¿Qué día vuelven?</span><input type="datetime-local" id="retomar-input-${j.id}"><button class="mini-btn" onclick="retomarJob('${j.id}')">Guardar</button><button class="mini-btn" style="background:#f0f3f7;color:var(--artal-blue)" onclick="pausarSinFecha('${j.id}')">Sin fecha todavía</button></div>` : ''}
+            ${(puedeCambiarEstado && estado === 'en_proceso') ? `<div class="reprog-row" id="retomar-${j.id}"${retomarAbiertas.has(j.id) ? ' style="display:flex"' : ''}><span style="font-size:12.5px;color:#556">Obra en pausa. ¿Qué día vuelven?</span><input type="datetime-local" id="retomar-input-${j.id}" value="${retomarAbiertas.has(j.id) ? retomarFechaDefecto() : ''}"><button class="mini-btn" onclick="retomarJob('${j.id}')">Guardar</button><button class="mini-btn" style="background:#f0f3f7;color:var(--artal-blue)" onclick="pausarSinFecha('${j.id}')">Sin fecha todavía</button></div>` : ''}
             ${(puedeCambiarEstado && (!hist || esOficina)) ? `
             <details class="mas" ${esOficina ? 'open' : ''}><summary>Más opciones</summary>
             <div class="admin-row">
@@ -1648,6 +1649,8 @@
     function tipoDeJob(j) { return j.tipoTrabajo || ((j.orderId || (Array.isArray(j.orderIds) && j.orderIds.length)) ? 'instalacion' : ''); }
     function encuestaAplica(j) { const t = tipoDeJob(j); return t === 'reparacion_artal' || t === 'reparacion_otra' || t === 'instalacion'; }
     window.encuestaAplica = encuestaAplica;
+    // «📋 Parte: Roosevelt» (2026-12-03): el encargado que lleva el parte diario de esta obra (el de más rango entre los asignados).
+    function parteChipHTML(j) { if (!['pendiente', 'en_proceso', 'sin_fecha'].includes(j.estado)) return ''; const r = responsableParte(j, parteCfg); return r ? ` · <span style="background:#fff8e1;color:#8a5a00;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:bold" title="Encargado que lleva el parte diario de esta obra">📋 Parte: ${esc((r.nombre || r.email).split(' ')[0])}</span>` : ''; }
     function tipoChipHTML(j) { const t = tipoDeJob(j); return t ? ` · <span style="background:#eef4fb;color:#1f6aa5;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:bold">${TIPO_ICONO[t] || ''} ${esc(TIPOS_TRABAJO[t] || t)}</span>` : ' · <span style="color:#c07a12;font-size:12px;font-weight:bold">tipo sin definir</span>'; }
     let trOrderId = null;
     let trJobOrigenId = null, trPedidoRef = null;   // A5: el pedido del trabajo anterior va solo como referencia, nunca como orderId
@@ -2108,13 +2111,13 @@
     const claveEm = (em) => String(em || '').toLowerCase().replace(/[.@]/g, '_');
     const hoyYmd = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
     const rolesEm = (em) => { const u = equipoRoles[String(em || '').toLowerCase()]; return u ? (Array.isArray(u.rol) ? u.rol : [u.rol]) : []; };
-    // El parte al que van las horas: el del usuario si es encargado; si no, el del encargado asignado al trabajo; si no, el jefe.
+    // El parte al que van las horas (2026-12-03): el del encargado que LLEVA la obra (responsableParte: el de más rango asignado,
+    // Wilson › Miki › Roosevelt); si la obra no tiene encargado asignado, el del usuario si es encargado, y si no, el jefe.
     function encargadoParaParte(j) {
         const encs = Array.isArray(parteCfg.encargados) ? parteCfg.encargados : [];
         if (!encs.length) return null;
+        const r = responsableParte(j, parteCfg); if (r) return r;
         const yo = encs.find(e => String(e.email || '').toLowerCase() === usuario.email.toLowerCase()); if (yo) return yo;
-        const asig = (Array.isArray(j.asignados) ? j.asignados.map(a => String((a && a.email) || '').toLowerCase()) : []);
-        const enAsig = encs.find(e => asig.includes(String(e.email || '').toLowerCase())); if (enAsig) return enAsig;
         const jefe = encs.find(e => String(e.email || '').toLowerCase() === String(parteCfg.jefe || '').toLowerCase());
         return jefe || encs[0];
     }
@@ -2532,14 +2535,15 @@
     // «Retomar» (usuario 2026-10-01): un trabajo en proceso que quedó en espera (falta una pieza, un paño, un chicane…)
     // no se vuelve a «tomar» ni a «empezar»: se fija el día en que regresan a terminarlo. La fecha pasa a ese día (los
     // puntos de "a tiempo" se miden contra la fecha vigente), queda el historial en `retomas[]` y en la auditoría.
+    // La fila «¿Qué día vuelven?» sobrevive a los repintados de la tarjeta (Dylan 2026-12-03 desde la obra: «intenté pausarla y el botón
+    // no hace nada»: un snapshot repintaba el panel y la fila volvía a esconderse). Se recuerda qué filas están abiertas.
+    const retomarAbiertas = new Set();
+    function retomarFechaDefecto() { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); const pad = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
     window.toggleRetomar = function (id) {
         const row = document.getElementById('retomar-' + id); if (!row) return;
         const abrir = row.style.display !== 'flex'; row.style.display = abrir ? 'flex' : 'none';
-        if (abrir) {
-            const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0);
-            const pad = (n) => String(n).padStart(2, '0');
-            document.getElementById('retomar-input-' + id).value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        }
+        if (abrir) { retomarAbiertas.add(id); const inp = document.getElementById('retomar-input-' + id); if (inp && !inp.value) inp.value = retomarFechaDefecto(); row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+        else retomarAbiertas.delete(id);
     };
     // «Retomamos hoy» (Dylan 2026-11-12): al llegar a una obra en proceso, un toque deja constancia de que hoy están ahí (fecha = hoy,
     // retoma registrada). Al irse, «Obra terminada» o «Pausar obra»; si se les olvida, Mi día lo exige al cerrar el día.
@@ -2561,7 +2565,7 @@
         try {
             await updateDoc(doc(db, 'instalaciones', jobId), { fecha: null, modoFecha: 'unica', fechaFin: null, enPausa: true, pausadoDesde: serverTimestamp(), pausadoPor: usuario.nombre, ...(j.estado !== 'en_proceso' ? { estado: 'en_proceso', estadoPor: usuario.nombre, estadoPorEmail: usuario.email, estadoFecha: serverTimestamp() } : {}), ...(j.inicioReal ? {} : { inicioReal: serverTimestamp() }) });
             await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: jobId, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Obra pausada, sin fecha de regreso todavía', por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
-            const row = document.getElementById('retomar-' + jobId); if (row) row.style.display = 'none';
+            retomarAbiertas.delete(jobId); const row = document.getElementById('retomar-' + jobId); if (row) row.style.display = 'none';
         } catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); }
     };
     window.retomarJob = async function (jobId) {
