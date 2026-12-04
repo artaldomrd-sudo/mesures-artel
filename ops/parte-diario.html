@@ -684,7 +684,10 @@
         const box = document.getElementById('mi-dia'); if (!box || !arrancado) return;
         const actEl = document.activeElement; if (actEl && box.contains(actEl) && (actEl.tagName === 'TEXTAREA' || actEl.tagName === 'INPUT')) return;   // escribiendo en una tarjeta: no se repinta
         const enc = encargadoSel();
-        if (esAdmin || String(enc.email || '').toLowerCase() !== miEmail) { box.innerHTML = `<div class="card"><h3>Vista de gerencia</h3><p style="margin:0">El plan del día lo ve cada encargado en su teléfono. Aquí puedes revisar o corregir sus partes.</p></div>`; return; }
+        // Gerencia / vista previa: si el encargado elegido es un encargado del parte, se ve SU plan con sus tarjetas (para «Hacer el parte
+        // por él» desde Seguimiento; auditoría 2026-12-03: antes validarCierre exigía cerrar obras que no se podían ver → bucle). Si no, la tarjeta de gerencia.
+        const encEsEncargado = (config.encargados || []).some(e => String(e.email || '').toLowerCase() === String(enc.email || '').toLowerCase());
+        if ((esAdmin || String(enc.email || '').toLowerCase() !== miEmail) && !encEsEncargado) { box.innerHTML = `<div class="card"><h3>Vista de gerencia</h3><p style="margin:0">El plan del día lo ve cada encargado en su teléfono. Aquí puedes revisar o corregir sus partes.</p></div>`; return; }
         const inf = informeDeHoy(), plan = planDeHoy(), reg = pendientesRegistro();
         coordLineas = coordLineasDe(inf);
         // El plan son los TRABAJOS del sistema, cada uno con sus botones de cierre (renderResumen → #plan-items). La instrucción del
@@ -753,7 +756,7 @@
         const esHoy = parteActual.fecha === hoyStr(); if (!esHoy) return;
         if (!(parteGuardado && parteGuardado.resumen)) { const ya = new Set(resumenActual.items.map(i => i.ref)); planDeHoy().filter(it => !it.buscar && it.cerrable !== false).forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); }); }
         const act = document.activeElement; if (act && box.contains(act) && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT')) return;
-        const puedeCerrar = !soloPlan() && !esAdmin;
+        const puedeCerrar = !soloPlan();   // gerencia y vista previa también cierran por el encargado elegido (auditoría 2026-12-03)
         const tipoDe = (ref) => ref.startsWith('inst:') ? ((instCache.find(j => 'inst:' + j.id === ref) || {}).tipoTrabajo || 'instalación').replace(/_/g, ' ') : ref.startsWith('order:') || ref.startsWith('parada:') || ref === 'buscar' ? 'Transporte' : ref.startsWith('sol:') ? 'Material' : 'Recordatorio';
         const campo = (it, i, obligatorio, ph) => `<label class="lab-campo">${obligatorio ? 'Qué se hizo, qué quedó sin hacer y por qué <span class="ob">(obligatorio)</span>' : '¿Qué se hizo? Si algo quedó sin hacer, qué y por qué'}<textarea class="inp" rows="2" placeholder="${esc(ph)}" oninput="resNota(${i}, this.value)">${esc(it.nota || '')}</textarea></label>`;
         const motivosHtml = (it, i) => `<div class="chips">${MOTIVOS.filter(m => m[0]).map(m => `<button type="button" class="${m[0] === it.motivo ? 'on' : ''}" onclick="resMotivo(${i}, '${m[0]}'); renderResumen()">${esc(m[1].replace(' (explica)', ''))}</button>`).join('')}</div>`;
@@ -1063,8 +1066,10 @@
         // parte ya fue ENVIADO, se bloquea como antes (caso Wilson/Roosevelt 2026-09-30: quedó bloqueado por un borrador de Miki).
         const otros = partes.filter(p => p.fecha === fecha && String(p.encargadoEmail || '').toLowerCase() !== String(enc.email || '').toLowerCase());
         const dupEnviado = [], dupBorrador = [];
-        lineas.forEach(l => otros.forEach(p => { if ((p.lineas || []).some(x => x.empleadoId === l.empleadoId)) (p.borrador ? dupBorrador : dupEnviado).push({ nombre: l.nombre, empleadoId: l.empleadoId, parte: p }); }));
-        if (dupEnviado.length) { alert('No se puede enviar: estas personas ya están en el parte ENVIADO de otro encargado:\n\n' + [...new Set(dupEnviado.map(d => d.nombre + ' (lo reportó ' + (d.parte.encargadoNombre || d.parte.encargadoEmail) + ')'))].join('\n') + '\n\nQuítalas de tu parte o pídele al otro encargado que las quite del suyo.'); return; }
+        // Clave persona + OBRA (auditoría 2026-12-03): con «cada obra la lleva un encargado», una persona puede estar por la mañana con Roosevelt y
+        // por la tarde con Wilson; lo que no puede es figurar dos veces en la MISMA obra. El gate/puntos siguen eximiendo si aparece en cualquier parte.
+        lineas.forEach(l => otros.forEach(p => { if ((p.lineas || []).some(x => x.empleadoId === l.empleadoId && (x.obraKey || '') === (l.obraKey || ''))) (p.borrador ? dupBorrador : dupEnviado).push({ nombre: l.nombre, empleadoId: l.empleadoId, parte: p }); }));
+        if (dupEnviado.length) { alert('No se puede enviar: estas personas ya están en esa MISMA obra en el parte ENVIADO de otro encargado:\n\n' + [...new Set(dupEnviado.map(d => d.nombre + ' (lo reportó ' + (d.parte.encargadoNombre || d.parte.encargadoEmail) + ')'))].join('\n') + '\n\nQuítalas de tu parte o pídele al otro encargado que las quite del suyo.'); return; }
         if (dupBorrador.length) {
             const txt = [...new Set(dupBorrador.map(d => d.nombre + ' (borrador de ' + (d.parte.encargadoNombre || d.parte.encargadoEmail) + ')'))].join('\n');
             if (!confirm('Estas personas también están en un BORRADOR de otro encargado (horas cargadas al validar un trabajo):\n\n' + txt + '\n\n¿Quitarlas de ese borrador y dejarlas en tu parte? (Cancelar = no enviar todavía)')) return;
@@ -1085,7 +1090,7 @@
         // Un borrador (horas cargadas al validar trabajos) pasa a parte enviado AHORA: `creado` = momento real del envío
         // (es la hora que mira el sistema de puntos para «a tiempo / tarde»).
         if (!parteGuardado || parteGuardado.borrador) datos.creado = serverTimestamp();
-        if (parteGuardado && parteGuardado.borrador) datos.borrador = deleteField();
+        datos.borrador = deleteField();   // siempre (auditoría 2026-12-03): un borrador creado desde Instalación con esta pestaña ya abierta no estaba en parteGuardado y el doc quedaba borrador:true tras enviar
         const btn = document.getElementById('btn-enviar'); btn.disabled = true;
         try {
             await setDoc(doc(db, 'partesDiarios', id), datos, { merge: true });
