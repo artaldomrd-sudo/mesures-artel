@@ -4040,20 +4040,23 @@ cuando él lo pide. Guía `guia-parte-diario-01` sin la viñeta del Coordinador.
   apaga los avisos de trabajos completados y citas hechas (y `reprogramarJob` rearma `recordatoriosPendientes`), M19 `instalacionActividad`
   pone `enPausa:false`. Trampa propia (dos veces): un comentario `//` al final de un reemplazo se come el resto de una línea larga → usar `/* */`.
 
-### «¿Llegó el material a la obra?» al empezar + «Eliminar pedido» reforzado + datos de la fase 4 (2026-12-04)
+### Material recibido al empezar la obra + «Eliminar pedido» reforzado + datos de la fase 4 (2026-12-04/05)
 
-Fase 3 de la auditoría de Instalación/Transportes (maqueta validada por Dylan: «Dale, constrúyelo así»; caso Heinz 3/12: Winston trajo el
-material, se instaló y el pedido siguió «parcialmente listo» sin entrega). En `ops/instalacion.html`, bloque «Fase 3» antes de `empezarHoy`:
-`pedidosSinEntregar(j)` (pedidos del trabajo — `ordenesDeJob` → `ordersCache` — no compra directa, no entregados, no `directoInstalacion`, no
-completados, `viaDe(o) !== 'contratista'`), `materialAlEmpezar(j)` (solo `tipoDeJob(j) === 'instalacion'`; sin pendientes no pregunta) abre
-`#modal-mat` (`MAT_OPCIONES`: transportista + nombre obligatorio · camión ARTAL · guagua · Hilux · el cliente). `registrarMaterial` tras
-escribir el trabajo: `marcarEntregado(db, id, o, usuario, {via, quien, firma:null, desde:'instalacion-empezar', recibio, nota})` de `envios.js`
-por pedido («el cliente» = vía externo) + movimiento. **REGLA FIRME (Dylan 2026-12-05: «no se puede empezar obra sin recibir el material»)**: el
-botón rojo «⛔ No ha llegado · no se puede empezar» (`matNoLlego`) cierra sin escribir nada y la obra NO se marca empezada. La primera versión
-del 4/12 tenía una opción «Todavía no ha llegado» que dejaba una marca `empezoSinMaterial` (trabajo + pedido, chip, aviso en Transportes,
-tarjeta `sm:` del Panel y alerta del Coordinador): se quitó por completo el 5/12 (ningún documento llegó a tener la marca). Guía
-`guia-instalacion-02`, apartado «¿LLEGÓ EL MATERIAL A LA OBRA?». Probado en Node con Firestore y DOM simulados (`mat-test.mjs`, 6 casos).
-Trampa: `cerrarMaterial` se declara `const` y luego `window.cerrarMaterial` (el `onclick` del botón la llama en el módulo).
+Fase 3 de la auditoría (caso Heinz 3/12: Winston trajo el material, se instaló y el pedido siguió «parcialmente listo» sin entrega). Versión
+final de Dylan (5/12): «cuando una obra se programa es porque el material debe haber llegado; el instalador marca que el material llegó, quién
+recibió y quién trajo, y ya». En `ops/instalacion.html`, bloque «Material recibido al empezar» antes de `empezarHoy`: `pedidosSinEntregar(j)`
+(pedidos del trabajo — `ordenesDeJob` → `ordersCache` — no compra directa, no entregados, no `directoInstalacion`, no completados, `viaDe(o) !==
+'contratista'`), `materialAlEmpezar(j)` (solo `tipoDeJob(j) === 'instalacion'`; sin pendientes no pregunta) abre `#modal-mat` con dos campos:
+«¿Quién lo recibió?» (prellenado con `usuario.nombre`) y «¿Quién lo trajo?» (texto libre, obligatorio) y un solo botón «✅ Material recibido ·
+empezar»; Cancelar no escribe nada y la obra NO se marca empezada (regla firme: «no se puede empezar obra sin recibir el material»; no existe
+ninguna opción «todavía no ha llegado»). `registrarMaterial` tras escribir el trabajo: `marcarEntregado(db, id, o, usuario, {via, quien, firma:
+null, desde:'instalacion-empezar', recibio, nota})` de `envios.js` por pedido + movimiento «Material recibido en la obra al empezar · recibió X
+· lo trajo Y»; `viaDeTexto` deduce la vía de envios.js del texto (camión/Wilson → camion, guagua, Hilux/Dylan → hilux, resto externo).
+Historia del 4/12: una primera versión con 5 opciones de vía y «Todavía no ha llegado» (marca `empezoSinMaterial` en trabajo y pedido, chip,
+aviso en Transportes, tarjeta `sm:` del Panel y alerta del Coordinador) se quitó por completo el 5/12 (Dylan recibió el push «Entrega en
+parte» de Aloha, que venía de la corrección de datos de la fase 4, y fijó la regla); ningún documento llegó a tener la marca. Guía
+`guia-instalacion-02`, apartado «MATERIAL RECIBIDO EN LA OBRA». Probado en Node con Firestore y DOM simulados (`mat-test.mjs`, 6 casos).
+Trampa: `cerrarMaterial` se declara `const` y luego `window.cerrarMaterial` (el enlace Cancelar la llama desde el HTML).
 **«🗑 Eliminar este pedido (solo duplicados)»** (4443c7a, caso Shirley: Anny borró el pedido de fábrica por inadvertencia): `eliminarOrden` dice
 qué se borra (el pedido entero, no el trabajo), qué cuelga de él (compras vinculadas, trabajos, viaje, material entregado) y exige escribir
 ELIMINAR en un `prompt`. **Fase 4 (datos, OK de Dylan por ítem)**: Plaza Manuela (servicio de instalación de obra vendida por su padre,
