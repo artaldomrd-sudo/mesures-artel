@@ -4002,6 +4002,18 @@ trabajar más de 9 h en un día (a menos que haya 1/2/3 horas extras) pero dupli
 - **Historial / servidor**: «cambiar» ficha escribe `clienteEnlace:'desvinculado'` y `pedidoEnlazarCliente` no re-enlaza con esa bandera.
 - **Parte**: `incluidosEmails` (Mi día e Instalación) solo con quien tiene horas > 0 y no está «ausente» (puntos daba +10 y −5 el mismo día).
 
+### El Coordinador ya no habla solo con el equipo (Dylan 2026-12-04)
+
+Dylan: «con esta dinámica ya el coordinador no es necesario que envíe mensajes en la página de los chicos, esto usa tokens y genera
+doble trabajo; que yo le dé órdenes al coordinador es suficiente y, si le pido que envíe algo, que lo haga, pero que no sea automático».
+Hecho: (1) `rrhhConfig/coordinador` → `destinatarios` = Dylan y Anny, `lectores` = [] (el informe matinal `coordinadorInformeDiario` sigue
+existiendo, solo para gerencia; el bloque PARA CADA UNO del formato se conserva); (2) `parteAcuseCoordinador` apagada con
+`ACUSE_NOCTURNO_APAGADO = true` (la función se conserva para no borrarla del proyecto; deploy pendiente); (3) Mi día ya no se suscribe a
+`mensajes` (`informesMios` queda vacío → desaparecen «Ver detalles del Coordinador», «Informe del Coordinador de hoy» y «Del Coordinador,
+además»; el código de pintado sigue ahí, inerte) ni dice «En unos minutos el Coordinador te contesta»; el tour del demo perdió los dos
+pasos del Coordinador. El chat de Mensajería con el Coordinador no cambia: Dylan da las órdenes y `mensaje_interno` manda al equipo solo
+cuando él lo pide. Guía `guia-parte-diario-01` sin la viñeta del Coordinador. El índice `mensajes(destinatarios, fecha)` del M5 queda sin uso.
+
 ### Medios de la auditoría de Instalación/Transportes + hora prevista en Mi día (2026-12-04)
 
 - **Mi día en orden del día con la hora en el título** (Dylan: «en la página de Wilson le aparece primero Delvis y después Vero

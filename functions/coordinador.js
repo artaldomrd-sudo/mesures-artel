@@ -18,6 +18,8 @@
 // `scripts/ops/lecciones.js`). Si el doc no existe o está vacío, se usa `LECCIONES_BASE` (las de siempre). Antes estaban fijas aquí y
 // el informe repetía alertas que Dylan ya había resuelto en el archivo del agente (PABLO en pausa, Toni = TESEMATIN…).
 
+// Dylan 2026-12-04: el informe va SOLO a gerencia (Dylan y Anny); el equipo no recibe nada automático del Coordinador (Mi día ya muestra
+// sus obras; el informe repetía lo mismo y generaba doble trabajo). `lectores` queda vacío en rrhhConfig/coordinador; la estructura se conserva.
 // DESTINATARIOS (quienes reciben el informe Y pueden dar órdenes al Coordinador: Wilson y gerencia) y LECTORES (quienes además lo
 // LEEN en «Mi día» — Dylan 2026-11-12: Roosevelt y Emerson «que puedan ver el programa del día cada día»; Miki como encargado) viven
 // en Firestore `rrhhConfig/coordinador` { destinatarios: [correos], lectores: [correos] } — el repo es público, aquí no van correos

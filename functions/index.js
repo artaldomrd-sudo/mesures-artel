@@ -3632,7 +3632,11 @@ exports.citasConfirmarAviso = onSchedule({ schedule: '30 8 * * 1-6', timeZone: '
     console.log('citasConfirmarAviso', fecha, pend.length, 'citas', personas.length, 'personas');
 });
 
+const ACUSE_NOCTURNO_APAGADO = true;
 exports.parteAcuseCoordinador = onDocumentWritten('partesDiarios/{id}', async (event) => {
+    // Dylan 2026-12-04: el Coordinador ya no manda mensajes automáticos al equipo («esto usa tokens y genera doble trabajo»). El acuse
+    // nocturno queda APAGADO (la función se conserva para no tener que borrarla del proyecto; el informe matinal va solo a gerencia).
+    if (ACUSE_NOCTURNO_APAGADO) return;
     const a = event.data.after.exists ? event.data.after.data() : null; if (!a || a.borrador === true || !a.resumen || !a.encargadoEmail) return;
     const firma = String(a.resumen.fechaISO || '');
     if (!firma || a.acuseCoordinador === firma) return;
