@@ -4057,6 +4057,14 @@ aviso en Transportes, tarjeta `sm:` del Panel y alerta del Coordinador) se quit�
 parte» de Aloha, que venía de la corrección de datos de la fase 4, y fijó la regla); ningún documento llegó a tener la marca. Guía
 `guia-instalacion-02`, apartado «MATERIAL RECIBIDO EN LA OBRA». Probado en Node con Firestore y DOM simulados (`mat-test.mjs`, 6 casos).
 Trampa: `cerrarMaterial` se declara `const` y luego `window.cerrarMaterial` (el enlace Cancelar la llama desde el HTML).
+**Es la vía de EMERGENCIA, no el proceso (Dylan 2026-12-05: «estos ajustes de instalación no deben minimizar la importancia de que fábrica y
+Transportes hagan su trabajo correctamente; es en caso de emergencia para que se pueda empezar una instalación aunque hayan fallado los demás
+encargados»)**: el modal lleva un aviso ámbar que lo dice, la nota de la entrega y el movimiento dicen «Transportes no había registrado la
+entrega», Transportes muestra en el pedido entregado la caja «⚠️ Entrega registrada por el instalador al empezar la obra» (`entregadoDesde ===
+'instalacion-empezar'`, campo que ya escribía `marcarEntregado`) y el Panel saca la tarjeta `ie:` «Entrega registrada por el instalador, no por
+Transportes · revisa quién falló» (se cierra con la ✕ por usuario). Datos Aloha 5/12 (OK de Dylan): pedido parte 1/2 (fG8k) a entrega
+completa y `listo_para_cargar`; misión «Ventilaciones de tubo 20x40 de toda la obra…» en el trabajo de todo el equipo (Mnqb); pedido parte 2
+(jWWk) con chofer Wilson y salida estimada lunes 7/12; recordatorio a Wilson el lunes 7/12 7:00 «Recoger en ALUCUFEL las ventilaciones…».
 **«🗑 Eliminar este pedido (solo duplicados)»** (4443c7a, caso Shirley: Anny borró el pedido de fábrica por inadvertencia): `eliminarOrden` dice
 qué se borra (el pedido entero, no el trabajo), qué cuelga de él (compras vinculadas, trabajos, viaje, material entregado) y exige escribir
 ELIMINAR en un `prompt`. **Fase 4 (datos, OK de Dylan por ítem)**: Plaza Manuela (servicio de instalación de obra vendida por su padre,
