@@ -190,6 +190,8 @@
     /* Modales */
     .modal-ov, .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 999; display: none; align-items: center; justify-content: center; padding: 16px; }
     .modal-ov.show, .modal-overlay.show { display: flex; }
+    .mat-opt { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 1px solid #d5dbe2; background: #fff; border-radius: 12px; padding: 11px 12px; margin-top: 8px; font-size: 15px; font-weight: 600; font-family: inherit; color: #15202b; cursor: pointer; }
+    .mat-opt .ic { font-size: 20px; width: 26px; text-align: center; } .mat-opt small { display: block; font-weight: 400; color: #5b6b7b; font-size: 12.5px; } .mat-opt.on { border-color: var(--artal-blue); background: #eaf3fb; }
     .modal-bx, .modal-box { background: #fff; border-radius: var(--radius); width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto; padding: 20px; }
     .modal-bx h2, .modal-box h2 { color: var(--artal-blue); font-size: 17px; margin: 0 0 14px; }
     .modal-bx label, .modal-box label { font-size: 12.5px; font-weight: bold; color: var(--artal-blue); display: block; margin: 12px 0 4px; }
@@ -372,6 +374,18 @@
         </div>
     </div>
 </div>
+<!-- Fase 3 (Dylan 2026-12-04, caso Heinz): al tocar «Empezamos hoy» / «Retomamos hoy» en una instalación con pedido sin entregar -->
+<div class="modal-ov" id="modal-mat">
+    <div class="modal-bx">
+        <h3 style="margin:0 0 4px">📦 ¿Llegó el material a la obra?</h3>
+        <div id="mat-lugar" style="font-weight:bold;color:var(--artal-blue);margin-bottom:2px"></div>
+        <div id="mat-pedidos" style="font-size:13px;color:#555;margin-bottom:8px"></div>
+        <div id="mat-opts"></div>
+        <input id="mat-quien" placeholder="¿Quién lo trajo? (Winston, Miguel…)" style="display:none;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:8px">
+        <div id="mat-nota" style="font-size:13px;color:#1f6aa5;background:#eef4fb;border-radius:8px;padding:8px 10px;margin-top:10px"></div>
+        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn-primaria" id="mat-ok" style="flex:1;margin:0">Continuar</button><button onclick="cerrarMaterial(null)" style="flex:0 0 auto">Cancelar</button></div>
+    </div>
+</div>
 <div class="modal-ov" id="modal-rec">
     <div class="modal-bx">
         <h2>🔔 Nuevo recordatorio</h2>
@@ -550,6 +564,7 @@
     import { idProyectoDe, idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto PRY-AAAA-NNN (2026-11-03)
     import { etiquetaPedido, etiquetaTrabajo, ESTADO_PEDIDO, ESTADO_TRABAJO } from './estados.js';   // nombres únicos de estados (auditoría 2026-11-12)
     import { estadoEntrega } from './partes.js';   // «Entregado en parte · falta …» (2026-11-24)
+    import { marcarEntregado, viaDe } from './envios.js';   // fase 3 (2026-12-04): la pregunta del material al empezar registra la entrega con la escritura única
     import { responsableParte } from './parte-responsable.js';   // quién lleva el parte diario de cada obra (2026-12-03)
     import {
         collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDoc, getDocs, setDoc, Timestamp, serverTimestamp, arrayUnion
@@ -804,6 +819,7 @@
     function fechaTxtJob(j) {
         const base = fechaTxtJobBase(j);
         if (j.estado !== 'completado' && j.reabiertoMotivo === 'rectificacion' && j.rectificacion && j.rectificacion.texto) return `🔧 Reabierta por fallos a rectificar: ${esc(j.rectificacion.texto)} · ${base}`;
+        if (j.estado !== 'completado' && j.empezoSinMaterial && j.empezoSinMaterial.fechaISO && pedidosSinEntregar(j).length) return `${base} · ⏳ empezaron sin el material el ${new Date(j.empezoSinMaterial.fechaISO).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' })} (aviso a Transportes; al llegar, «Recibido»)`;
         return base;
     }
     function fechaTxtJobBase(j) {
@@ -2584,18 +2600,80 @@
     // «Empezamos hoy» (usuario 2026-10-01): el equipo corrige la agenda al llegar a la obra. Pasa a En proceso, guarda
     // `inicioReal` (lo usan los puntos como referencia de "a tiempo") y `fechaOriginal`, pone la fecha de hoy y suma a quien
     // lo toca como asignado si no lo estaba. Deja movimiento en la auditoría.
+    // ---- Fase 3 (Dylan 2026-12-04, caso Heinz 3/12: Winston trajo el material, se instaló y el pedido siguió «parcialmente listo» sin entrega) ----
+    // Al tocar «Empezamos hoy» o «Retomamos hoy» en un trabajo de INSTALACIÓN con un pedido sin entregar se pregunta «¿Llegó el material?
+    // ¿Quién lo trajo?» y se registra la entrega ahí mismo con la escritura única de envios.js (la misma de Transportes, Mi día y «Recibido»).
+    // «Todavía no ha llegado» deja la marca `empezoSinMaterial` en el trabajo y en el pedido: la ven Transportes, el Panel y el informe de gerencia.
+    const MAT_OPCIONES = [
+        { v: 'externo', ic: '🚛', t: 'Sí, lo trajo un transportista', s: 'Winston, Miguel… (ALUCUFEL lo manda)', quien: true },
+        { v: 'camion', ic: '🚚', t: 'Sí, lo trajo el camión ARTAL (Wilson)' },
+        { v: 'guagua', ic: '🚌', t: 'Sí, llegó en la guagua y lo recogimos' },
+        { v: 'hilux', ic: '🛻', t: 'Sí, lo trajo Dylan en la Hilux' },
+        { v: 'cliente', ic: '🙍', t: 'Sí, lo tenía el cliente' },
+        { v: 'no', ic: '⏳', t: 'Todavía no ha llegado', s: 'Empezamos igual (preparación); se avisa a Transportes' },
+    ];
+    function pedidosSinEntregar(j) {
+        return ordenesDeJob(j).map(id => { const x = ordersCache.find(o => o.id === id); return x ? { id, o: x.data } : null; }).filter(Boolean)
+            .filter(({ o }) => o.docType !== 'COMPRA_DIRECTA' && o.entregado !== true && o.directoInstalacion !== true && o.status !== 'completado' && viaDe(o) !== 'contratista');
+    }
+    let matCtx = null;
+    function preguntarMaterial(j, pedidos) {
+        return new Promise(resolve => {
+            matCtx = { resolve, via: 'externo' };
+            document.getElementById('mat-lugar').textContent = [j.cliente, j.obra].filter(Boolean).join(' — ');
+            document.getElementById('mat-pedidos').textContent = pedidos.map(({ o }) => `${o.destino === 'interno' ? 'Fábrica interna' : 'ALUCUFEL'} · ${(o.items || []).length} ítem${(o.items || []).length === 1 ? '' : 's'} · ${etiquetaPedido(o) || ''}`).join(' · ');
+            document.getElementById('mat-quien').value = '';
+            pintarMat(); document.getElementById('modal-mat').classList.add('show');
+        });
+    }
+    function pintarMat() {
+        if (!matCtx) return;
+        document.getElementById('mat-opts').innerHTML = MAT_OPCIONES.map(op => `<button type="button" class="mat-opt${matCtx.via === op.v ? ' on' : ''}" onclick="matElegir('${op.v}')"><span class="ic">${op.ic}</span><span>${op.t}${op.s ? `<small>${op.s}</small>` : ''}</span></button>`).join('');
+        const op = MAT_OPCIONES.find(x => x.v === matCtx.via); const q = document.getElementById('mat-quien'); q.style.display = op && op.quien ? 'block' : 'none'; if (op && op.quien) q.focus();
+        document.getElementById('mat-nota').textContent = matCtx.via === 'no' ? 'Queda anotado que empezaron sin el material. Transportes y la oficina lo ven; cuando llegue, toca «Recibido» aquí mismo.' : 'El pedido queda ENTREGADO con lo que fábrica marcó listo, a tu nombre y con fecha de hoy. Lo que siga en fábrica queda como resto por recoger.';
+    }
+    window.matElegir = (v) => { if (!matCtx) return; matCtx.via = v; pintarMat(); };
+    const cerrarMaterial = (r) => { document.getElementById('modal-mat').classList.remove('show'); const ctx = matCtx; matCtx = null; if (ctx) ctx.resolve(r); };
+    window.cerrarMaterial = cerrarMaterial;
+    document.getElementById('mat-ok').onclick = () => { if (!matCtx) return; const op = MAT_OPCIONES.find(x => x.v === matCtx.via); const quien = (document.getElementById('mat-quien').value || '').trim(); if (op && op.quien && !quien) { alert('Escribe quién lo trajo.'); return; } cerrarMaterial(matCtx.via === 'no' ? 'no' : { via: matCtx.via, quien }); };
+    // Pregunta si hace falta. Devuelve null si cancelaron, 'no' si no llegó, {via, quien} si llegó, o false si no había nada que preguntar.
+    async function materialAlEmpezar(j) {
+        const pend = tipoDeJob(j) === 'instalacion' ? pedidosSinEntregar(j) : [];
+        if (!pend.length) return false;
+        const r = await preguntarMaterial(j, pend);
+        return r === null ? null : { r, pend };
+    }
+    async function registrarMaterial(j, mat) {
+        if (!mat) return;
+        const { r, pend } = mat; const lugar = [j.cliente, j.obra].filter(Boolean).join(' — ');
+        for (const { id, o } of pend) {
+            try {
+                if (r === 'no') {
+                    await updateDoc(doc(db, 'orders', id), { empezoSinMaterial: { fechaISO: new Date().toISOString(), por: usuario.nombre, porEmail: usuario.email, trabajoId: j.id } });
+                    await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Empezaron sin el material: el pedido no está entregado (aviso a Transportes y oficina)', por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
+                } else {
+                    const via = r.via === 'cliente' ? 'externo' : r.via, quien = r.via === 'cliente' ? 'el cliente' : (r.quien || '');
+                    await marcarEntregado(db, id, o, usuario, { via, quien, firma: null, desde: 'instalacion-empezar', recibio: usuario.nombre, nota: 'Registrado al empezar la obra (' + (MAT_OPCIONES.find(x => x.v === r.via) || {}).t + (quien ? ': ' + quien : '') + ')' });
+                    await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Material recibido en la obra al empezar: ' + (MAT_OPCIONES.find(x => x.v === r.via) || {}).t + (quien ? ' · ' + quien : ''), por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
+                }
+            } catch (e) { alert('La obra quedó empezada, pero no se pudo registrar el material del pedido (' + lugar + '): ' + (e && e.message ? e.message : e)); }
+        }
+    }
     window.empezarHoy = async function (jobId) {
         const j = allJobs.find(x => x.id === jobId); if (!j) return;
         if (!confirm(`¿Empezar hoy «${[j.cliente, j.obra].filter(Boolean).join(' — ')}»?`)) return;
+        const mat = await materialAlEmpezar(j); if (mat === null) return;
         const prev = Array.isArray(j.asignados) ? j.asignados.filter(a => a && a.email) : (j.instaladorEmail ? [{ email: j.instaladorEmail, nombre: j.instaladorNombre || '' }] : []);
         const asignados = prev.some(a => a.email === yo.email) ? prev : prev.concat([yo]);
         const ahora = serverTimestamp();
         const cambios = { estado: 'en_proceso', estadoPor: usuario.nombre, estadoPorEmail: usuario.email, estadoFecha: ahora, inicioReal: ahora, fecha: Timestamp.now(), modoFecha: 'unica', fechaFin: null, enPausa: false, pausadoDesde: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '' };
         if (j.fecha && !j.fechaOriginal) cambios.fechaOriginal = j.fecha;
+        if (mat && mat.r === 'no') cambios.empezoSinMaterial = { fechaISO: new Date().toISOString(), por: usuario.nombre, porEmail: usuario.email, pedidos: mat.pend.map(p => p.id) };
         try {
             await updateDoc(doc(db, 'instalaciones', jobId), cambios);
             await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: jobId, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Empezamos hoy', por: usuario.nombre, porEmail: usuario.email, fecha: ahora });
-        } catch (e) { alert('No se pudo: ' + e.message); }
+        } catch (e) { alert('No se pudo: ' + e.message); return; }
+        await registrarMaterial(j, mat);
     };
     // «Retomar» (usuario 2026-10-01): un trabajo en proceso que quedó en espera (falta una pieza, un paño, un chicane…)
     // no se vuelve a «tomar» ni a «empezar»: se fija el día en que regresan a terminarlo. La fecha pasa a ese día (los
@@ -2614,14 +2692,17 @@
     // retoma registrada). Al irse, «Obra terminada» o «Pausar obra»; si se les olvida, Mi día lo exige al cerrar el día.
     window.retomarHoy = async function (jobId) {
         const j = allJobs.find(x => x.id === jobId); if (!j) return;
+        const mat = await materialAlEmpezar(j); if (mat === null) return;
         const cuando = new Date();
         const prev = Array.isArray(j.asignados) ? j.asignados.filter(a => a && a.email) : (j.instaladorEmail ? [{ email: j.instaladorEmail, nombre: j.instaladorNombre || '' }] : []);
         const asignados = prev.some(a => a.email === yo.email) ? prev : prev.concat([yo]);
         const cambios = { fecha: Timestamp.fromDate(cuando), modoFecha: 'unica', fechaFin: null, enPausa: false, asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', retomas: arrayUnion({ fecha: cuando.toISOString(), por: usuario.nombre, porEmail: usuario.email, cuando: cuando.toISOString(), hoy: true }) };
         if (j.estado !== 'en_proceso') { cambios.estado = 'en_proceso'; cambios.estadoPor = usuario.nombre; cambios.estadoPorEmail = usuario.email; cambios.estadoFecha = serverTimestamp(); }
         if (!j.inicioReal) cambios.inicioReal = serverTimestamp();
+        if (mat && mat.r === 'no') cambios.empezoSinMaterial = { fechaISO: new Date().toISOString(), por: usuario.nombre, porEmail: usuario.email, pedidos: mat.pend.map(p => p.id) };
         try { await updateDoc(doc(db, 'instalaciones', jobId), cambios); await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: jobId, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Retomamos hoy', por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() }); }
-        catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); }
+        catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); return; }
+        await registrarMaterial(j, mat);
     };
     // Pausar sin fecha (Dylan 2026-11-12): la obra queda en proceso, sin fecha (tile «Sin fecha»), fuera del plan diario hasta que alguien
     // la retome («Retomamos hoy») o le ponga día. Mi día también puede dejarla así al cerrar el día.
