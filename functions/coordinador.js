@@ -121,7 +121,6 @@ async function recogerDatos(lector, hoy) {
         fechaSolicitud: fechaTxt(o.fechaCotizado || o.fechaSolicitada || o.fechaCreacion || o.fecha), enFabricaDesde: fechaTxt(o.fechaEnFabrica),
         salidaEstimada: o.fechaSalidaEstimada || '', listoDesde: fechaTxt(o.fechaListoParaCargar),
         enRuta: o.enRuta === true, entregado: o.entregado === true, instalado: o.instalado === true, transporteExterno: o.transporteExterno === true,
-        empezaronSinMaterial: o.entregado !== true && o.empezoSinMaterial && o.empezoSinMaterial.fechaISO ? `el equipo empezó la obra el ${String(o.empezoSinMaterial.fechaISO).slice(0, 10)} (${o.empezoSinMaterial.por || ''}) y el material NO está entregado` : '',
         pago: anticipoDe(o) && anticipoDe(o).recibido ? (anticipoDe(o).tipo === 'completo' ? 'pagado completo' + (anticipoDe(o).facturaCitrus ? ' (fact. ' + anticipoDe(o).facturaCitrus + ')' : '') : 'anticipo ' + (anticipoDe(o).monto ? Math.round(anticipoDe(o).monto).toLocaleString('en-US') : '')) : 'sin anticipo registrado',
         instaladores: nombres(o.asignadosInstalador) || o.asignadoInstaladorNombre || '', chofer: o.asignadoChoferNombre || '',
         medidasTomadas: o.medicionInstalacionId ? 'sí, por ' + (o.medicionPor || 'el equipo') + (fechaTxt(o.medicionFecha) ? ' el ' + fechaTxt(o.medicionFecha) : '') : '',
@@ -203,7 +202,6 @@ const REGLAS = `REGLAS DE PLANIFICACIÓN: la fecha comprometida con el cliente m
 // Respaldo si `coordinadorConfig/lecciones` no existe todavía (las lecciones vigentes viven en Firestore).
 const LECCIONES_BASE = `- Un trabajo origen 'auto_fabrica' sin asignados es normal: propón equipo, no alertes.
 - Los recordatorios de caja de la oficina (arqueos, pagos) no son tuyos: ignóralos.
-- Un pedido con «empezaronSinMaterial» SÍ es alerta: el equipo está en la obra y el material no llegó. Pregunta a la oficina quién lo lleva (camión, guagua, transportista de ALUCUFEL) y pide que se registre la entrega al llegar. Repítelo cada día hasta que el pedido esté entregado.
 - Un pedido que lleva semanas en fábrica NO es anomalía por sí mismo (está validado y cobrado; puede esperar material o una instalación lejana). A lo sumo pregunta si hay fecha prevista.
 - Trabajos sin factura (cortinas, interna) no tienen anticipo y es normal; «sin anticipo registrado» no es alerta salvo en fabricación de ALUCUFEL sin pago y sin explicación; un pago en efectivo es factura al contado, no anticipo.
 - Un trabajo en proceso esperando terminaciones es normal; no propongas fecha de regreso.

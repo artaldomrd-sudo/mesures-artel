@@ -4046,13 +4046,12 @@ Fase 3 de la auditoría de Instalación/Transportes (maqueta validada por Dylan:
 material, se instaló y el pedido siguió «parcialmente listo» sin entrega). En `ops/instalacion.html`, bloque «Fase 3» antes de `empezarHoy`:
 `pedidosSinEntregar(j)` (pedidos del trabajo — `ordenesDeJob` → `ordersCache` — no compra directa, no entregados, no `directoInstalacion`, no
 completados, `viaDe(o) !== 'contratista'`), `materialAlEmpezar(j)` (solo `tipoDeJob(j) === 'instalacion'`; sin pendientes no pregunta) abre
-`#modal-mat` (`MAT_OPCIONES`: transportista + nombre obligatorio · camión ARTAL · guagua · Hilux · el cliente · «Todavía no ha llegado»;
-Cancelar aborta el «Empezamos/Retomamos hoy»). `registrarMaterial` tras escribir el trabajo: llegó → `marcarEntregado(db, id, o, usuario, {via,
-quien, firma:null, desde:'instalacion-empezar', recibio, nota})` de `envios.js` por pedido («el cliente» = vía externo) + movimiento; no llegó →
-`empezoSinMaterial {fechaISO, por, porEmail, pedidos[]}` en el trabajo y `{…, trabajoId}` en `orders` (campo no protegido por las reglas) +
-movimiento. Dónde se ve mientras el pedido siga sin entregar: `fechaTxtJob` («⏳ empezaron sin el material el 3 dic (aviso a Transportes; al
-llegar, «Recibido»)»), Transportes (`sinMatBox` ámbar en la tarjeta), Panel (`buildNotifs` tarjeta `sm:` «Empezaron la obra sin el material»),
-Coordinador (`pedido().empezaronSinMaterial` + regla en REGLAS; deploy pendiente de Dylan: coordinadorInformeDiario/Ahora). Guía
+`#modal-mat` (`MAT_OPCIONES`: transportista + nombre obligatorio · camión ARTAL · guagua · Hilux · el cliente). `registrarMaterial` tras
+escribir el trabajo: `marcarEntregado(db, id, o, usuario, {via, quien, firma:null, desde:'instalacion-empezar', recibio, nota})` de `envios.js`
+por pedido («el cliente» = vía externo) + movimiento. **REGLA FIRME (Dylan 2026-12-05: «no se puede empezar obra sin recibir el material»)**: el
+botón rojo «⛔ No ha llegado · no se puede empezar» (`matNoLlego`) cierra sin escribir nada y la obra NO se marca empezada. La primera versión
+del 4/12 tenía una opción «Todavía no ha llegado» que dejaba una marca `empezoSinMaterial` (trabajo + pedido, chip, aviso en Transportes,
+tarjeta `sm:` del Panel y alerta del Coordinador): se quitó por completo el 5/12 (ningún documento llegó a tener la marca). Guía
 `guia-instalacion-02`, apartado «¿LLEGÓ EL MATERIAL A LA OBRA?». Probado en Node con Firestore y DOM simulados (`mat-test.mjs`, 6 casos).
 Trampa: `cerrarMaterial` se declara `const` y luego `window.cerrarMaterial` (el `onclick` del botón la llama en el módulo).
 **«🗑 Eliminar este pedido (solo duplicados)»** (4443c7a, caso Shirley: Anny borró el pedido de fábrica por inadvertencia): `eliminarOrden` dice

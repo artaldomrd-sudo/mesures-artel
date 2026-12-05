@@ -383,7 +383,8 @@
         <div id="mat-opts"></div>
         <input id="mat-quien" placeholder="¿Quién lo trajo? (Winston, Miguel…)" style="display:none;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:8px">
         <div id="mat-nota" style="font-size:13px;color:#1f6aa5;background:#eef4fb;border-radius:8px;padding:8px 10px;margin-top:10px"></div>
-        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn-primaria" id="mat-ok" style="flex:1;margin:0">Continuar</button><button onclick="cerrarMaterial(null)" style="flex:0 0 auto">Cancelar</button></div>
+        <div style="display:flex;gap:8px;margin-top:12px"><button class="btn-primaria" id="mat-ok" style="flex:1;margin:0">Sí, llegó · empezar</button></div>
+        <button type="button" onclick="matNoLlego()" style="width:100%;margin-top:8px;background:#fff;border:1.5px solid #c0392b;color:#c0392b;border-radius:10px;padding:10px;font-weight:700;font-size:14px">⛔ No ha llegado · no se puede empezar</button>
     </div>
 </div>
 <div class="modal-ov" id="modal-rec">
@@ -819,7 +820,6 @@
     function fechaTxtJob(j) {
         const base = fechaTxtJobBase(j);
         if (j.estado !== 'completado' && j.reabiertoMotivo === 'rectificacion' && j.rectificacion && j.rectificacion.texto) return `🔧 Reabierta por fallos a rectificar: ${esc(j.rectificacion.texto)} · ${base}`;
-        if (j.estado !== 'completado' && j.empezoSinMaterial && j.empezoSinMaterial.fechaISO && pedidosSinEntregar(j).length) return `${base} · ⏳ empezaron sin el material el ${new Date(j.empezoSinMaterial.fechaISO).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' })} (aviso a Transportes; al llegar, «Recibido»)`;
         return base;
     }
     function fechaTxtJobBase(j) {
@@ -2603,15 +2603,16 @@
     // ---- Fase 3 (Dylan 2026-12-04, caso Heinz 3/12: Winston trajo el material, se instaló y el pedido siguió «parcialmente listo» sin entrega) ----
     // Al tocar «Empezamos hoy» o «Retomamos hoy» en un trabajo de INSTALACIÓN con un pedido sin entregar se pregunta «¿Llegó el material?
     // ¿Quién lo trajo?» y se registra la entrega ahí mismo con la escritura única de envios.js (la misma de Transportes, Mi día y «Recibido»).
-    // «Todavía no ha llegado» deja la marca `empezoSinMaterial` en el trabajo y en el pedido: la ven Transportes, el Panel y el informe de gerencia.
+    // Sin material en la obra NO se puede empezar (regla firme de Dylan 2026-12-05): el botón rojo cierra sin tocar nada.
     const MAT_OPCIONES = [
         { v: 'externo', ic: '🚛', t: 'Sí, lo trajo un transportista', s: 'Winston, Miguel… (ALUCUFEL lo manda)', quien: true },
         { v: 'camion', ic: '🚚', t: 'Sí, lo trajo el camión ARTAL (Wilson)' },
         { v: 'guagua', ic: '🚌', t: 'Sí, llegó en la guagua y lo recogimos' },
         { v: 'hilux', ic: '🛻', t: 'Sí, lo trajo Dylan en la Hilux' },
         { v: 'cliente', ic: '🙍', t: 'Sí, lo tenía el cliente' },
-        { v: 'no', ic: '⏳', t: 'Todavía no ha llegado', s: 'Empezamos igual (preparación); se avisa a Transportes' },
     ];
+    // REGLA FIRME (Dylan 2026-12-05): «no se puede empezar obra sin recibir el material». No hay opción «todavía no ha llegado»:
+    // si el material no está, la obra NO se marca empezada (la primera versión del 4/12 lo permitía con una marca; se quitó).
     function pedidosSinEntregar(j) {
         return ordenesDeJob(j).map(id => { const x = ordersCache.find(o => o.id === id); return x ? { id, o: x.data } : null; }).filter(Boolean)
             .filter(({ o }) => o.docType !== 'COMPRA_DIRECTA' && o.entregado !== true && o.directoInstalacion !== true && o.status !== 'completado' && viaDe(o) !== 'contratista');
@@ -2630,13 +2631,14 @@
         if (!matCtx) return;
         document.getElementById('mat-opts').innerHTML = MAT_OPCIONES.map(op => `<button type="button" class="mat-opt${matCtx.via === op.v ? ' on' : ''}" onclick="matElegir('${op.v}')"><span class="ic">${op.ic}</span><span>${op.t}${op.s ? `<small>${op.s}</small>` : ''}</span></button>`).join('');
         const op = MAT_OPCIONES.find(x => x.v === matCtx.via); const q = document.getElementById('mat-quien'); q.style.display = op && op.quien ? 'block' : 'none'; if (op && op.quien) q.focus();
-        document.getElementById('mat-nota').textContent = matCtx.via === 'no' ? 'Queda anotado que empezaron sin el material. Transportes y la oficina lo ven; cuando llegue, toca «Recibido» aquí mismo.' : 'El pedido queda ENTREGADO con lo que fábrica marcó listo, a tu nombre y con fecha de hoy. Lo que siga en fábrica queda como resto por recoger.';
+        document.getElementById('mat-nota').textContent = 'El pedido queda ENTREGADO con lo que fábrica marcó listo, a tu nombre y con fecha de hoy. Lo que siga en fábrica queda como resto por recoger. Sin el material en la obra no se puede empezar.';
     }
     window.matElegir = (v) => { if (!matCtx) return; matCtx.via = v; pintarMat(); };
     const cerrarMaterial = (r) => { document.getElementById('modal-mat').classList.remove('show'); const ctx = matCtx; matCtx = null; if (ctx) ctx.resolve(r); };
     window.cerrarMaterial = cerrarMaterial;
-    document.getElementById('mat-ok').onclick = () => { if (!matCtx) return; const op = MAT_OPCIONES.find(x => x.v === matCtx.via); const quien = (document.getElementById('mat-quien').value || '').trim(); if (op && op.quien && !quien) { alert('Escribe quién lo trajo.'); return; } cerrarMaterial(matCtx.via === 'no' ? 'no' : { via: matCtx.via, quien }); };
-    // Pregunta si hace falta. Devuelve null si cancelaron, 'no' si no llegó, {via, quien} si llegó, o false si no había nada que preguntar.
+    window.matNoLlego = () => { cerrarMaterial(null); alert('No se puede empezar la obra sin recibir el material (regla de ARTAL). Avisa a la oficina o a Transportes para que llegue; cuando esté en la obra, vuelve a tocar «Empezamos hoy».'); };
+    document.getElementById('mat-ok').onclick = () => { if (!matCtx) return; const op = MAT_OPCIONES.find(x => x.v === matCtx.via); const quien = (document.getElementById('mat-quien').value || '').trim(); if (op && op.quien && !quien) { alert('Escribe quién lo trajo.'); return; } cerrarMaterial({ via: matCtx.via, quien }); };
+    // Pregunta si hace falta. Devuelve null si no llegó / cancelaron (la obra NO empieza), {r:{via, quien}, pend} si llegó, o false si no había nada que preguntar.
     async function materialAlEmpezar(j) {
         const pend = tipoDeJob(j) === 'instalacion' ? pedidosSinEntregar(j) : [];
         if (!pend.length) return false;
@@ -2648,14 +2650,9 @@
         const { r, pend } = mat; const lugar = [j.cliente, j.obra].filter(Boolean).join(' — ');
         for (const { id, o } of pend) {
             try {
-                if (r === 'no') {
-                    await updateDoc(doc(db, 'orders', id), { empezoSinMaterial: { fechaISO: new Date().toISOString(), por: usuario.nombre, porEmail: usuario.email, trabajoId: j.id } });
-                    await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Empezaron sin el material: el pedido no está entregado (aviso a Transportes y oficina)', por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
-                } else {
-                    const via = r.via === 'cliente' ? 'externo' : r.via, quien = r.via === 'cliente' ? 'el cliente' : (r.quien || '');
-                    await marcarEntregado(db, id, o, usuario, { via, quien, firma: null, desde: 'instalacion-empezar', recibio: usuario.nombre, nota: 'Registrado al empezar la obra (' + (MAT_OPCIONES.find(x => x.v === r.via) || {}).t + (quien ? ': ' + quien : '') + ')' });
-                    await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Material recibido en la obra al empezar: ' + (MAT_OPCIONES.find(x => x.v === r.via) || {}).t + (quien ? ' · ' + quien : ''), por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
-                }
+                const via = r.via === 'cliente' ? 'externo' : r.via, quien = r.via === 'cliente' ? 'el cliente' : (r.quien || '');
+                await marcarEntregado(db, id, o, usuario, { via, quien, firma: null, desde: 'instalacion-empezar', recibio: usuario.nombre, nota: 'Registrado al empezar la obra (' + (MAT_OPCIONES.find(x => x.v === r.via) || {}).t + (quien ? ': ' + quien : '') + ')' });
+                await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Material recibido en la obra al empezar: ' + (MAT_OPCIONES.find(x => x.v === r.via) || {}).t + (quien ? ' · ' + quien : ''), por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
             } catch (e) { alert('La obra quedó empezada, pero no se pudo registrar el material del pedido (' + lugar + '): ' + (e && e.message ? e.message : e)); }
         }
     }
@@ -2668,7 +2665,6 @@
         const ahora = serverTimestamp();
         const cambios = { estado: 'en_proceso', estadoPor: usuario.nombre, estadoPorEmail: usuario.email, estadoFecha: ahora, inicioReal: ahora, fecha: Timestamp.now(), modoFecha: 'unica', fechaFin: null, enPausa: false, pausadoDesde: null, recordatoriosEnviados: [], asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '' };
         if (j.fecha && !j.fechaOriginal) cambios.fechaOriginal = j.fecha;
-        if (mat && mat.r === 'no') cambios.empezoSinMaterial = { fechaISO: new Date().toISOString(), por: usuario.nombre, porEmail: usuario.email, pedidos: mat.pend.map(p => p.id) };
         try {
             await updateDoc(doc(db, 'instalaciones', jobId), cambios);
             await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: jobId, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Empezamos hoy', por: usuario.nombre, porEmail: usuario.email, fecha: ahora });
@@ -2699,7 +2695,6 @@
         const cambios = { fecha: Timestamp.fromDate(cuando), modoFecha: 'unica', fechaFin: null, enPausa: false, asignados, instaladorEmail: asignados[0].email, instaladorNombre: asignados[0].nombre || '', retomas: arrayUnion({ fecha: cuando.toISOString(), por: usuario.nombre, porEmail: usuario.email, cuando: cuando.toISOString(), hoy: true }) };
         if (j.estado !== 'en_proceso') { cambios.estado = 'en_proceso'; cambios.estadoPor = usuario.nombre; cambios.estadoPorEmail = usuario.email; cambios.estadoFecha = serverTimestamp(); }
         if (!j.inicioReal) cambios.inicioReal = serverTimestamp();
-        if (mat && mat.r === 'no') cambios.empezoSinMaterial = { fechaISO: new Date().toISOString(), por: usuario.nombre, porEmail: usuario.email, pedidos: mat.pend.map(p => p.id) };
         try { await updateDoc(doc(db, 'instalaciones', jobId), cambios); await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: jobId, cliente: j.cliente || '', obra: j.obra || '', estado: 'en_proceso', nota: 'Retomamos hoy', por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() }); }
         catch (e) { alert('No se pudo: ' + (e && e.message ? e.message : e)); return; }
         await registrarMaterial(j, mat);
