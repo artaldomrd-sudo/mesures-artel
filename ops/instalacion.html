@@ -2138,8 +2138,10 @@
     function encargadoParaParte(j) {
         const encs = Array.isArray(parteCfg.encargados) ? parteCfg.encargados : [];
         if (!encs.length) return null;
-        const r = responsableParte(j, parteCfg); if (r) return r;
+        // Dylan 2026-12-04: las horas van al parte de QUIEN VALIDA si es encargado (él sabe quién estuvo con él); si valida un ayudante, al
+        // parte del encargado que lleva la obra, y si no hay, al jefe. (Antes iban siempre al que lleva la obra, aunque validara otro encargado.)
         const yo = encs.find(e => String(e.email || '').toLowerCase() === usuario.email.toLowerCase()); if (yo) return yo;
+        const r = responsableParte(j, parteCfg); if (r) return r;
         const jefe = encs.find(e => String(e.email || '').toLowerCase() === String(parteCfg.jefe || '').toLowerCase());
         return jefe || encs[0];
     }
@@ -2231,8 +2233,8 @@
             try {
                 otros = (await getDocs(query(collection(db, 'partesDiarios'), where('fecha', '==', fecha)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => String(p.encargadoEmail || '').toLowerCase() !== String(c.enc.email || '').toLowerCase());
                 const enOtro = [];
-                nuevas = nuevas.filter(l => { const p = otros.find(x => (x.lineas || []).some(y => y.empleadoId === l.empleadoId && y.origenValidacion !== c.id && Number(y.horas) > 0)); if (p) { enOtro.push(`${l.nombre} → ya tiene horas en el parte de ${p.encargadoNombre || p.encargadoEmail}${p.borrador ? ' (borrador)' : ''}`); return false; } return true; });
-                if (enOtro.length) alert('Estas personas ya están en el parte de otro encargado ese día y NO se duplican:\n\n' + enOtro.join('\n') + '\n\nSi estuvieron contigo, pide que las quiten de allí (o corrígelo en Parte diario).');
+                nuevas = nuevas.filter(l => { const p = otros.find(x => (x.lineas || []).some(y => y.empleadoId === l.empleadoId && (y.obraKey || '') === obraKey && y.origenValidacion !== c.id && Number(y.horas) > 0)); if (p) { /* persona + MISMA obra (puede estar en otra obra con otro encargado) */ enOtro.push(`${l.nombre} → ya tiene horas en ESTA obra en el parte de ${p.encargadoNombre || p.encargadoEmail}${p.borrador ? ' (borrador)' : ''}`); return false; } return true; });
+                if (enOtro.length) alert('Estas personas ya tienen horas en esta obra en el parte de otro encargado y NO se duplican:\n\n' + enOtro.join('\n') + '\n\nSi las horas de allí están mal, que las corrija él en su parte.');
             } catch (_) { /* sin permiso de leer otros partes (ayudante): se escribe igual; Parte diario avisa al enviar */ }
             if (nuevas.length) {
                 try {

@@ -255,7 +255,7 @@
         getDoc = async (ref) => snapDoc(ref.col, ref.id);
         query = (ref) => ref; where = () => null; getDocs = async (ref) => snapCol(ref.col);
         setDoc = async (ref, data, opts) => { store[ref.col] = store[ref.col] || {}; const prev = store[ref.col][ref.id] || {}; const merged = (opts && opts.merge) ? { ...prev } : {}; Object.entries(data).forEach(([k, v]) => { if (k.includes('.')) { const [a, b] = k.split('.'); merged[a] = { ...(merged[a] || {}), [b]: v }; } else merged[k] = v; }); store[ref.col][ref.id] = merged; fire(); };
-        serverTimestamp = () => ({ toDate: () => new Date() });
+        serverTimestamp = () => ({ toDate: () => new Date() }); deleteField = () => undefined;   // demo: el envío quita «borrador» con deleteField
         updateDoc = async (ref, data) => setDoc(ref, data, { merge: true }); arrayUnion = (...v) => v;
         addDoc = async (ref, data) => { store[ref.col] = store[ref.col] || {}; const id = 'd' + Date.now(); store[ref.col][id] = data; fire(); return { id }; }; Timestamp = { fromDate: (d) => ({ toDate: () => d }) };
         auth = {}; signOut = () => alert('Demo: sin sesión real.');
@@ -1094,12 +1094,9 @@
         const llevaOtro = (j) => { const r = responsableParte(j, config); return r && String(r.email).toLowerCase() !== encEm ? r : null; };
         // (auditoría 2026-12-03, alto 1) una línea con solo el cliente (partes viejos) casa con los trabajos de ese cliente, no solo por clave exacta.
         const keyCasa = (k, j) => obraKeyDe(j.cliente, j.obra) === k || (k.endsWith('|') && normTxt(j.cliente) === k.split('|')[0]);
-        const ajenas = [...new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey))].map(k => {
-            const js = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && keyCasa(k, j));
-            const j = js.find(x => ymdDe(x.fecha) === fecha) || js[0]; const r = j && llevaOtro(j);
-            return r ? { obra: [j.cliente, j.obra].filter(Boolean).join(' — '), quien: r.nombre || r.email } : null;
-        }).filter(Boolean);
-        if (ajenas.length) { alert('No se puede enviar:\n\n' + ajenas.map(a => '• ' + a.obra + ' la lleva ' + a.quien + ': las horas de esa obra (las tuyas y las de los ayudantes) van en SU parte.').join('\n') + '\n\nQuita esas filas de tu parte. Si de verdad la llevas tú, la oficina tiene que cambiar quién va a esa obra.'); setPaso(3); return; }
+        // Dylan 2026-12-04 (caso Miki en 3 obras: Gregory suya, Vero y Delvis con Wilson): «cada quien registra SUS horas donde estuvo; el que
+        // lleva la obra la CIERRA». Ya no se bloquea una fila de horas en una obra que lleva otro encargado: la jerarquía decide quién pone
+        // Terminada / Pausada, no dónde van las horas. Lo que sigue prohibido es que la misma persona figure dos veces en la misma obra (abajo).
         if (esHoyParte) {
             // Obras con horas en el parte que no estaban en lo previsto: también hay que decir cómo quedaron (solo las que lleva este encargado).
             const keysLineas = new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey));
@@ -1124,7 +1121,7 @@
         // Clave persona + OBRA (auditoría 2026-12-03): con «cada obra la lleva un encargado», una persona puede estar por la mañana con Roosevelt y
         // por la tarde con Wilson; lo que no puede es figurar dos veces en la MISMA obra. El gate/puntos siguen eximiendo si aparece en cualquier parte.
         lineas.forEach(l => otros.forEach(p => { if ((p.lineas || []).some(x => x.empleadoId === l.empleadoId && (x.obraKey || '') === (l.obraKey || ''))) (p.borrador ? dupBorrador : dupEnviado).push({ nombre: l.nombre, empleadoId: l.empleadoId, parte: p }); }));
-        if (dupEnviado.length) { alert('No se puede enviar: estas personas ya están en esa MISMA obra en el parte ENVIADO de otro encargado:\n\n' + [...new Set(dupEnviado.map(d => d.nombre + ' (lo reportó ' + (d.parte.encargadoNombre || d.parte.encargadoEmail) + ')'))].join('\n') + '\n\nQuítalas de tu parte o pídele al otro encargado que las quite del suyo.'); return; }
+        if (dupEnviado.length) { alert('No se puede enviar: estas horas ya están registradas en esa misma obra por otro encargado (no se cuentan dos veces):\n\n' + [...new Set(dupEnviado.map(d => d.nombre + ' — ya la puso ' + (d.parte.encargadoNombre || d.parte.encargadoEmail) + ' en su parte'))].join('\n') + '\n\nQuita esa fila de tu parte. Si las horas de él están mal, que las corrija en el suyo.'); return; }
         if (dupBorrador.length) {
             const txt = [...new Set(dupBorrador.map(d => d.nombre + ' (borrador de ' + (d.parte.encargadoNombre || d.parte.encargadoEmail) + ')'))].join('\n');
             if (!confirm('Estas personas también están en un BORRADOR de otro encargado (horas cargadas al validar un trabajo):\n\n' + txt + '\n\n¿Quitarlas de ese borrador y dejarlas en tu parte? (Cancelar = no enviar todavía)')) return;

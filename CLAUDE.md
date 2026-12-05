@@ -4046,9 +4046,14 @@ con una `retomas[]` de hoy para que siguiera en su plan; recordatorios viejos de
   el que la lleva), `otros`, `variosEnc`, propias primero; `planDeHoy` usa `todos`. Solo lo `cerrable` entra en `resumenActual.items`
   (botones, validación, `aplicarObras`, parte). `renderResumen` pinta debajo de lo propio las de solo lectura (`roHtml`: «📋 La lleva X», quiénes
   van, `marcaDe`: lo que X marcó en su parte de hoy con hora y nota, o «todavía sin cerrar») y, tras `.sec-otras` «Las demás obras del equipo
-  hoy», las que no son suyas; la propia con varios encargados lleva «📋 Tú llevas el parte». `enviarParte`: si una fila de horas es de una obra
-  abierta que lleva OTRO encargado (`llevaOtro`), alerta y no envía («las horas de esa obra, las tuyas y las de los ayudantes, van en SU
-  parte»); el chequeo «trabajaste en X: di cómo quedó» solo mira obras propias. `aplicarObras` «Pausada» respeta una obra ya agendada por la
+  hoy», las que no son suyas; la propia con varios encargados lleva «📋 Tú llevas el parte». `enviarParte`: el chequeo «trabajaste en X: di cómo quedó» solo mira
+  obras propias. **Las horas NO siguen la jerarquía (Dylan 2026-12-04, caso Miki en 3 obras: Gregory suya, Vero y Delvis con Wilson → el
+  bloqueo «la lleva Wilson: las horas van en SU parte» le impidió enviar)**: la jerarquía decide quién CIERRA la obra; las horas las pone
+  cada encargado donde estuvo (las suyas y las de los ayudantes que anduvieron con él). Se quitó el bloqueo `ajenas` de `enviarParte`;
+  sigue prohibido que la misma persona figure dos veces en la MISMA obra (`dupEnviado`/`dupBorrador`, mensaje «ya la puso X en su parte»)
+  y el tope de 12 h/día cuenta todos los partes. En Instalación `encargadoParaParte` = quien valida si es encargado → el que lleva la obra →
+  jefe, y el filtro `enOtro` de la ventana de horas es persona + MISMA obra (antes persona a secas). Guía `guia-parte-diario-04` reescrita
+  («Las horas las pone cada uno donde estuvo»). `aplicarObras` «Pausada» respeta una obra ya agendada por la
   oficina para un día futuro (`yaAgendada`: no la deja sin fecha; caso Heinz). Bug real: la retoma es un objeto `{fecha}` y `planDelDia` le
   pasaba el objeto entero a `ymdDe` → nunca casaba. Demo: `i9` Daria — Casa naranjitos (la lleva Miki) para ver el bloque de abajo.
 - **Instalación**: chip «📋 Parte: Roosevelt» (`parteChipHTML`) en cada trabajo abierto; `encargadoParaParte` = `responsableParte` (antes: yo si
