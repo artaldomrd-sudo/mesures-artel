@@ -269,6 +269,55 @@ un sandbox sin `window`/`setInterval`/`Date.now`: todo llamado top-level a esas 
   s-fijo" (`cellCfgFull('semifijo')`), `gridCell` usa el mismo símbolo con la puerta del lado contrario a `lado`,
   `gridColPlan` pasa `split` según `lado`, y `specList` agrega "+ semi-fijo de 450 mm (puerta 1050 mm) · …".
   `verify.mjs`: suelta I/D × adentro/afuera × ancho dado/mitad + celda de fachada izq/der (RENDER OK: 292).
+- **Puerta abisagrada con PANELES: rellenos por panel, travesaños / montante, tipologías y tirador (Dylan 2026-12-05, maqueta
+  validada + 4 fotos reales + foto de la chapa machihembrada)**. Solo `door_abat` (1 y 2 hojas, con semi-fijo) y la celda `puerta` de la
+  Fachada Compuesta; ventanas y correderas no cambian. Bloque «PUERTA ABISAGRADA: RELLENOS POR PANEL…» del script clásico (antes de
+  `gridCell`). **Modelo**: `state.hoja_layout = { cols: [{ w, filas: [{ h, relleno, vidrio, espesor, color_vidrio, dir }] }] }` con w/h
+  FRACCIONES de la hoja (`doorLayout(st)` normaliza; sin layout o 1×1 vidrio = vidrio corrido de siempre, `doorLayoutActivo` falso →
+  dibujo byte a byte idéntico al anterior, probado); `relleno` ∈ `DOOR_RELLENOS` (vidrio | alucobond | chapa | louvers | tubos2040);
+  `dir` 'h'|'v' = sentido de las lamas de la chapa (foto de Dylan: tablas ≈ 100 mm que encajan una en otra, `chapaPanel` con ranura
+  sombra + filo de luz a escala si hay `kmm`); `alucobondPanel` = panel liso del acabado con brillo diagonal; louver/tubos reusan
+  `louverPanel`/`tubosPanel`. `state.tirador` manija (default; **las puertas nuevas llevan `tirador:'manija'` y el dibujo muestra la
+  manija en el borde libre**; las guardadas antes tienen `''` y no cambian) | barra60 | barra120 | redondo (`tiradorHoja`, color del
+  acabado + contorno negro; en 2 hojas va junto al montante en la hoja principal; en el semi-fijo `semifijoSymbol` recibe el tirador).
+  `state.tipologia` = id de `DOOR_TIPOLOGIAS` (9: vidrio corrido, 4 paneles claro + tintado (foto 1), alucobond 3 paneles · barra 60
+  (foto 2), louver arriba / chapa abajo (foto 3), franja izq. 30 % + 3 paneles ácido (foto 4), vidrio arriba / alucobond abajo, louver
+  completa, alucobond lisa, chapa machihembrada); `doorTipologiaDe` compara el layout real con el catálogo y marca «(ajustada)».
+  **Color de vidrio**: «Ácido / esmerilado (opaco)» es UNA opción (valor `esmerilado`; `acido` se acepta como alias al leer, también
+  en `glassFillStops`). **Dibujo**: `hojaPaneles(uid, bx, by, bw, bh, L, st, opts)` parte la hoja en celdas (gradiente propio por color
+  distinto al base, `doorGlassDefsExtra`), travesaños/montantes como bandas de perfil ≈ 50 mm (`t = 50·kmm`), marco perimetral doble
+  como `extrudedPanel`, y con `opts.handles` rects `.door-drag` invisibles; `doorHojasSVG` reparte 1 hoja / 2 hojas / puerta + semi-fijo
+  (MISMO layout en cada hoja); en `renderSVG` reemplaza la `glassLayer` de la puerta y con `orientacion 'D'` INVIERTE las columnas
+  (`opts.espejo`) para que «franja izq.» quede a la izquierda EN PANTALLA; `gridCell` lo usa en la celda `puerta` (base de vidrio =
+  `gridCell.colorVidrio`, puerta a la izquierda salvo `lado:'izq'`) y `gridEspejo` invierte las columnas en la vista interior.
+  **Travesaños en vivo**: `doorDragInit(id)` (al final de `addItem`, nueva o restaurada) escucha `pointerdown` en `.door-drag` del
+  `#schematic-id`, captura el puntero en el CONTENEDOR (el SVG se redibuja en cada movimiento), convierte el puntero a coordenadas
+  locales con la CTM inversa capturada al empezar (vale dentro del espejo y del paño adosado) y reparte la fracción entre las dos filas
+  (o columnas) vecinas (mín. 0.06 / 0.1); al soltar redondea a 3 decimales y regenera el menú. Probado con PointerEvents sintéticos (el
+  arrastre de la herramienta de navegador no dispara pointer events). **Menú** (`doorMenuHtml`, dentro de `getMenuOpciones` tras «Hoja
+  principal»): tira horizontal `.tip-strip` de miniaturas `doorTipMiniSVG` (mismo motor, acabado de la tarjeta; la elegida con borde
+  azul), select «N paneles (N−1 travesaños)» (1–6, sobre la columna principal = la más ancha), «Montante: franja izq./der.» + input del
+  ancho de la franja en mm, una fila `.door-panel-row` por panel (relleno + vidrio/grosor/color o sentido de las lamas + «H mm», vacío =
+  iguales), «⟲ Igual para todos», tirador. Todo pasa por `window.doorUI(id, op, a, b, v)` → `doorLayoutOp` (ops: rows, montante, franja,
+  prelleno, pvidrio, pespesor, pcolor, pdir, phfr, igualar; **rows/montante/franja leen el valor del 5º argumento si viene**) →
+  redibuja y, si cambian los campos, `regenMenuOpciones(id)` (helper nuevo: regenera `.config-options` y reconcilia por clave,
+  saltando `.door-sel`). Los selects de la puerta llevan clase `door-sel` y quedan FUERA del guardado/restauración por índice
+  (`selectValues` en `getAppJSON` y `savedData.selects` en `addItem`): salen del estado. **Fachada**: `cellExtra` de `puerta` agrega
+  Tipología (select) / Paneles / Montante / Franja mm / una fila por panel / Tirador dentro de un `<div data-lay data-hw data-hh>`;
+  `doorLayoutOpEl(this, op, a, b, c)` aplica la operación sobre ese JSON y `gridSetCellCfg(...,'hoja_layout', obj)` lo guarda
+  (`cellCfgFull('hoja_layout'|'tipologia')` → `gridFull`; `cellCfgDoor` aplica la tipología a la celda); `cellExtra` recibe ahora el
+  ancho real de la celda (5º parámetro `wMm`, columna × span o sub-columna de faja). `gridCeldaAItem` pasa `hoja_layout`/`tipologia`.
+  **Resumen/PDF** (`doorResumen(st, wMm, hMm)`): «Tipología: … (ajustada)» · «Hoja: P1 vidrio templado 3/8" natural (1000 × 550 mm) ·
+  P2–P4 … negro (…)» (consecutivos iguales agrupados; «mismo reparto en las 2 hojas / en el semi-fijo») · «Travesaños: 3 · Montante
+  vertical: franja izq. 30 % (300 mm)» · «Tirador: barra vertical 60 cm, color del perfil»; la fachada (`specList`) lo imprime en
+  minúscula. **Partes de fábrica**: `getPartesFabrica` (módulo) agrega «Travesaños / montantes», «Louver»/«Tubos 20x40», «Paneles
+  alucobond / chapa» solo si los lleva y quita «Vidrios» si no hay vidrio (`doorPartesExtra`); **pendiente reflejarlo en
+  `ops/partes.js` y functions (área sistema)**. **Perfilería** (`perfElemento` ventana): travesaños (ml por hoja) y montante al rol
+  del perfil; vidrio POR PANEL (n medidas, «panel P2 del semi-fijo»); alucobond/chapa/louver/tubos como accesorios en m².
+  `verify.mjs`: 9 tipologías × (1 hoja I/D, 2 hojas, semi-fijo), layout personalizado (franja der. + chapa vertical + tubos + ácido,
+  con paño adosado), lógica del editor, resumen, partes y perfilería, y 3 celdas de fachada × lado × vista (RENDER OK: 357). Probado en
+  navegador: las 4 puertas de las fotos + chapa 2 hojas blanca + vidrio/alucobond con semi-fijo, menú, pop-up de la fachada (franja
+  400 mm, P2 → chapa), resumen, recarga con el layout guardado; una puerta vieja sin layout se dibuja igual que antes (diff en Node).
 - **Oscilobatiente de 2 hojas SIN montante central = 1 OB + 1 semi-fijo batiente (usuario 2026-10-21)**: la OB de 2 hojas
   normal (`adentro_2`) lleva montante central y permite doble ventilación en modo oscilo; hay clientes que no quieren
   perfil en el centro → `apertura: 'adentro_2sf'`: una hoja oscilobatiente (`hoja_principal` = lado de la OB, vista de

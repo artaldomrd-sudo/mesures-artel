@@ -203,6 +203,14 @@
         .config-options select { width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; outline: none; background: white; color: var(--text-dark); font-family: 'Arimo'; }
 
         .pano-section { margin-top: 8px; }
+        .tip-strip { grid-column: span 2; display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px; -webkit-overflow-scrolling: touch; }
+        .tip-card { flex: 0 0 auto; width: 72px; text-align: center; font-size: 9px; line-height: 1.15; color: #445; border: 1.5px solid #dfe3e8; border-radius: 5px; padding: 4px 2px 3px; cursor: pointer; background: #fff; }
+        .tip-card.sel { border-color: var(--artal-blue); background: #e8f4f8; font-weight: bold; }
+        .tip-card svg { display: block; margin: 0 auto 2px; width: 46px; height: 72px; }
+        .door-panel-row { grid-column: span 2; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; padding: 4px 6px; background: #fff; border: 1px solid #e1e8ed; border-radius: 4px; }
+        .config-options .door-panel-row select { width: auto; flex: 1 1 120px; min-width: 0; padding: 4px 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; max-width: 100%; }
+        .door-panel-row input { flex: 0 0 76px; padding: 4px 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; }
+        .door-panel-row b { min-width: 22px; color: var(--artal-blue); }
         .pano-config-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #eef7fb; padding: 10px; border-radius: 4px; border: 1px dashed var(--artal-blue); margin-top: 6px; }
         .pano-config-options select, .pano-config-options input { width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; outline: none; background: white; color: var(--text-dark); font-family: 'Arimo'; box-sizing: border-box; }
 
@@ -611,7 +619,7 @@
             <!-- Sello de versión: lo actualiza solo el hook pre-commit de git (.git/hooks/pre-commit) en cada
                  commit que toque index.html. Sirve para saber si un dispositivo (iPad, app del Dock) ya tiene
                  el código nuevo o sigue con uno viejo. -->
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-05 01:17</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-05 01:27</div>
         </div>
     </div>
     
@@ -2180,7 +2188,22 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             perfil('Marco perimetral', 2 * A + 2 * H);
             if (hb.montante) perfil('Montante central', H);
             perfil('Hoja: verticales', 2 * H * n); perfil('Hoja: horizontales', 2 * anchos.reduce((a, b) => a + b, 0));
-            anchos.forEach((w, i) => vidrio(1, w, H, (hb.semifijo && i === 1 ? 'hoja semi-fija · ' : '') + 'medida de hoja; descuento por definir'));
+            if (t === 'door_abat' && doorLayoutActivo(st)) {
+                // Puerta con paneles (2026-12-05): travesaños / montantes suman perfil; el vidrio se pide POR PANEL; los rellenos
+                // opacos (alucobond / chapa) y el louver van como accesorios en m².
+                const L = doorLayout(st), ps = doorPaneles(L), nt = doorNTrav(L), nm = L.cols.length - 1;
+                anchos.forEach((w, hi) => {
+                    const sfTxt = hb.semifijo && hi === 1 ? ' del semi-fijo' : '';
+                    let travMm = 0; L.cols.forEach(c => { travMm += (c.filas.length - 1) * w * c.w; });
+                    if (travMm) perfil('Travesaños de hoja' + sfTxt, travMm, `${nt} travesaño${nt > 1 ? 's' : ''}`);
+                    if (nm) perfil('Montante vertical de hoja' + sfTxt, nm * H);
+                    ps.forEach(p => {
+                        const pw = w * L.cols[p.ci].w, ph = H * p.f.h, rel = doorRellenoEf(p.f, st);
+                        if (rel === 'vidrio') V.push({ n: 1, w: Math.round(pw), h: Math.round(ph), nota: `panel P${p.n}${sfTxt}; medida de hoja, descuento por definir`, tipo: [p.f.vidrio || st.vidrio, p.f.espesor || st.espesor, p.f.color_vidrio].filter(Boolean).join(' ') });
+                        else acc(`${({ alucobond: 'Panel alucobond', chapa: 'Chapa machihembrada', louvers: 'Louver', tubos2040: 'Tubos 20x40 (ventilación)' })[rel] || rel} · P${p.n}${sfTxt} (${Math.round(pw)} × ${Math.round(ph)} mm)`, (pw * ph) / 1e6, 'm²');
+                    });
+                });
+            } else anchos.forEach((w, i) => vidrio(1, w, H, (hb.semifijo && i === 1 ? 'hoja semi-fija · ' : '') + 'medida de hoja; descuento por definir'));
             const esPuerta = t === 'door_abat';
             acc(esPuerta ? 'Bisagras de puerta' : 'Bisagras de ventana', (esPuerta ? 3 : (H > 1500 ? 3 : 2)) * n);
             if (t === 'win_ob') acc('Kit oscilobatiente (cremona + compás + tijera)', hb.semifijo ? 1 : n);
@@ -2555,6 +2578,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 }
                 if ((celda === 'puerta' || celda === 'pflot' || celda === 'ventana') && o.apertura) { p.push(apMap[o.apertura] || o.apertura); if (o.apertura.includes('_1')) p.push(o.lado === 'izq' ? 'abre izq.' : 'abre der.'); else p.push('hoja principal ' + (o.hoja_principal === 'izq' ? 'izq.' : 'der.') + ' (manija)'); }
                 if (celda === 'puerta' && tieneSemifijo(o)) { const t = parseInt(o.w) || 0, sfm = parseInt(o.semifijo_ancho) || 0, sfw = sfm > 0 && t > sfm ? sfm : Math.round(t / 2); p.push(`<b>+ semi-fijo</b> de ${sfw} mm (puerta ${Math.max(0, t - sfw)} mm) · bisagras en la jamba opuesta, abre en el mismo sentido · pestillos arriba y abajo`); }
+                if (celda === 'puerta') doorResumen({ ...o, type: 'door_abat', vidrio: o.vidrio || state.vidrio || '', espesor: o.espesor || state.espesor || '', color_vidrio: state.color_vidrio || '' }, o.w, o.h).forEach(l => p.push(l.charAt(0).toLowerCase() + l.slice(1)));
                 if (celda === 'osci' && obSemifijo(o)) { const t = parseInt(o.w) || 0, sfm = parseInt(o.semifijo_ancho) || 0, sfw = sfm > 0 && t > sfm ? sfm : Math.round(t / 2); p.push(`2 hojas <b>sin montante central</b> · hoja OB ${o.hoja_principal === 'izq' ? 'izq.' : 'der.'} (manija, vista de adentro) ${Math.max(0, t - sfw)} mm + semi-fijo batiente ${sfw} mm con pestillos arriba y abajo · abiertas en batiente el hueco queda libre`); }
                 else if (celda === 'osci') p.push((o.apertura || '').includes('2') ? ('2 hojas hacia adentro · montante central (doble ventilación) · hoja principal ' + (o.hoja_principal === 'izq' ? 'izq.' : 'der.') + ' (manija, vista de adentro)') : ('abre adentro · ' + (o.lado === 'izq' ? 'abre izq.' : 'abre der.') + ' (vista de adentro)'));
                 if (isCorS(celda) && o.cor_interior) p.push('hoja int. ' + (o.cor_interior === 'D' ? 'der.' : 'izq.'));
@@ -3009,6 +3033,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                  specs.push(`Apertura: ${state.apertura.replace('_', ' ').replace('1', '1 hoja').replace('2', '2 hojas')}`);
                  if (state.apertura.includes('2')) specs.push(`Hoja principal (manija): ${(state.hoja_principal || 'der') === 'izq' ? 'Izquierda' : 'Derecha'}`);
                  if (tieneSemifijo(state)) { const t = parseInt(state.ancho) || 0, sfm = parseInt(state.semifijo_ancho) || 0, sfw = sfm > 0 && t > sfm ? sfm : Math.round(t / 2); specs.push(`<b>Semi-fijo</b> al lado de la puerta: ${sfw} mm de ancho (puerta ${Math.max(0, t - sfw)} mm) · bisagras en la jamba opuesta, abre en el mismo sentido que la puerta · pestillos arriba y abajo (sin manija)`); }
+                 if (state.type === 'door_abat') doorResumen(state).forEach(l => specs.push(l));   // tipología / paneles / travesaños / tirador (2026-12-05)
             } else {
                  let apertura = getAperturaSpec(state, state.type, state.categoria);
                  if (apertura) specs.push(apertura);
@@ -3866,7 +3891,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const notesInput = cardEl.querySelector('.notes-area');
                 
                 const selectValues = {};
-                cardEl.querySelectorAll('.config-options select').forEach((sel, idx) => { selectValues[idx] = sel.value; });
+                cardEl.querySelectorAll('.config-options select:not(.door-sel)').forEach((sel, idx) => { selectValues[idx] = sel.value; });   // mismo filtro que la restauración por índice (addItem)
 
                 data.inputsData[id] = {
                     ref: refInput ? refInput.value : '',
@@ -4537,7 +4562,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             vidrioColor = `<div style="grid-column: span 2; padding: 6px; font-size: 12px; color: var(--artal-blue); font-weight: bold; background: #e8f4f8; border-radius: 3px; border: 1px dashed var(--artal-blue); text-align: center;"> Color ${state.vidrio === 'tubos2040' ? 'Tubos' : 'Louvers'}: ${headerColor}</div>`;
         } else {
             const cv = state.color_vidrio || '';
-            vidrioColor = `<select onchange="${fn}, 'color_vidrio', this.value)"><option value="" ${cv===''?'selected':''}>-- Color del Vidrio --</option><option value="natural" ${cv==='natural'?'selected':''}>Natural / Transparente</option><option value="negro" ${cv==='negro'?'selected':''}>Negro / Transparente</option><option value="azul" ${cv==='azul'?'selected':''}>Azul / Transparente</option><option value="esmerilado" ${cv==='esmerilado'?'selected':''}>Esmerilado / Opaco</option><option value="reflectivo" ${cv==='reflectivo'?'selected':''}>Reflectivo</option></select>`;
+            vidrioColor = `<select onchange="${fn}, 'color_vidrio', this.value)"><option value="" ${cv===''?'selected':''}>-- Color del Vidrio --</option><option value="natural" ${cv==='natural'?'selected':''}>Natural / Transparente</option><option value="negro" ${cv==='negro'?'selected':''}>Negro / Transparente</option><option value="azul" ${cv==='azul'?'selected':''}>Azul / Transparente</option><option value="esmerilado" ${cv==='esmerilado'?'selected':''}>Ácido / esmerilado (opaco)</option><option value="reflectivo" ${cv==='reflectivo'?'selected':''}>Reflectivo</option></select>`;
             const ce = state.espesor || '';
             espesorHtml = `<select onchange="${fn}, 'espesor', this.value)"><option value="" ${ce===''?'selected':''}>-- Grosor Vidrio --</option><option value="10mm" ${ce==='10mm'?'selected':''}>3/8" (10mm)</option><option value="12mm" ${ce==='12mm'?'selected':''}>1/2" (12mm)</option><option value="3+3" ${ce==='3+3'?'selected':''}>3+3</option><option value="4+4" ${ce==='4+4'?'selected':''}>4+4</option><option value="5+5" ${ce==='5+5'?'selected':''}>5+5</option><option value="6+6" ${ce==='6+6'?'selected':''}>6+6</option></select>`;
         }
@@ -4643,6 +4668,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     const hp = state.hoja_principal || 'der';
                     extra += `<select onchange="${fn}, 'hoja_principal', this.value)" title="Hoja principal (lleva la manija; la otra es la secundaria con pasadores)"><option value="der" ${hp === 'der' ? 'selected' : ''}>Hoja principal: Derecha</option><option value="izq" ${hp === 'izq' ? 'selected' : ''}>Hoja principal: Izquierda</option></select>`;
                 }
+                // Puerta: tipologías (catálogo de miniaturas), reparto de la hoja (travesaños / montante), relleno por panel y tirador (2026-12-05).
+                if (type === 'door_abat' && !isCAD) extra += doorMenuHtml(id, state);
             }
             // Color de manija (correderas y galandajes) — por ahora solo Negro/Blanco (los modelos
             // de manija se agregarán más adelante cuando el usuario los defina).
@@ -5092,6 +5119,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     cardsState[id].guiaInf = false;
                     cardsState[id].cajonExtra = false;
                 }
+            } else if (type === 'door_abat') {
+                cardsState[id].tirador = 'manija';   // puerta nueva: manija con cerradura (el dibujo la muestra); tipología vidrio corrido
+                cardsState[id].tipologia = 'vidrio';
             } else if (categoria === 'plegable') {
                 cardsState[id].tipo_aluminio = 'E63';
                 cardsState[id].pleg_esquema = '330';
@@ -5398,7 +5428,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 }
             } else {
                 if (savedData.selects) {
-                    const selects = card.querySelectorAll('.config-options select');
+                    const selects = card.querySelectorAll('.config-options select:not(.door-sel)');   // los selects de la puerta con paneles salen del estado, no de este listado por índice
                     selects.forEach((sel, idx) => { if (savedData.selects[idx] !== undefined) sel.value = savedData.selects[idx]; });
                 }
             }
@@ -5415,6 +5445,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 });
             }
         }
+        if (cardsState[id].type === 'door_abat') doorDragInit(id);   // travesaños / montante arrastrables en el dibujo (nueva o restaurada)
         if (cardsState[id].locked) generateSummary(id);
         selRefresh();
         if(!forcedId) saveProgress();
@@ -5778,7 +5809,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             vidrioColorSel = `<div style="grid-column: span 2; padding: 6px; font-size: 11px; color: var(--artal-blue); font-weight: bold; background: #e8f4f8; border-radius: 3px; border: 1px dashed var(--artal-blue); text-align: center;">Color ${vt === 'tubos2040' ? 'Tubos' : 'Louvers'}: ${headerColor}</div>`;
         } else {
             espesorSel = `<select onchange="${fn}, 'espesor', this.value)"><option value="" ${ce===''?'selected':''}>-- Grosor --</option><option value="10mm" ${ce==='10mm'?'selected':''}>3/8" (10mm)</option><option value="12mm" ${ce==='12mm'?'selected':''}>1/2" (12mm)</option><option value="3+3" ${ce==='3+3'?'selected':''}>3+3</option><option value="4+4" ${ce==='4+4'?'selected':''}>4+4</option><option value="5+5" ${ce==='5+5'?'selected':''}>5+5</option><option value="6+6" ${ce==='6+6'?'selected':''}>6+6</option></select>`;
-            vidrioColorSel = `<select onchange="${fn}, 'color_vidrio', this.value)"><option value="" ${cv===''?'selected':''}>-- Color del Vidrio --</option><option value="natural" ${cv==='natural'?'selected':''}>Natural / Transparente</option><option value="negro" ${cv==='negro'?'selected':''}>Negro / Transparente</option><option value="azul" ${cv==='azul'?'selected':''}>Azul / Transparente</option><option value="esmerilado" ${cv==='esmerilado'?'selected':''}>Esmerilado / Opaco</option><option value="reflectivo" ${cv==='reflectivo'?'selected':''}>Reflectivo</option></select>`;
+            vidrioColorSel = `<select onchange="${fn}, 'color_vidrio', this.value)"><option value="" ${cv===''?'selected':''}>-- Color del Vidrio --</option><option value="natural" ${cv==='natural'?'selected':''}>Natural / Transparente</option><option value="negro" ${cv==='negro'?'selected':''}>Negro / Transparente</option><option value="azul" ${cv==='azul'?'selected':''}>Azul / Transparente</option><option value="esmerilado" ${cv==='esmerilado'?'selected':''}>Ácido / esmerilado (opaco)</option><option value="reflectivo" ${cv==='reflectivo'?'selected':''}>Reflectivo</option></select>`;
         }
         return `
             <input type="text" inputmode="numeric" value="${pano.alto || ''}" placeholder="Alto del paño (mm)" oninput="${fn}, 'alto', this.value)" style="grid-column: span 2;">
@@ -5903,6 +5934,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
 
     // Paradas del degradado según el color/tipo de vidrio (tiñe el vidrio, no el borde)
     function glassFillStops(color) {
+        if (color === 'acido') color = 'esmerilado';   // «Ácido / esmerilado (opaco)» es una sola opción (Dylan 2026-12-05)
         switch (color) {
             case 'negro': // negro / transparente (vidrio ahumado)
                 return [['0%', '#7b828a', '0.62'], ['50%', '#4a5057', '0.6'], ['100%', '#2b3036', '0.64']];
@@ -7823,7 +7855,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     }
     // Símbolo: puerta (bisagra en la jamba `puertaIzq` ? izquierda : derecha) + semi-fijo con bisagra en la jamba opuesta,
     // montante en la unión, manija en la puerta y 2 pestillos en el semi-fijo (junto a la unión, arriba y abajo).
-    function semifijoSymbol(x, y, w, h, frac, puertaIzq, dash, kmm) {
+    function semifijoSymbol(x, y, w, h, frac, puertaIzq, dash, kmm, tirador) {
         const dw = w * frac, mx = puertaIzq ? x + dw : x + w - dw;   // x de la unión puerta/semi-fijo
         const f = n => (+n).toFixed(1), d = dash ? ` stroke-dasharray="3 2"` : '';
         // MARCO DE ALUMINIO por hoja (usuario 2026-10-20, "parece una puerta solo de vidrio"): banda del perfil
@@ -7841,7 +7873,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         // Manija y pestillos del COLOR DEL ACABADO (usuario 2026-10-20: "en una puerta blanca los accesorios son blancos")
         // con contorno negro fino para que destaquen sobre el vidrio: placeholder #0A3D62 que pinta applyFinish.
         const acc = `fill="#0A3D62" stroke="#111" stroke-width="0.35" stroke-dasharray="none"`;
-        o += `<rect x="${f(manX)}" y="${f(y + h / 2 - mh / 2)}" width="${f(mw)}" height="${f(mh)}" rx="${f(mw / 2)}" ${acc}/>`;
+        if (tirador && tirador !== 'manija') o += tiradorHoja(xp, y, dw, h, puertaIzq, tirador, kmm);   // barra / pomo en la puerta, junto a la unión (2026-12-05)
+        else o += `<rect x="${f(manX)}" y="${f(y + h / 2 - mh / 2)}" width="${f(mw)}" height="${f(mh)}" rx="${f(mw / 2)}" ${acc}/>`;
         // PESTILLOS del semi-fijo (pasadores): varilla vertical que entra en el marco de arriba / de abajo + pomo
         // horizontal hacia el centro de la hoja (usuario: "que se entienda que son pestillos, parecen conectores").
         const pw = Math.max(1, mw * 0.85), ph = Math.min(h * 0.15, 10), rodX = puertaIzq ? mx + gap : mx - gap - pw;
@@ -7865,6 +7898,383 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Cerraduras de la puerta flotante (varias a la vez: piso + media luna, etc. — usuario 2026-09-30). Compat con
     // el primer formato de un solo valor `cerr_vidrio`.
     function pflotCerr(cfg) { return { luna: cfg.cerr_luna === 'si' || cfg.cerr_vidrio === 'luna', digital: cfg.cerr_digital === 'si' || cfg.cerr_vidrio === 'digital', piso: cfg.cerr_piso === 'si' || cfg.cerr_vidrio === 'piso' }; }
+    // =====================================================================================================
+    // PUERTA ABISAGRADA: RELLENOS POR PANEL, TRAVESAÑOS / MONTANTE Y CATÁLOGO DE TIPOLOGÍAS (Dylan 2026-12-05)
+    // `hoja_layout = { cols: [{ w, filas: [{ h, relleno, vidrio, espesor, color_vidrio, dir }] }] }` — w/h son
+    // FRACCIONES de la hoja (sin layout = vidrio corrido, como siempre). Rellenos: vidrio | alucobond | chapa
+    // (machihembrada: lamas horizontales o verticales, foto de Dylan) | louvers | tubos2040. Travesaños =
+    // filas − 1 por columna; montante = columnas − 1 (perfil ≈ 50 mm a escala, como el semi-fijo). El MISMO
+    // layout se aplica a cada hoja (2 hojas) y al semi-fijo. `tirador`: manija (default) | barra60 | barra120
+    // | redondo. `tipologia`: id del catálogo (informativo; el resumen dice «(ajustada)» si se editó).
+    // Los travesaños y el montante se ARRASTRAN en vivo sobre el dibujo de la tarjeta (doorDragInit).
+    // =====================================================================================================
+    const DOOR_RELLENOS = [['vidrio', 'Vidrio'], ['alucobond', 'Alucobond'], ['chapa', 'Chapa machihembrada'], ['louvers', 'Láminas de Louver'], ['tubos2040', 'Ventilación tubos 20x40']];
+    const DOOR_TIRADORES = [['manija', 'Manija (con cerradura)'], ['barra60', 'Barra vertical 60 cm'], ['barra120', 'Barra vertical 120 cm'], ['redondo', 'Tirador redondo']];
+    const DOOR_TIRADOR_TXT = { manija: 'manija', barra60: 'barra vertical 60 cm', barra120: 'barra vertical 120 cm', redondo: 'tirador redondo' };
+    const DOOR_TIPOLOGIAS = [
+        { id: 'vidrio', nombre: 'Vidrio corrido', descripcion: 'Una hoja de vidrio sin divisiones', tirador: 'manija', layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'vidrio' }] }] } },
+        { id: 'v4_tint', nombre: '4 paneles · claro + tintado', descripcion: '3 travesaños · vidrio claro arriba y 3 paneles tintados negro', tirador: 'manija', layout: { cols: [{ w: 1, filas: [{ h: 0.25, relleno: 'vidrio', color_vidrio: 'natural' }, { h: 0.25, relleno: 'vidrio', color_vidrio: 'negro' }, { h: 0.25, relleno: 'vidrio', color_vidrio: 'negro' }, { h: 0.25, relleno: 'vidrio', color_vidrio: 'negro' }] }] } },
+        { id: 'alu3_barra', nombre: 'Alucobond 3 paneles · barra 60', descripcion: '2 travesaños · 3 paneles de alucobond · barra vertical de 60 cm', tirador: 'barra60', layout: { cols: [{ w: 1, filas: [{ h: 1 / 3, relleno: 'alucobond' }, { h: 1 / 3, relleno: 'alucobond' }, { h: 1 / 3, relleno: 'alucobond' }] }] } },
+        { id: 'louver_chapa', nombre: 'Louver arriba / chapa abajo', descripcion: 'Mitad y mitad · louver arriba y chapa machihembrada abajo', tirador: 'manija', layout: { cols: [{ w: 1, filas: [{ h: 0.5, relleno: 'louvers' }, { h: 0.5, relleno: 'chapa', dir: 'h' }] }] } },
+        { id: 'franja_acido', nombre: 'Franja izq. 30 % + 3 paneles ácido', descripcion: 'Montante vertical: franja izquierda de un panel + 3 paneles de vidrio ácido', tirador: 'manija', layout: { cols: [{ w: 0.3, filas: [{ h: 1, relleno: 'vidrio', color_vidrio: 'esmerilado' }] }, { w: 0.7, filas: [{ h: 1 / 3, relleno: 'vidrio', color_vidrio: 'esmerilado' }, { h: 1 / 3, relleno: 'vidrio', color_vidrio: 'esmerilado' }, { h: 1 / 3, relleno: 'vidrio', color_vidrio: 'esmerilado' }] }] } },
+        { id: 'vidrio_alu', nombre: 'Vidrio arriba / alucobond abajo', descripcion: 'Mitad y mitad · vidrio arriba y alucobond abajo', tirador: 'manija', layout: { cols: [{ w: 1, filas: [{ h: 0.5, relleno: 'vidrio' }, { h: 0.5, relleno: 'alucobond' }] }] } },
+        { id: 'louver', nombre: 'Louver completa', descripcion: 'Toda la hoja en láminas de louver', tirador: 'manija', layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'louvers' }] }] } },
+        { id: 'alu', nombre: 'Alucobond lisa', descripcion: 'Toda la hoja en alucobond', tirador: 'manija', layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'alucobond' }] }] } },
+        { id: 'chapa', nombre: 'Chapa machihembrada', descripcion: 'Toda la hoja en chapa machihembrada horizontal (lamas que encajan una en otra)', tirador: 'barra60', layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'chapa', dir: 'h' }] }] } }
+    ];
+    const doorClone = o => JSON.parse(JSON.stringify(o));
+    const doorEspesorTxt = e => ({ '10mm': '3/8" (10mm)', '12mm': '1/2" (12mm)' }[e] || e || '');
+    // Layout NORMALIZADO (fracciones que suman 1 por columna y a lo ancho); nunca vacío. Acepta `acido` como alias de esmerilado.
+    function doorLayout(st) {
+        const raw = st && st.hoja_layout;
+        const cols = (raw && Array.isArray(raw.cols) && raw.cols.length ? raw.cols : [{ w: 1, filas: [{ h: 1, relleno: 'vidrio' }] }]).map(c => {
+            const src = Array.isArray(c.filas) && c.filas.length ? c.filas : [{ h: 1, relleno: 'vidrio' }];
+            const filas = src.map(f => ({ h: +f.h > 0 ? +f.h : 1 / src.length, relleno: DOOR_RELLENOS.some(r => r[0] === f.relleno) ? f.relleno : 'vidrio', vidrio: f.vidrio || '', espesor: f.espesor || '', color_vidrio: f.color_vidrio === 'acido' ? 'esmerilado' : (f.color_vidrio || ''), dir: f.dir === 'v' ? 'v' : 'h' }));
+            const sh = filas.reduce((a, f) => a + f.h, 0);
+            filas.forEach(f => { f.h = sh > 0 ? f.h / sh : 1 / filas.length; });
+            return { w: +c.w > 0 ? +c.w : 1 / (raw && raw.cols ? raw.cols.length : 1), filas };
+        });
+        const sw = cols.reduce((a, c) => a + c.w, 0);
+        cols.forEach(c => { c.w = sw > 0 ? c.w / sw : 1 / cols.length; });
+        return { cols };
+    }
+    function doorLayoutActivo(st) { if (!st || !st.hoja_layout) return false; const L = doorLayout(st); return L.cols.length > 1 || L.cols.some(c => c.filas.length > 1 || c.filas.some(f => f.relleno !== 'vidrio')); }
+    function doorPaneles(L) { const out = []; L.cols.forEach((c, ci) => c.filas.forEach((f, ri) => out.push({ ci, ri, f, n: out.length + 1 }))); return out; }
+    function doorNTrav(L) { return L.cols.reduce((a, c) => a + c.filas.length - 1, 0); }
+    function doorMainCol(L) { let k = 0; L.cols.forEach((c, i) => { if (c.w > L.cols[k].w + 1e-6) k = i; }); return k; }   // la columna principal = la más ancha
+    function doorMontante(L) { if (L.cols.length < 2) return ''; return doorMainCol(L) === 0 ? 'der' : 'izq'; }   // lado de la FRANJA (la columna angosta)
+    // relleno efectivo de un panel (un panel "vidrio" con el vidrio de la tarjeta en louver/tubos se dibuja como tal)
+    function doorRellenoEf(f, st) { if (f.relleno !== 'vidrio') return f.relleno; const v = f.vidrio || (st && st.vidrio) || ''; return esNoVidrio(v) ? v : 'vidrio'; }
+    function doorLayoutIgual(a, b) {
+        if (a.cols.length !== b.cols.length) return false;
+        return a.cols.every((c, i) => { const d = b.cols[i]; if (Math.abs(c.w - d.w) > 0.02 || c.filas.length !== d.filas.length) return false; return c.filas.every((f, j) => { const g = d.filas[j]; return Math.abs(f.h - g.h) <= 0.02 && f.relleno === g.relleno && (f.color_vidrio || '') === (g.color_vidrio || '') && (f.relleno !== 'chapa' || f.dir === g.dir); }); });
+    }
+    // ¿Qué tipología es? La elegida (`tipologia`) o la que coincida; `ajustada` si el layout/tirador ya no calza con ella.
+    function doorTipologiaDe(st) {
+        if (!st) return { tip: null, ajustada: false };
+        const L = doorLayout(st), tir = st.tirador || 'manija';
+        const calza = t => doorLayoutIgual(doorLayout({ hoja_layout: t.layout }), L) && (t.tirador || 'manija') === tir;
+        const elegida = DOOR_TIPOLOGIAS.find(t => t.id === st.tipologia);
+        if (elegida) return { tip: elegida, ajustada: !calza(elegida) };
+        if (!doorLayoutActivo(st)) return { tip: null, ajustada: false };
+        const auto = DOOR_TIPOLOGIAS.find(calza);
+        return { tip: auto || null, ajustada: false };
+    }
+    function doorAplicarTipologia(st, tipId) { const t = DOOR_TIPOLOGIAS.find(x => x.id === tipId); if (!t || !st) return false; st.tipologia = t.id; st.hoja_layout = doorClone(t.layout); st.tirador = t.tirador || 'manija'; return true; }
+    // ancho / alto en mm de UNA hoja: 2 hojas = mitad; con semi-fijo = la puerta (el semi-fijo usa el mismo reparto)
+    function doorHojaMm(st, wMm, hMm) {
+        const A = parseInt(wMm !== undefined && wMm !== null ? wMm : st.ancho) || 0, H = parseInt(hMm !== undefined && hMm !== null ? hMm : st.alto) || 0;
+        const two = String(st.apertura || '').includes('2');
+        let w = two ? A / 2 : A;
+        if (!two && tieneSemifijo(st)) w = A * semifijoFrac(st, A);
+        return { w, h: H };
+    }
+    // Operaciones del editor (menú de la tarjeta y pop-up de la fachada) sobre un layout normalizado. Devuelve true si
+    // cambia qué campos se muestran (hay que regenerar el menú).
+    function doorLayoutOp(L, op, a, b, c) {
+        if ((op === 'rows' || op === 'montante' || op === 'franja') && c !== undefined && c !== null) b = c;   // llamados con (ci, null, valor) desde el menú / pop-up
+        const eq = col => { col.filas.forEach(f => { f.h = 1 / col.filas.length; }); };
+        if (op === 'rows') {
+            const col = L.cols[a]; if (!col) return false;
+            const n = Math.max(1, Math.min(6, parseInt(b) || 1));
+            while (col.filas.length > n) col.filas.pop();
+            while (col.filas.length < n) col.filas.push(doorClone(col.filas[col.filas.length - 1]));
+            eq(col); return true;
+        }
+        if (op === 'montante') {
+            const main = L.cols[doorMainCol(L)];
+            if (!b) { L.cols = [{ w: 1, filas: main.filas }]; return true; }
+            const cur = doorMontante(L);
+            let franja = L.cols.length > 1 ? L.cols[doorMainCol(L) === 0 ? 1 : 0] : { w: 0.3, filas: [{ ...doorClone(main.filas[0]), h: 1 }] };
+            if (L.cols.length < 2) { main.w = 0.7; } else if (cur === b) return false;
+            L.cols = b === 'izq' ? [franja, main] : [main, franja];
+            return true;
+        }
+        if (op === 'franja') {   // ancho de la franja (fracción ya calculada por el llamador)
+            if (L.cols.length < 2) return false; const fi = doorMontante(L) === 'izq' ? 0 : 1, fr = Math.max(0.1, Math.min(0.9, +b || 0.3));
+            L.cols[fi].w = fr; L.cols[1 - fi].w = 1 - fr; return false;
+        }
+        const col = L.cols[a], f = col && col.filas[b];
+        if (!f) return false;
+        if (op === 'prelleno') { f.relleno = DOOR_RELLENOS.some(r => r[0] === c) ? c : 'vidrio'; if (f.relleno !== 'vidrio') { f.vidrio = ''; f.espesor = ''; f.color_vidrio = ''; } return true; }
+        if (op === 'pvidrio') { f.vidrio = c || ''; return true; }
+        if (op === 'pespesor') { f.espesor = c || ''; if (['3+3', '4+4', '5+5', '6+6'].includes(c)) f.vidrio = 'laminado'; else if (['10mm', '12mm'].includes(c)) f.vidrio = 'templado'; return false; }
+        if (op === 'pcolor') { f.color_vidrio = c === 'acido' ? 'esmerilado' : (c || ''); return false; }
+        if (op === 'pdir') { f.dir = c === 'v' ? 'v' : 'h'; return false; }
+        if (op === 'phfr') {   // alto de UN panel como fracción (el resto de la columna se reparte proporcionalmente)
+            if (col.filas.length < 2) return false;
+            const fr = Math.max(0.05, Math.min(0.95, +c || 0)); if (!fr) return false;
+            const resto = col.filas.reduce((s, g, i) => s + (i === b ? 0 : g.h), 0);
+            col.filas.forEach((g, i) => { g.h = i === b ? fr : (resto > 0 ? g.h / resto * (1 - fr) : (1 - fr) / (col.filas.length - 1)); });
+            return false;
+        }
+        if (op === 'igualar') { const p0 = L.cols[0].filas[0]; L.cols.forEach(cc => cc.filas.forEach(g => { g.relleno = p0.relleno; g.vidrio = p0.vidrio; g.espesor = p0.espesor; g.color_vidrio = p0.color_vidrio; g.dir = p0.dir; })); return true; }
+        return false;
+    }
+    function doorRound(L) { L.cols.forEach(c => { c.w = Math.round(c.w * 1000) / 1000; c.filas.forEach(f => { f.h = Math.round(f.h * 1000) / 1000; }); }); return L; }
+
+    // ---- DIBUJO ----------------------------------------------------------------------------------------
+    // Gradientes extra para los paneles de vidrio con un color distinto al base del ítem (`glass-${uid}`).
+    function doorGlassDefsExtra(uid, L, base) {
+        const cols = new Set();
+        doorPaneles(L).forEach(p => { if (p.f.relleno === 'vidrio' && p.f.color_vidrio && p.f.color_vidrio !== base) cols.add(p.f.color_vidrio); });
+        if (!cols.size) return '';
+        return '<defs>' + [...cols].map(c => `<linearGradient id="glass-${uid}-${c}" x1="0%" y1="0%" x2="100%" y2="100%">${glassFillStops(c).map(s => `<stop offset="${s[0]}" stop-color="${s[1]}" stop-opacity="${s[2]}"/>`).join('')}</linearGradient>`).join('') + '</defs>';
+    }
+    // Panel de ALUCOBOND: compuesto liso del color del acabado (placeholder #0A3D62) con un brillo diagonal suave.
+    function alucobondPanel(uid, x, y, w, h) {
+        const f = n => (+n).toFixed(2);
+        let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="#0A3D62" stroke="none"/>`;
+        const x1 = x + w * 0.12, x2 = x + w * 0.22, sk = w * 0.25;
+        s += `<polygon points="${f(x1)},${f(y + h)} ${f(x2)},${f(y + h)} ${f(x2 + sk)},${f(y)} ${f(x1 + sk)},${f(y)}" fill="#ffffff" fill-opacity="0.13" stroke="none"/>`;
+        s += `<rect x="${f(x + 0.9)}" y="${f(y + 0.9)}" width="${f(Math.max(0, w - 1.8))}" height="${f(Math.max(0, h - 1.8))}" fill="none" stroke="#0d3f5f" stroke-width="0.4"/>`;
+        return s;
+    }
+    // Panel de CHAPA MACHIHEMBRADA (foto de Dylan 2026-12-05: lamas de ≈ 100 mm que encajan una en otra, con ranura
+    // en cada unión): lamas horizontales (`dir 'h'`) o verticales (`'v'`), del color del acabado; sin brillo.
+    function chapaPanel(uid, x, y, w, h, dir, kmm) {
+        const f = n => (+n).toFixed(2), vert = dir === 'v';
+        let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="#0A3D62" stroke="none"/>`;
+        const largo = vert ? w : h;
+        const pitch = kmm ? Math.max(1.6, 100 * kmm) : Math.max(1.6, largo / 8);
+        for (let p = (vert ? x : y) + pitch; p < (vert ? x + w : y + h) - 0.5; p += pitch) {
+            s += vert
+                ? `<line x1="${f(p)}" y1="${f(y)}" x2="${f(p)}" y2="${f(y + h)}" stroke="#0d3f5f" stroke-width="0.55"/><line x1="${f(p + 0.55)}" y1="${f(y)}" x2="${f(p + 0.55)}" y2="${f(y + h)}" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.4"/>`
+                : `<line x1="${f(x)}" y1="${f(p)}" x2="${f(x + w)}" y2="${f(p)}" stroke="#0d3f5f" stroke-width="0.55"/><line x1="${f(x)}" y1="${f(p + 0.55)}" x2="${f(x + w)}" y2="${f(p + 0.55)}" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.4"/>`;
+        }
+        s += `<rect x="${f(x + 0.9)}" y="${f(y + 0.9)}" width="${f(Math.max(0, w - 1.8))}" height="${f(Math.max(0, h - 1.8))}" fill="none" stroke="#0d3f5f" stroke-width="0.4"/>`;
+        return s;
+    }
+    // UNA hoja con paneles: celdas (relleno) + travesaños / montantes (perfil ≈ 50 mm) + marco perimetral de la hoja
+    // (misma doble línea que extrudedPanel). opts: { kmm, hMm, base, handles (rects arrastrables), espejo }.
+    function hojaPaneles(uid, bx, by, bw, bh, L, st, opts) {
+        opts = opts || {}; L = L || doorLayout(st); st = st || {};
+        if (opts.espejo && L.cols.length > 1) L = { cols: L.cols.slice().reverse() };
+        const f = n => (+n).toFixed(2), kmm = opts.kmm || 0, n = L.cols.length;
+        const t = kmm ? Math.max(1.2, Math.min(50 * kmm, Math.min(bw, bh) * 0.08)) : Math.max(1.2, Math.min(bw, bh) * 0.05);
+        const base = opts.base || st.color_vidrio || 'natural';
+        let s = doorGlassDefsExtra(uid, L, base), bands = '', handles = '';
+        const hz = Math.max(t, 3);   // zona de agarre
+        let x = bx;
+        L.cols.forEach((c, ci) => {
+            const cw = bw * c.w, ci0 = opts.espejo ? n - 1 - ci : ci;
+            let y = by;
+            c.filas.forEach((fl, ri) => {
+                const ch = bh * fl.h, rel = doorRellenoEf(fl, st);
+                if (rel === 'louvers') s += louverPanel(uid, x, y, cw, ch);
+                else if (rel === 'tubos2040') s += tubosPanel(uid, x, y, cw, ch, opts.hMm ? opts.hMm * fl.h : 0);
+                else if (rel === 'alucobond') s += alucobondPanel(uid, x, y, cw, ch);
+                else if (rel === 'chapa') s += chapaPanel(uid, x, y, cw, ch, fl.dir, kmm);
+                else {
+                    const col = fl.color_vidrio || base, gid = col === base ? `glass-${uid}` : `glass-${uid}-${col}`;
+                    s += `<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(ch)}" fill="url(#${gid})" stroke="none"/>` + glassReflection(x, y, cw, ch) + `<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(ch)}" fill="none" stroke="#1c5a85" stroke-width="0.6"/>`;
+                }
+                if (ri < c.filas.length - 1) {
+                    const ty = y + ch;
+                    bands += `<rect x="${f(x)}" y="${f(ty - t / 2)}" width="${f(cw)}" height="${f(t)}" fill="#0A3D62" stroke="#0d3f5f" stroke-width="0.4" stroke-dasharray="none"/>`;
+                    if (opts.handles) handles += `<rect class="door-drag" data-k="h" data-c="${ci0}" data-r="${ri}" data-x0="${f(bx)}" data-y0="${f(by)}" data-w="${f(bw)}" data-h="${f(bh)}" x="${f(x)}" y="${f(ty - hz)}" width="${f(cw)}" height="${f(2 * hz)}" fill="none" stroke="none" pointer-events="all" style="cursor:ns-resize;touch-action:none;"/>`;
+                }
+                y += ch;
+            });
+            if (ci < n - 1) {
+                const mx = x + cw;
+                bands += `<rect x="${f(mx - t / 2)}" y="${f(by)}" width="${f(t)}" height="${f(bh)}" fill="#0A3D62" stroke="#0d3f5f" stroke-width="0.4" stroke-dasharray="none"/>`;
+                if (opts.handles) handles += `<rect class="door-drag" data-k="v" data-c="${ci}" data-esp="${opts.espejo ? 1 : 0}" data-x0="${f(bx)}" data-y0="${f(by)}" data-w="${f(bw)}" data-h="${f(bh)}" x="${f(mx - hz)}" y="${f(by)}" width="${f(2 * hz)}" height="${f(bh)}" fill="none" stroke="none" pointer-events="all" style="cursor:ew-resize;touch-action:none;"/>`;
+            }
+            x += cw;
+        });
+        s += bands;
+        s += `<rect x="${f(bx)}" y="${f(by)}" width="${f(bw)}" height="${f(bh)}" fill="none" stroke="#0A3D62" stroke-width="1.4"/>`;
+        const p = 1.7;
+        s += `<rect x="${f(bx + p)}" y="${f(by + p)}" width="${f(bw - 2 * p)}" height="${f(bh - 2 * p)}" fill="none" stroke="#1c5a85" stroke-width="0.7"/>`;
+        return s + handles;
+    }
+    // Todas las hojas de la puerta (1, 2, o puerta + semi-fijo) con el layout. `r` = rect del conjunto [x, y, w, h].
+    // opts: { anchoMm, altoMm, base, handles, espejo, puertaIzq }.
+    function doorHojasSVG(uid, st, r, opts) {
+        opts = opts || {};
+        const [bx, by, bw, bh] = r, L = doorLayout(st), two = String(st.apertura || '').includes('2');
+        const A = parseInt(opts.anchoMm !== undefined ? opts.anchoMm : st.ancho) || 0, H = parseInt(opts.altoMm !== undefined ? opts.altoMm : st.alto) || 0;
+        const o = { kmm: A > 0 ? bw / A : 0, hMm: H, base: opts.base, handles: opts.handles, espejo: opts.espejo };
+        if (two) return hojaPaneles(uid, bx, by, bw / 2, bh, L, st, o) + hojaPaneles(uid, bx + bw / 2, by, bw / 2, bh, L, st, o);
+        if (tieneSemifijo(st)) {
+            const dw = bw * semifijoFrac(st, A), pIzq = opts.puertaIzq !== false;
+            return pIzq ? hojaPaneles(uid, bx, by, dw, bh, L, st, o) + hojaPaneles(uid, bx + dw, by, bw - dw, bh, L, st, o)
+                : hojaPaneles(uid, bx, by, bw - dw, bh, L, st, o) + hojaPaneles(uid, bx + bw - dw, by, dw, bh, L, st, o);
+        }
+        return hojaPaneles(uid, bx, by, bw, bh, L, st, o);
+    }
+    // Tirador de la hoja pegado al borde `enDer` (true = borde derecho): manija (como manijaPrincipal), barra vertical
+    // 60/120 cm × 25 mm o pomo redondo Ø 50 — color del acabado + contorno negro fino (usuario 2026-10-20).
+    function tiradorHoja(x, y, w, h, enDer, tipo, kmm) {
+        const f = n => (+n).toFixed(1), acc = `fill="#0A3D62" stroke="#111" stroke-width="0.35" stroke-dasharray="none"`;
+        const t = kmm ? Math.max(1.2, Math.min(50 * kmm, h * 0.07)) : Math.max(1.2, Math.min(w, h) * 0.05);
+        const gap = t + Math.min(w * 0.03, 1.5), cy = y + h / 2;
+        tipo = tipo || 'manija';
+        if (tipo === 'redondo') { const r = kmm ? Math.max(1.4, 25 * kmm) : Math.max(1.4, Math.min(w, h) * 0.045), cx = enDer ? x + w - gap - r : x + gap + r; return `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" ${acc}/>`; }
+        if (tipo === 'barra60' || tipo === 'barra120') {
+            const mm = tipo === 'barra60' ? 600 : 1200, bh = kmm ? Math.min(h * 0.9, mm * kmm) : h * (tipo === 'barra60' ? 0.28 : 0.55), bw = kmm ? Math.max(1, 25 * kmm) : Math.max(1, Math.min(w, h) * 0.03), off = kmm ? Math.max(gap, 70 * kmm) : gap;
+            const bx = enDer ? x + w - off - bw : x + off;
+            return `<rect x="${f(bx)}" y="${f(cy - bh / 2)}" width="${f(bw)}" height="${f(bh)}" rx="${f(bw / 2)}" ${acc}/>`;
+        }
+        const mw = Math.max(1.1, Math.min(w, h) * 0.035), mh = Math.min(h * 0.16, 9), mx = enDer ? x + w - gap - mw : x + gap;
+        return `<rect x="${f(mx)}" y="${f(cy - mh / 2)}" width="${f(mw)}" height="${f(mh)}" rx="${f(mw / 2)}" ${acc}/>`;
+    }
+
+    // ---- RESUMEN / PARTES ---------------------------------------------------------------------------------
+    function doorRellenoTxt(fl, st, base) {
+        const rel = doorRellenoEf(fl, st);
+        if (rel === 'vidrio') { const v = fl.vidrio || st.vidrio || ''; const col = fl.color_vidrio || base || ''; return ['vidrio', v || '<span style="color:#c0392b;">sin especificar</span>', doorEspesorTxt(fl.espesor || st.espesor || ''), col === 'esmerilado' ? 'ácido / esmerilado' : col].filter(Boolean).join(' '); }
+        return ({ alucobond: 'alucobond', chapa: 'chapa machihembrada ' + (fl.dir === 'v' ? 'vertical' : 'horizontal'), louvers: 'láminas de louver', tubos2040: 'ventilación tubos 20x40' })[rel] || rel;
+    }
+    // Líneas del resumen/PDF: tipología, paneles (agrupa consecutivos iguales con su medida), travesaños/montante, tirador.
+    function doorResumen(st, wMm, hMm) {
+        const out = [];
+        if (!st) return out;
+        const activo = doorLayoutActivo(st), tp = doorTipologiaDe(st);
+        if (!activo && (!st.tirador || st.tirador === 'manija')) return out;
+        const L = doorLayout(st), hoja = doorHojaMm(st, wMm, hMm);
+        if (tp.tip) out.push(`Tipología: <b>${tp.tip.nombre}</b>${tp.ajustada ? ' (ajustada)' : ''}`);
+        if (activo) {
+            const grupos = [];
+            doorPaneles(L).forEach(p => {
+                const txt = doorRellenoTxt(p.f, st, st.color_vidrio), mm = hoja.h ? Math.round(hoja.h * p.f.h) : 0, wm = hoja.w ? Math.round(hoja.w * L.cols[p.ci].w) : 0;
+                const g = grupos[grupos.length - 1];
+                if (g && g.txt === txt && g.mm === mm && g.wm === wm && g.ci === p.ci) g.hasta = p.n; else grupos.push({ txt, mm, wm, ci: p.ci, desde: p.n, hasta: p.n });
+            });
+            const two = String(st.apertura || '').includes('2');
+            out.push('Hoja: ' + grupos.map(g => `<b>P${g.desde}${g.hasta > g.desde ? '–P' + g.hasta : ''}</b> ${g.txt}${g.mm && g.wm ? ` (${g.wm} × ${g.mm} mm)` : ''}`).join(' · ') + (two ? ' · mismo reparto en las 2 hojas' : tieneSemifijo(st) ? ' · mismo reparto en el semi-fijo' : ''));
+            const nt = doorNTrav(L), nm = L.cols.length - 1, partes = [];
+            if (nt) partes.push(`Travesaños: <b>${nt}</b>${two ? ' por hoja' : ''}`);
+            if (nm === 1) { const fw = Math.min(L.cols[0].w, L.cols[1].w); partes.push(`Montante vertical: franja ${doorMontante(L) === 'izq' ? 'izq.' : 'der.'} ${Math.round(fw * 100)} %${hoja.w ? ` (${Math.round(hoja.w * fw)} mm)` : ''}`); }
+            else if (nm > 1) partes.push(`Montantes verticales: ${nm}`);
+            if (partes.length) out.push(partes.join(' · '));
+        }
+        if (st.tirador && st.tirador !== 'manija') out.push(`Tirador: ${DOOR_TIRADOR_TXT[st.tirador] || st.tirador}, color del perfil`);
+        return out;
+    }
+    // Qué partes extra lleva una puerta con paneles (para las partes de fábrica): travesaños, louver/tubos, paneles opacos.
+    function doorPartesExtra(st) {
+        if (!st || st.type !== 'door_abat' || !doorLayoutActivo(st)) return null;
+        const L = doorLayout(st), rel = doorPaneles(L).map(p => doorRellenoEf(p.f, st));
+        return { trav: doorNTrav(L) + L.cols.length - 1 > 0, louver: rel.includes('louvers'), tubos: rel.includes('tubos2040'), paneles: rel.some(r => r === 'alucobond' || r === 'chapa'), vidrios: rel.includes('vidrio') };
+    }
+
+    // ---- MENÚ (tarjeta suelta) --------------------------------------------------------------------------
+    // Miniatura de una tipología dibujada con el MISMO motor (sin fotos), con el acabado de la tarjeta.
+    function doorTipMiniSVG(tip, st) {
+        const uid = 'tm' + tip.id, L = doorLayout({ hoja_layout: tip.layout });
+        const mini = { ...(st || {}), hoja_layout: tip.layout, tirador: tip.tirador, apertura: 'adentro_1', semifijo: '', vidrio: st && st.vidrio && !esNoVidrio(st.vidrio) ? st.vidrio : 'templado' };
+        let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 72" width="46" height="72" style="stroke:#0A3D62;fill:none;stroke-linecap:round;stroke-linejoin:round;">` + glassDefs(uid, (st && st.color_vidrio) || 'natural') + `<style>path,rect,line,circle{vector-effect:non-scaling-stroke;stroke-width:1.1px}</style>`;
+        s += hojaPaneles(uid, 3, 3, 40, 66, L, mini, { kmm: 40 / 900, hMm: 2100, base: (st && st.color_vidrio) || 'natural' });
+        s += tiradorHoja(3, 3, 40, 66, true, tip.tirador, 40 / 900);
+        s += '</svg>';
+        return applyFinish(s, st && st.color_perfil, st && st.color_ral);
+    }
+    function doorMenuHtml(id, st) {
+        const L = doorLayout(st), tp = doorTipologiaDe(st), mainCi = doorMainCol(L), hoja = doorHojaMm(st), mo = doorMontante(L);
+        const u = (op, a, b) => `doorUI(${id},'${op}',${a === undefined ? 'null' : a},${b === undefined ? 'null' : b},this.value)`;
+        const selOpts = (opts, cur) => opts.map(([v, l]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`).join('');
+        let h = `<div class="tip-strip" title="Toca una tipología: rellena el reparto de la hoja, los rellenos y el tirador">${DOOR_TIPOLOGIAS.map(t => `<div class="tip-card ${tp.tip && tp.tip.id === t.id ? 'sel' : ''}" onclick="doorUI(${id},'tipologia',null,null,'${t.id}')" title="${t.descripcion}">${doorTipMiniSVG(t, st)}${t.nombre}${tp.tip && tp.tip.id === t.id && tp.ajustada ? ' (ajustada)' : ''}</div>`).join('')}</div>`;
+        const rowsOpts = [[1, 'Sin travesaños (1 panel)'], [2, '2 paneles (1 travesaño)'], [3, '3 paneles (2 travesaños)'], [4, '4 paneles (3 travesaños)'], [5, '5 paneles (4 travesaños)'], [6, '6 paneles (5 travesaños)']];
+        h += `<select class="door-sel" onchange="${u('rows', mainCi)}" title="Cuántos paneles apilados lleva la hoja (travesaños horizontales). Luego puedes mover cada travesaño arrastrándolo en el dibujo">${selOpts(rowsOpts, L.cols[mainCi].filas.length)}</select>`;
+        h += `<select class="door-sel" onchange="${u('montante')}" title="Montante vertical: una franja angosta de un solo panel a un lado (30 % por defecto; se puede escribir en mm o arrastrar en el dibujo)">${selOpts([['', 'Sin montante vertical'], ['izq', 'Montante: franja izq. (un panel; 30 % por defecto)'], ['der', 'Montante: franja der. (un panel; 30 % por defecto)']], mo)}</select>`;
+        if (mo) { const fi = mo === 'izq' ? 0 : 1, fw = L.cols[fi].w; h += `<input type="number" inputmode="numeric" min="0" step="5" class="door-sel" value="${hoja.w ? Math.round(hoja.w * fw) : ''}" placeholder="Ancho franja (mm) · ${Math.round(fw * 100)} %" title="Ancho de la franja del montante en mm (hoja de ${Math.round(hoja.w) || '?'} mm)" onchange="${u('franjaMm')}" style="padding:5px; border:1px solid #ccc; border-radius:3px; font-size:11px;"><div style="font-size:10.5px;color:#667;align-self:center;">Franja ${mo === 'izq' ? 'izquierda' : 'derecha'}: ${Math.round(fw * 100)} % de la hoja${hoja.w ? ` (${Math.round(hoja.w * fw)} de ${Math.round(hoja.w)} mm)` : ''}</div>`; }
+        const VID = [['', 'Vidrio: el de la tarjeta'], ['templado', 'Vidrio Templado'], ['laminado', 'Vidrio Laminado'], ['louvers', 'Láminas de Louver'], ['tubos2040', 'Ventilación tubos 20x40']];
+        const ESPo = [['', 'Grosor: el de la tarjeta'], ['10mm', '3/8" (10mm)'], ['12mm', '1/2" (12mm)'], ['3+3', '3+3'], ['4+4', '4+4'], ['5+5', '5+5'], ['6+6', '6+6']];
+        const COL = [['', 'Color: el de la tarjeta'], ['natural', 'Natural / Transparente'], ['negro', 'Negro / Transparente'], ['azul', 'Azul / Transparente'], ['esmerilado', 'Ácido / esmerilado (opaco)'], ['reflectivo', 'Reflectivo']];
+        doorPaneles(L).forEach(p => {
+            const col = L.cols[p.ci], f = p.f, enFranja = L.cols.length > 1 && p.ci !== mainCi;
+            let r = `<div class="door-panel-row"><b>P${p.n}</b>${enFranja ? '<span style="color:#889;">franja</span>' : ''}<select class="door-sel" onchange="${u('prelleno', p.ci, p.ri)}" title="Relleno del panel">${selOpts(DOOR_RELLENOS, f.relleno)}</select>`;
+            if (f.relleno === 'vidrio') {
+                r += `<select class="door-sel" onchange="${u('pvidrio', p.ci, p.ri)}">${selOpts(VID, f.vidrio)}</select>`;
+                if (!esNoVidrio(f.vidrio)) r += `<select class="door-sel" onchange="${u('pespesor', p.ci, p.ri)}">${selOpts(ESPo, f.espesor)}</select><select class="door-sel" onchange="${u('pcolor', p.ci, p.ri)}">${selOpts(COL, f.color_vidrio)}</select>`;
+            } else if (f.relleno === 'chapa') r += `<select class="door-sel" onchange="${u('pdir', p.ci, p.ri)}" title="Sentido de las lamas de la chapa">${selOpts([['h', 'Lamas horizontales'], ['v', 'Lamas verticales']], f.dir)}</select>`;
+            if (col.filas.length > 1) r += `<input type="number" inputmode="numeric" min="0" step="5" class="door-sel" value="${hoja.h ? Math.round(hoja.h * f.h) : ''}" placeholder="H mm" title="Alto del panel en mm (${Math.round(f.h * 100)} % de la hoja); vacío = iguales. También se arrastra el travesaño en el dibujo" onchange="${u('phmm', p.ci, p.ri)}" style="width:76px;">`;
+            h += r + '</div>';
+        });
+        const nCeldas = doorPaneles(L).length;
+        h += `<div style="grid-column: span 2; display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:10.5px; color:#667;">${nCeldas > 1 ? `<button type="button" class="toggle-btn small" style="flex:0 0 auto;" onclick="doorUI(${id},'igualar',null,null,'')">⟲ Igual para todos los paneles</button>` : ''}${nCeldas > 1 || L.cols.length > 1 ? '<span>✋ Arrastra un travesaño o el montante en el dibujo para moverlo</span>' : ''}</div>`;
+        h += `<select class="door-sel" onchange="${u('tirador')}" title="Tirador de la hoja (del color del perfil)">${selOpts(DOOR_TIRADORES, st.tirador || 'manija')}</select>`;
+        return h;
+    }
+    // Regenera el menú de opciones de una tarjeta desde su estado (mismo patrón que usa updateState).
+    function regenMenuOpciones(id) {
+        const st = cardsState[id]; if (!st) return;
+        const oc = document.getElementById('options-' + id); if (!oc) return;
+        oc.innerHTML = getMenuOpciones(id, st.categoria, st.type, false);
+        oc.querySelectorAll('select:not(.door-sel)').forEach(sel => {
+            const m = (sel.getAttribute('onchange') || '').match(/,\s*'([^']+)'\s*,/);
+            if (m && m[1] && st[m[1]] !== undefined) sel.value = st[m[1]];
+        });
+    }
+    window.doorUI = function (id, op, a, b, v) {
+        const st = cardsState[id]; if (!st) return;
+        let regen = false;
+        if (op === 'tipologia') { regen = doorAplicarTipologia(st, v); }
+        else if (op === 'tirador') { st.tirador = v || 'manija'; }
+        else {
+            const L = doorLayout(st), hoja = doorHojaMm(st);
+            if (op === 'franjaMm') { const mm = parseInt(v) || 0; if (mm > 0 && hoja.w > mm) regen = doorLayoutOp(L, 'franja', null, mm / hoja.w); else if (!mm) regen = doorLayoutOp(L, 'franja', null, 0.3); }
+            else if (op === 'phmm') { const mm = parseInt(v) || 0; if (mm > 0 && hoja.h > mm) regen = doorLayoutOp(L, 'phfr', a, b, mm / hoja.h); else if (!mm) { const col = L.cols[a]; if (col) col.filas.forEach(f => { f.h = 1 / col.filas.length; }); } }
+            else regen = doorLayoutOp(L, op, a, b, v);
+            st.hoja_layout = doorRound(L);
+        }
+        const sc = document.getElementById('schematic-' + id);
+        if (sc) sc.innerHTML = renderSVG(id);
+        adaptDrawingToContent(id);
+        if (regen || op === 'tipologia' || op === 'franjaMm' || op === 'phmm') regenMenuOpciones(id);
+        saveProgress();
+    };
+    // Arrastre en vivo de travesaños (↕) y del montante (↔) sobre el dibujo de la tarjeta: los rects `.door-drag`
+    // que emite hojaPaneles llevan el rect de su hoja; la posición del puntero se pasa a coordenadas locales con la
+    // CTM capturada al empezar (vale también dentro del espejo 'D' y del paño adosado). El contenedor conserva la
+    // captura del puntero aunque el SVG se redibuje en cada movimiento.
+    function doorDragInit(id) {
+        const area = document.getElementById('schematic-' + id);
+        if (!area || area.__doorDrag) return; area.__doorDrag = true;
+        let drag = null;
+        area.addEventListener('pointerdown', e => {
+            const h = e.target && e.target.closest ? e.target.closest('.door-drag') : null; if (!h) return;
+            const st = cardsState[id]; if (!st || st.locked) return;
+            const ctm = h.getScreenCTM(); if (!ctm) return;
+            drag = { inv: ctm.inverse(), k: h.dataset.k, c: +h.dataset.c, r: +h.dataset.r, esp: h.dataset.esp === '1', x0: +h.dataset.x0, y0: +h.dataset.y0, w: +h.dataset.w, h: +h.dataset.h, pid: e.pointerId };
+            try { area.setPointerCapture(e.pointerId); } catch (_) { }
+            e.preventDefault();
+        });
+        area.addEventListener('pointermove', e => {
+            if (!drag || e.pointerId !== drag.pid) return;
+            const st = cardsState[id]; if (!st) return;
+            const L = doorLayout(st), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(drag.inv);
+            if (drag.k === 'h') {
+                const c = L.cols[drag.c]; if (!c || !c.filas[drag.r + 1]) return;
+                const prev = c.filas.slice(0, drag.r).reduce((a, f) => a + f.h, 0), tot = c.filas[drag.r].h + c.filas[drag.r + 1].h;
+                const fr = Math.max(0.06, Math.min(tot - 0.06, (p.y - drag.y0) / drag.h - prev));
+                c.filas[drag.r].h = fr; c.filas[drag.r + 1].h = tot - fr;
+            } else {
+                const n = L.cols.length, cols = drag.esp ? L.cols.slice().reverse() : L.cols;   // orden dibujado
+                const a = cols[drag.c], b = cols[drag.c + 1]; if (!a || !b) return;
+                const prev = cols.slice(0, drag.c).reduce((s, c) => s + c.w, 0), tot = a.w + b.w;
+                const fr = Math.max(0.1, Math.min(tot - 0.1, (p.x - drag.x0) / drag.w - prev));
+                a.w = fr; b.w = tot - fr;
+                if (n < 2) return;
+            }
+            st.hoja_layout = L;
+            area.innerHTML = renderSVG(id);
+        });
+        const end = e => { if (!drag || e.pointerId !== drag.pid) return; drag = null; const st = cardsState[id]; if (st && st.hoja_layout) st.hoja_layout = doorRound(doorLayout(st)); regenMenuOpciones(id); saveProgress(); };
+        area.addEventListener('pointerup', end); area.addEventListener('pointercancel', end);
+    }
+    // Pop-up de la fachada: aplica una operación sobre el layout guardado en `data-lay` del contenedor del select.
+    window.doorLayoutOpEl = function (el, op, a, b, c) {
+        const box = el && el.closest ? el.closest('[data-lay]') : null;
+        let L; try { L = doorLayout({ hoja_layout: JSON.parse(box ? box.getAttribute('data-lay') : '{}') }); } catch (_) { L = doorLayout({}); }
+        const hoja = box ? { w: +box.getAttribute('data-hw') || 0, h: +box.getAttribute('data-hh') || 0 } : { w: 0, h: 0 };
+        if (op === 'franjaMm') { const mm = parseInt(c) || 0; doorLayoutOp(L, 'franja', null, mm > 0 && hoja.w > mm ? mm / hoja.w : 0.3); }
+        else if (op === 'phmm') { const mm = parseInt(c) || 0; if (mm > 0 && hoja.h > mm) doorLayoutOp(L, 'phfr', a, b, mm / hoja.h); else { const col = L.cols[a]; if (col) col.filas.forEach(f => { f.h = 1 / col.filas.length; }); } }
+        else doorLayoutOp(L, op, a, b, c);
+        return doorRound(L);
+    };
     function gridCell(uid, x, y, w, h, celda, cfg, gv) {
         celda = celda || 'pf'; cfg = cfg || {};
         if (celda === 'vacio') return wallBlock(uid, x, y, w, h);
@@ -7874,6 +8284,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (celda === 'louvers') return louverPanel(uid, x, y, w, h);
         if (celda === 'fus') return '';   // hueco de una fusión: lo dibuja el módulo maestro (span) a lo ancho
         let s = cv === 'louvers' ? louverPanel(uid, x, y, w, h) : cv === 'tubos2040' ? tubosPanel(uid, x, y, w, h, parseInt(cfg.h) || 0) : extrudedPanel(uid, x, y, w, h);   // vidrio/louver/tubos + marco 2D (tubos a escala real con el alto en mm)
+        // Puerta con paneles / travesaños / montante (2026-12-05): cada hoja (y el semi-fijo) con el reparto de `hoja_layout`.
+        if (celda === 'puerta' && doorLayoutActivo(cfg)) s = doorHojasSVG(uid, { ...cfg, vidrio: cv, color_vidrio: gridCell.colorVidrio || 'natural' }, [x, y, w, h], { anchoMm: cfg.w, altoMm: cfg.h, base: gridCell.colorVidrio || 'natural', puertaIzq: cfg.lado !== 'izq' });
         const cx = x + w / 2, cy = y + h / 2, marca = '#111', pad = Math.min(w, h) * 0.14;
         if (celda === 'mc') return s;   // módulo de muro cortina: vidrio con su marco, SIN etiqueta "PF" (usuario 2026-10-17)
         if (celda === 'pflot') {
@@ -7950,19 +8362,23 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             const ap = cfg.apertura || 'adentro_1';
             const dash = ap.startsWith('adentro') ? ' stroke-dasharray="3 2"' : '';
             const ix = x + 1, iy = y + 1, iw = w - 2, ih = h - 2;   // pequeño margen para no pisar el marco
+            const kmmP = (parseInt(cfg.w) || 0) > 0 ? iw / parseInt(cfg.w) : 0, tirP = celda === 'puerta' ? (cfg.tirador || '') : '';
             if (ap.includes('2')) {
                 s += `<line x1="${(ix + iw / 2).toFixed(1)}" y1="${iy.toFixed(1)}" x2="${(ix + iw / 2).toFixed(1)}" y2="${(iy + ih).toFixed(1)}" stroke="#0A3D62" stroke-width="1"/>`;
                 s += `<path d="M${ix.toFixed(1)} ${iy.toFixed(1)}l${(iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)}l${(-iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)} M${(ix + iw).toFixed(1)} ${iy.toFixed(1)}l${(-iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)}l${(iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
-                s += manijaPrincipal(ix, iy, iw, ih, (cfg.hoja_principal || 'der') === 'der', false);   // manija en la hoja principal
+                if (tirP && tirP !== 'manija') { const der = (cfg.hoja_principal || 'der') === 'der'; s += tiradorHoja(der ? ix + iw / 2 : ix, iy, iw / 2, ih, !der, tirP, kmmP); }
+                else s += manijaPrincipal(ix, iy, iw, ih, (cfg.hoja_principal || 'der') === 'der', false);   // manija en la hoja principal
             } else if (celda === 'puerta' && tieneSemifijo(cfg)) {
                 // puerta de 1 hoja + SEMI-FIJO: la puerta abre al lado `lado` (vértice hacia ahí = bisagra en la otra jamba)
-                s += `<g stroke="${marca}" stroke-width="1">${semifijoSymbol(ix, iy, iw, ih, semifijoFrac(cfg, cfg.w), cfg.lado !== 'izq', ap.startsWith('adentro'), (parseInt(cfg.w) || 0) > 0 ? iw / parseInt(cfg.w) : 0)}</g>`;
+                s += `<g stroke="${marca}" stroke-width="1">${semifijoSymbol(ix, iy, iw, ih, semifijoFrac(cfg, cfg.w), cfg.lado !== 'izq', ap.startsWith('adentro'), kmmP, tirP)}</g>`;
             } else if (cfg.lado === 'izq') {
                 // 1 hoja, vértice a la IZQUIERDA (abre a la izquierda)
                 s += `<path d="M${(ix + iw).toFixed(1)} ${iy.toFixed(1)}l${(-iw).toFixed(1)} ${(ih / 2).toFixed(1)}l${iw.toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
+                if (tirP) s += tiradorHoja(ix, iy, iw, ih, false, tirP, kmmP);   // bisagra a la derecha → tirador en el borde izquierdo
             } else {
                 // 1 hoja, vértice a la DERECHA (abre a la derecha, por defecto)
                 s += `<path d="M${ix.toFixed(1)} ${iy.toFixed(1)}l${iw.toFixed(1)} ${(ih / 2).toFixed(1)}l${(-iw).toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
+                if (tirP) s += tiradorHoja(ix, iy, iw, ih, true, tirP, kmmP);
             }
         } else if (celda === 'osci') {
             // Oscilobatiente: MISMO símbolo que la tarjeta suelta (case 'win_ob'): chevron de la hoja abisagrada
@@ -8168,7 +8584,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // como ya hacía la OB. El texto no se espeja (se espejan los datos, no el SVG).
     function gridEspejo(st) {
         const sw = v => ({ izq: 'der', der: 'izq', I: 'D', D: 'I' })[v] || v;   // cor_interior usa I/D
-        const cell = r => { if (!r) return r; const o = { ...r }; ['lado', 'cor_interior', 'gal_pocket', 'hoja_principal', 'marco_abierto'].forEach(k => { if (o[k]) o[k] = sw(o[k]); }); return o; };
+        const cell = r => { if (!r) return r; const o = { ...r }; ['lado', 'cor_interior', 'gal_pocket', 'hoja_principal', 'marco_abierto'].forEach(k => { if (o[k]) o[k] = sw(o[k]); }); if (o.hoja_layout && Array.isArray(o.hoja_layout.cols) && o.hoja_layout.cols.length > 1) o.hoja_layout = { cols: o.hoja_layout.cols.slice().reverse() }; return o; };   // la franja del montante cambia de lado vista de adentro
         const cols = st.cols || [], n = cols.length;
         const nuevas = cols.map((c, ci) => ({ ...c, _ci: ci, rows: (c.rows || []).map(cell) })).reverse();
         cols.forEach((c, ci) => (c.rows || []).forEach((r, k) => {
@@ -8191,6 +8607,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function renderFachadaGrid(state, uid) {
         if (state.vistaGrid === 'adentro' && !state._espejo) return renderFachadaGrid(gridEspejo(state), uid);
         gridCell.herraje = state.herraje_color || 'cromado';   // para los herrajes de la puerta flotante
+        gridCell.colorVidrio = state.color_vidrio || 'natural';   // color base del vidrio (los paneles de una puerta con otro color usan su propio gradiente)
         const cols = (state.cols && state.cols.length) ? state.cols : [{ w: 1000, rows: [{ h: state.gridAlto || 2000, celda: 'pf' }] }];
         const gAlto = Math.max(1, gridBandAlto(state));   // alto de la banda = la columna más alta
         // Fajas de ANCHO COMPLETO: bandas horizontales arriba/abajo que cruzan todas las columnas
@@ -8622,7 +9039,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         // Opciones globales de la fachada (mismas listas que el resto de la app).
         const VIDS = [['templado', 'Vidrio Templado'], ['laminado', 'Vidrio Laminado'], ['louvers', 'Láminas de Louver'], ['tubos2040', 'Ventilación tubos 20x40'], ['sin', 'Sin Vidrio']];
         const ESP = [['', '-- Grosor --'], ['10mm', '3/8" (10mm)'], ['12mm', '1/2" (12mm)'], ['3+3', '3+3'], ['4+4', '4+4'], ['5+5', '5+5'], ['6+6', '6+6']];
-        const CVID = [['', '-- Color vidrio --'], ['natural', 'Natural / Transparente'], ['negro', 'Negro / Transparente'], ['azul', 'Azul / Transparente'], ['esmerilado', 'Esmerilado / Opaco'], ['reflectivo', 'Reflectivo']];
+        const CVID = [['', '-- Color vidrio --'], ['natural', 'Natural / Transparente'], ['negro', 'Negro / Transparente'], ['azul', 'Azul / Transparente'], ['esmerilado', 'Ácido / esmerilado (opaco)'], ['reflectivo', 'Reflectivo']];
         const opt = (arr, sel) => arr.map(o => `<option value="${o[0]}" ${sel === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('');
         // Tipos de celda disponibles: con fachada de ESQUINA se ocultan los galandajes centrales (pliegan hacia
         // los dos lados, imposible en una esquina) — salvo que la celda ya lo tenga elegido, para no perderlo.
@@ -8674,7 +9091,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const cfgSel = (cur, opts, onchange) => `<select style="${inp}" onchange="${onchange}">${opts.map(o => `<option value="${o[0]}" ${(cur || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
         const cfgRow = (label, sel) => `<div style="display:grid;grid-template-columns:66px 1fr auto;gap:5px;align-items:center;margin-top:4px;"><label style="${lblR}">${label}</label>${sel}<span></span></div>`;
         // Lado de apertura: solo aplica a 1 hoja (con 2 hojas abren desde el centro, no hay un lado).
-        const cellExtra = (celda, obj, mk, enFaja) => {   // enFaja: celda dentro de una faja (arriba/abajo) → sin riel de suelo
+        const cellExtra = (celda, obj, mk, enFaja, wMm) => {   // enFaja: celda dentro de una faja (arriba/abajo) → sin riel de suelo; wMm: ancho real de la celda (columna / sub-columna)
             if (celda === 'vacio' || celda === 'louvers' || celda === 'fus') return '';
             // Vidrio en efecto por paño (el del paño si se cambió, si no el de la fachada) + su grosor.
             const effVid = obj.vidrio || st.vidrio || '';
@@ -8688,7 +9105,27 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     sfRows = cfgRow('Semi-fijo', cfgSel(obj.semifijo || '', [['', 'Sin semi-fijo'], ['si', 'Con semi-fijo (pestillos arriba y abajo)']], mk('semifijo')));
                     if (obj.semifijo === 'si') sfRows += cfgRow('Ancho s-fijo', `<input type="number" inputmode="numeric" min="0" step="5" value="${obj.semifijo_ancho || ''}" placeholder="mm · vacío = mitad" style="${inp}" title="Ancho del semi-fijo en mm (la puerta = columna − semi-fijo). Vacío = mitad y mitad" oninput="${mk('semifijo_ancho')}">`);
                 }
-                return vid + cfgRow('Apertura', cfgSel(obj.apertura || 'adentro_1', APERT, mk('apertura'))) + lado + sfRows + cfgRow('Cierre', cfgSel(obj.cierre, CIERRE_O, mk('cierre'))) + cfgRow('Cerradura', cfgSel(obj.cerradura, CERR_O, mk('cerradura')));
+                // Tipología / paneles / travesaños / montante / tirador (2026-12-05) — misma lógica que la tarjeta suelta
+                // (doorLayoutOpEl trabaja sobre el layout guardado en data-lay y gridSetCellCfg lo escribe en la celda).
+                const dL = doorLayout(obj), dMain = doorMainCol(dL), dMo = doorMontante(dL), dHoja = doorHojaMm(obj, wMm || obj.w, obj.h), dTp = doorTipologiaDe(obj);
+                const dOp = (op, a, b) => mk('hoja_layout').replace('this.value', `doorLayoutOpEl(this,'${op}',${a === undefined ? 'null' : a},${b === undefined ? 'null' : b},this.value)`);
+                let dRows = cfgRow('Tipología', cfgSel(dTp.tip ? dTp.tip.id : '', [['', '— vidrio corrido / personalizada —']].concat(DOOR_TIPOLOGIAS.map(t => [t.id, t.nombre + (dTp.tip && dTp.tip.id === t.id && dTp.ajustada ? ' (ajustada)' : '')])), mk('tipologia')));
+                dRows += cfgRow('Paneles', cfgSel(String(dL.cols[dMain].filas.length), [['1', 'Sin travesaños (1 panel)'], ['2', '2 paneles (1 travesaño)'], ['3', '3 paneles (2 travesaños)'], ['4', '4 paneles (3 travesaños)'], ['5', '5 paneles (4 travesaños)'], ['6', '6 paneles (5 travesaños)']], dOp('rows', dMain)));
+                dRows += cfgRow('Montante', cfgSel(dMo, swOpts([['', 'Sin montante vertical'], ['izq', 'Franja izq. (un panel)'], ['der', 'Franja der. (un panel)']]), dOp('montante')));
+                if (dMo) { const fw = dL.cols[dMo === 'izq' ? 0 : 1].w; dRows += cfgRow('Franja', `<input type="number" inputmode="numeric" min="0" step="5" value="${dHoja.w ? Math.round(dHoja.w * fw) : ''}" placeholder="mm · ${Math.round(fw * 100)} %" style="${inp}" title="Ancho de la franja del montante en mm (hoja de ${Math.round(dHoja.w) || '?'} mm)" onchange="${dOp('franjaMm')}">`); }
+                const dVID = [['', 'Vidrio: el de la celda'], ['templado', 'Templado'], ['laminado', 'Laminado'], ['louvers', 'Louver'], ['tubos2040', 'Tubos 20x40']], dCOL = [['', 'Color: el de la fachada'], ['natural', 'Natural'], ['negro', 'Negro'], ['azul', 'Azul'], ['esmerilado', 'Ácido / esmerilado'], ['reflectivo', 'Reflectivo']];
+                const dSel = (cur, opts, onchange, w) => `<select style="${inp}${w ? 'width:' + w + ';' : ''}" onchange="${onchange}">${opts.map(o => `<option value="${o[0]}" ${(cur || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+                doorPaneles(dL).forEach(p => {
+                    const f = p.f, col = dL.cols[p.ci];
+                    let c = dSel(f.relleno, DOOR_RELLENOS, dOp('prelleno', p.ci, p.ri), 'auto');
+                    if (f.relleno === 'vidrio') { c += dSel(f.vidrio, dVID, dOp('pvidrio', p.ci, p.ri), 'auto'); if (!esNoVidrio(f.vidrio)) c += dSel(f.color_vidrio, dCOL, dOp('pcolor', p.ci, p.ri), 'auto'); }
+                    else if (f.relleno === 'chapa') c += dSel(f.dir, [['h', 'Lamas horiz.'], ['v', 'Lamas vert.']], dOp('pdir', p.ci, p.ri), 'auto');
+                    if (col.filas.length > 1) c += `<input type="number" inputmode="numeric" min="0" step="5" value="${dHoja.h ? Math.round(dHoja.h * f.h) : ''}" placeholder="H mm" title="Alto del panel en mm (${Math.round(f.h * 100)} %); vacío = iguales" style="${inp}width:64px;" onchange="${dOp('phmm', p.ci, p.ri)}">`;
+                    dRows += `<div style="display:grid;grid-template-columns:66px 1fr;gap:5px;align-items:center;margin-top:4px;"><label style="${lblR}">P${p.n}${dL.cols.length > 1 && p.ci !== dMain ? ' <span style="color:#99a;">franja</span>' : ''}</label><div style="display:flex;flex-wrap:wrap;gap:3px;">${c}</div></div>`;
+                });
+                dRows += cfgRow('Tirador', cfgSel(obj.tirador || 'manija', DOOR_TIRADORES, mk('tirador')));
+                dRows = `<div data-lay='${JSON.stringify(dL)}' data-hw="${Math.round(dHoja.w)}" data-hh="${Math.round(dHoja.h)}">${dRows}</div>`;
+                return vid + cfgRow('Apertura', cfgSel(obj.apertura || 'adentro_1', APERT, mk('apertura'))) + lado + sfRows + dRows + cfgRow('Cierre', cfgSel(obj.cierre, CIERRE_O, mk('cierre'))) + cfgRow('Cerradura', cfgSel(obj.cerradura, CERR_O, mk('cerradura')));
             }
             if (celda === 'pflot') {
                 // Puerta flotante: vidrio templado sin marco, kit botella (pivote) arriba/abajo; tirador y cerradura
@@ -8739,7 +9176,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     </div>
                     <div style="display:grid;grid-template-columns:66px 1fr auto;gap:5px;align-items:center;margin-top:4px;"><label style="${lblR}">Aluminio</label>${aluSel(sc.celda, sc.alu || '', `gridFajaColCfg(${id},'${side}',${i},'alu',this.value)`)}<span></span></div>
                     ${manijaRow(sc.celda, sc.manija, `gridFajaColCfg(${id},'${side}',${i},'manija',this.value)`)}
-                    ${cellExtra(sc.celda, sc, key => `gridFajaColCfg(${id},'${side}',${i},'${key}',this.value)`, true)}
+                    ${cellExtra(sc.celda, sc, key => `gridFajaColCfg(${id},'${side}',${i},'${key}',this.value)`, true, parseInt(sc.w) || 0)}
                 </div>`).join('');
                 inner += `<button onclick="gridFajaAddCol(${id},'${side}')" style="width:100%;margin-top:6px;border:1px dashed #cbd5e0;background:#fff;color:var(--artal-blue);border-radius:6px;padding:5px;font-size:12px;cursor:pointer;">+ Columna en la faja</button>`;
                 if (bandW(faja) < maxWB) inner += `<div style="display:grid;grid-template-columns:66px 1fr;gap:5px;align-items:center;margin-top:5px;background:#eef6ff;border-radius:5px;padding:4px;"><label style="${lblR}">Posición</label><select style="${inp}" onchange="gridFajaAlign(${id},'${side}',this.value)">${ALIGN.map(a => `<option value="${a[0]}" ${(faja.align || 'centro') === a[0] ? 'selected' : ''}>${a[1]}</option>`).join('')}</select></div>`;
@@ -8867,7 +9304,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                         <span></span>
                     </div>
                     ${manijaRow(r.celda, r.manija, `gridSetCeldaManija(${id},${ci},${ri},this.value)`)}
-                    ${cellExtra(r.celda, r, key => `gridSetCellCfg(${id},${ci},${ri},'${key}',this.value)`)}
+                    ${cellExtra(r.celda, r, key => `gridSetCellCfg(${id},${ci},${ri},'${key}',this.value)`, false, (parseInt(c.w) || 0) * (r.span > 1 ? r.span : 1))}
                     ${bFus}
                 </div>`;
             });
@@ -9035,9 +9472,10 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Opciones de configuración por celda (apertura, cierre, cerradura, mosquitera, hoja interior).
     // Al fijar el grosor de un paño, se auto-selecciona su tipo de vidrio (igual que el global).
     const cellCfgEspesor = (o, key, v) => { if (key === 'espesor') { if (['3+3', '4+4', '5+5', '6+6'].includes(v)) o.vidrio = 'laminado'; else if (['10mm', '12mm'].includes(v)) o.vidrio = 'templado'; } };
-    const cellCfgFull = key => key === 'apertura' || key === 'vidrio' || key === 'espesor' || key === 'celda' || key === 'pleg_esquema' || key === 'panos' || key === 'semifijo';   // estos cambian qué campos se muestran
-    window.gridSetCellCfg = (id, ci, ri, key, v) => { const o = cardsState[id].cols[ci].rows[ri]; o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
-    window.gridSetFajaCfg = (id, side, key, v) => { const k = side === 'arriba' ? 'fajaArriba' : 'fajaAbajo'; const o = cardsState[id][k]; if (o) { o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); } cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
+    const cellCfgFull = key => key === 'apertura' || key === 'vidrio' || key === 'espesor' || key === 'celda' || key === 'pleg_esquema' || key === 'panos' || key === 'semifijo' || key === 'tipologia' || key === 'hoja_layout';   // estos cambian qué campos se muestran
+    const cellCfgDoor = (o, key, v) => { if (key === 'tipologia' && v) doorAplicarTipologia(o, v); };   // elegir una tipología rellena layout + tirador de la celda
+    window.gridSetCellCfg = (id, ci, ri, key, v) => { const o = cardsState[id].cols[ci].rows[ri]; o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
+    window.gridSetFajaCfg = (id, side, key, v) => { const k = side === 'arriba' ? 'fajaArriba' : 'fajaAbajo'; const o = cardsState[id][k]; if (o) { o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); } cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
     // Muro de cortina: guarda los parámetros (sin tocar la grilla) y refresca la línea "Cada módulo: …".
     window.gridSetMuro = (id, k, v) => {
         const st = cardsState[id]; st.muro = st.muro || {}; st.muro[k] = parseInt(v) || 0;
@@ -9116,7 +9554,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             apertura: r.apertura, mosquitera: r.mosquitera, cierre: r.cierre, cerradura: r.cerradura, semifijo: r.semifijo, semifijo_ancho: r.semifijo_ancho,
             hoja_principal: r.hoja_principal, cor_interior: r.cor_interior, gal_install: r.gal_install, gal_sheetrock: r.gal_sheetrock, gal_tubo: '', anchoMarco: 0,
             pleg_esquema: r.pleg_esquema, pleg_apertura: r.pleg_apertura, penetracionRiel: !!r.penetracionRiel,
-            cerr_luna: r.cerr_luna, cerr_digital: r.cerr_digital, cerr_piso: r.cerr_piso, precioCliente: st.precioCliente
+            cerr_luna: r.cerr_luna, cerr_digital: r.cerr_digital, cerr_piso: r.cerr_piso, precioCliente: st.precioCliente,
+            hoja_layout: r.hoja_layout ? doorClone(r.hoja_layout) : undefined, tipologia: r.tipologia
         };
         Object.keys(nuevo).forEach(k => { if (nuevo[k] === undefined) delete nuevo[k]; });
         if (c === 'louvers') { nuevo.vidrio = 'louvers'; nuevo.espesor = ''; }
@@ -10444,21 +10883,26 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 }
                 drawing += `<g class="plan-view-layer">${drawPlanView(state.type, state, bx, bw)}</g>`;
                 break;
-            case 'door_abat':
+            case 'door_abat': {
+                const kmmD = (parseInt(state.ancho) || 0) > 0 ? bw / parseInt(state.ancho) : 0;
                 drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/>`;
                 if (state.apertura && state.apertura.includes('2')) {
                     drawing += `<line x1="${bx + bw / 2}" y1="${by}" x2="${bx + bw / 2}" y2="${by + bh}"/>`;
                     drawing += `<path d="M${bx} ${by}l${bw / 2} ${bh / 2}l${-bw / 2} ${bh / 2} M${bx + bw} ${by}l${-bw / 2} ${bh / 2}l${bw / 2} ${bh / 2}"/>`;
-                    drawing += manijaPrincipal(bx, by, bw, bh, (state.hoja_principal || 'der') === 'der', isD);   // hoja principal = la de la manija
+                    // tirador distinto de la manija: barra / pomo en la hoja principal, junto al montante (compensa el espejo 'D')
+                    if (state.tirador && state.tirador !== 'manija') { const der = ((state.hoja_principal || 'der') === 'der') !== isD; drawing += tiradorHoja(der ? bx + bw / 2 : bx, by, bw / 2, bh, !der, state.tirador, kmmD); }
+                    else drawing += manijaPrincipal(bx, by, bw, bh, (state.hoja_principal || 'der') === 'der', isD);   // hoja principal = la de la manija
                 } else if (tieneSemifijo(state)) {
                     // puerta (bisagra a la izquierda en la base; el espejo 'D' la pasa a la derecha) + semi-fijo con pestillos
                     const fr = semifijoFrac(state, state.ancho);
-                    drawing += semifijoSymbol(bx, by, bw, bh, fr, true, false, (parseInt(state.ancho) || 0) > 0 ? bw / parseInt(state.ancho) : 0);
+                    drawing += semifijoSymbol(bx, by, bw, bh, fr, true, false, kmmD, state.tirador);
                 } else {
                     drawing += `<path d="M${bx} ${by}l${bw} ${bh / 2}l${-bw} ${bh / 2}"/>`;
+                    if (state.tirador) drawing += tiradorHoja(bx, by, bw, bh, true, state.tirador, kmmD);   // bisagra a la izquierda en la base → tirador en el borde libre (derecha)
                 }
                 drawing += `<g class="plan-view-layer">${tieneSemifijo(state) ? drawPlanView(state.type, { ...state, apertura: (state.apertura || 'adentro_1').replace('_1', '_2') }, bx, bw, semifijoFrac(state, state.ancho)) : drawPlanView(state.type, state, bx, bw)}</g>`;
                 break;
+            }
 
             case 'win_ob':
                 if (obSemifijo(state)) {
@@ -10602,7 +11046,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const glassOnly = (state.categoria === 'mampara' || state.categoria === 'puerta_vidrio')
             || (state.type === 'fachada_din' && state.fijacion === 'sin_marco');
         const panelFn = panelFnFor(state.vidrio, glassOnly);
-        if (state.categoria !== 'plegable') getPanelRects(state).forEach(r => { glassLayer += panelFn(uid, r[0], r[1], r[2], r[3], parseInt(state.alto) || 0); });   // el plegable dibuja sus hojas una por una (plegElev); el alto en mm es para los tubos a escala
+        if (state.type === 'door_abat' && doorLayoutActivo(state)) glassLayer += doorHojasSVG(uid, state, getPanelRects(state)[0], { handles: !isCAD, espejo: isD });   // puerta con paneles / travesaños / montante (2026-12-05); el espejo 'D' invierte las columnas para que la franja quede del lado elegido EN PANTALLA
+        else if (state.categoria !== 'plegable') getPanelRects(state).forEach(r => { glassLayer += panelFn(uid, r[0], r[1], r[2], r[3], parseInt(state.alto) || 0); });   // el plegable dibuja sus hojas una por una (plegElev); el alto en mm es para los tubos a escala
         if (galWallsBehind) glassLayer = galWallsBehind + glassLayer;
 
         const isFlipped = ['win_abat', 'win_ob', 'win_souf', 'door_abat'].includes(state.type) && isD;
@@ -11746,7 +12191,20 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             if (!legado) return els.flatMap(e => e.partes.map(([k, l]) => ({ k: e.el + '__' + k, l: e.nombre + ' · ' + l, el: e.el })));
         }
         const cat = getCategoriaByType((itemState && itemState.type) || '');
-        return PARTES_SETS[cat] || PARTES_DEFAULT;
+        let set = PARTES_SETS[cat] || PARTES_DEFAULT;
+        // Puerta con paneles (2026-12-05): travesaños / louver / paneles opacos solo cuando los lleva; "Vidrios" solo si hay vidrio.
+        // (Reflejar el mismo criterio en ops/partes.js y functions — área sistema.)
+        const dx = doorPartesExtra(itemState);
+        if (dx) {
+            set = set.filter(p => p.k !== 'vidrios' || dx.vidrios);
+            const ins = [];
+            if (dx.trav) ins.push({ k: 'travesanos', l: 'Travesaños / montantes' });
+            if (dx.louver || dx.tubos) ins.push({ k: 'louver', l: dx.louver && dx.tubos ? 'Louver / tubos' : dx.louver ? 'Louver' : 'Tubos 20x40' });
+            if (dx.paneles) ins.push({ k: 'paneles', l: 'Paneles alucobond / chapa' });
+            const i = set.findIndex(p => p.k === 'accesorios'), at = i < 0 ? set.length : i;
+            set = [...set.slice(0, at), ...ins, ...set.slice(at)];
+        }
+        return set;
     }
     // Fabricante por ítem / elemento (2026-12-05, espejo de fabDe de ops/partes.js). `?fab=alucufel` en la URL de la ficha = ALUCUFEL
     // marca solo lo suyo (ops/alucufel/fabrica.html abre la ficha así).
