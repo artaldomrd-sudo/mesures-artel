@@ -4091,6 +4091,13 @@ cuando él lo pide. Guía `guia-parte-diario-01` sin la viñeta del Coordinador.
 
 ### Fabricante por ítem (y por elemento) en un solo pedido — caso Lomita Maravilla (2026-12-05)
 
+**⚠️ PENDIENTE DE AJUSTE (Dylan, mismo día, al ver el resultado)**: «ALUCUFEL no debe saber que una obra no es totalmente de él: le debe
+aparecer una orden normal como siempre, solo que modificamos el nombre [de la obra] y dejamos el número de teléfono (que ellos no ven) como
+vínculo de obra» → la parte de ALUCUFEL descrita abajo (filtro `fabsDe`, aviso «Solo una parte…», `?fab=` en la ficha) hay que REHACERLA
+como pedido hijo normal enlazado por teléfono (memoria `artal-fabricante-por-item-pendiente`, orden de prioridad). Y el bloque «Quién
+fabrica» de Fábrica interna: «sí, pero sin complicar procesos, de la manera más sencilla posible». Hasta entonces, no seguir construyendo
+sobre esta parte.
+
 Dylan: «Lomita Maravilla 18 (Michael Dentressangle) se hace una parte con Euroamerica como fabricante, un shutter fabricado por Delvis y las
 ventilaciones por ALUCUFEL; hay que unir todo y permitir todo el flujo de entrega». Maqueta validada («dale, oficina asigna, oficina marca
 por Delvis y Euroamerica»). **Un solo pedido y un solo trabajo**; el fabricante se decide ítem por ítem y, en una fachada compuesta o un ítem
