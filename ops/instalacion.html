@@ -1227,14 +1227,30 @@
                 <button onclick="asignarInstalador('${id}')" style="background:var(--artal-blue);color:#fff;border:none;border-radius:8px;padding:9px 14px;font-weight:bold;font-size:13px;cursor:pointer;font-family:'Arimo';min-height:40px">Guardar</button>
             </div>` : ''}
             ${hiloHTML('orders', id, o)}
-            ${esAdmin ? `<div style="margin-top:10px;text-align:right;"><a href="#" onclick="eliminarOrden('${id}');return false;" style="color:#e74c3c;font-size:12.5px;font-weight:bold;text-decoration:none;">🗑 Eliminar obra</a></div>` : ''}
+            ${esAdmin ? `<div style="margin-top:10px;text-align:right;"><a href="#" onclick="eliminarOrden('${id}');return false;" style="color:#e74c3c;font-size:12.5px;font-weight:bold;text-decoration:none;">🗑 Eliminar este pedido (solo duplicados)</a></div>` : ''}
         </div>`;
     }
     // Eliminar un pedido/obra (admin) — para quitar duplicados. Borra el documento de orders.
     window.eliminarOrden = async function (id) {
         const d = ordersDocs.find(x => x.id === id);
         const o = d ? d.data() : {};
-        if (!confirm(`¿Eliminar definitivamente "${(o.cliente || '')} — ${(o.obra || '')}"?\n\nÚsala solo para quitar obras duplicadas. Queda registrado quién la eliminó y gerencia puede restaurarla desde Historial → Auditoría.`)) return;
+        // Dylan 2026-12-04 (caso Shirley: Anny borró por inadvertencia el pedido de fábrica entero creyendo que quitaba un trabajo duplicado):
+        // la confirmación dice QUÉ se borra (el pedido, no el trabajo), qué cuelga de él, y exige escribir ELIMINAR.
+        const compras = ordersCache.filter(x => x.data && x.data.pedidoVinculadoId === id).map(x => x.data);
+        const jobs = jobsDeOrden(id);
+        const lineas = [
+            `Vas a borrar el PEDIDO entero, no un trabajo de instalación:`,
+            `• ${o.docType || 'Pedido'} · ${(o.cliente || '')} — ${(o.obra || '')}${o.idProyecto ? ' · ' + o.idProyecto : ''}`,
+            `• Estado: ${etiquetaPedido(o)}${o.entregado === true ? ' · material YA ENTREGADO en la obra' : ''}${o.viajeId ? ' · va en un viaje del camión' : ''}`,
+            compras.length ? `• ${compras.length} compra${compras.length > 1 ? 's' : ''} directa${compras.length > 1 ? 's' : ''} vinculada${compras.length > 1 ? 's' : ''} (quedarían sueltas): ${compras.map(c => (c.descripcion || c.proveedor || 'compra')).join(' · ').slice(0, 160)}` : '',
+            jobs.length ? `• ${jobs.length} trabajo${jobs.length > 1 ? 's' : ''} de instalación enlazado${jobs.length > 1 ? 's' : ''} (NO se borra${jobs.length > 1 ? 'n' : ''}, pero pierde${jobs.length > 1 ? 'n' : ''} el pedido)` : '',
+            ``,
+            `Si lo que quieres es quitar un TRABAJO repetido de la agenda, cancela y usa «Eliminar» en la tarjeta del trabajo.`,
+            `Si el pedido de verdad está duplicado, escribe ELIMINAR para confirmar. Queda registrado y gerencia puede restaurarlo desde Historial → Auditoría.`
+        ].filter(l => l !== '');
+        const r = prompt(lineas.join('\n'), '');
+        if (r === null) return;
+        if (String(r).trim().toUpperCase() !== 'ELIMINAR') { alert('No se eliminó nada (había que escribir ELIMINAR).'); return; }
         try { await borrarConRegistro({ coleccion: 'orders', id, datos: o, resumen: [(o.cliente || ''), (o.obra || '')].filter(Boolean).join(' — ') + ' · ' + (o.docType || 'pedido'), usuario, pantalla: 'instalacion.html' }); } catch (e) { alert('No se pudo eliminar: ' + (e && e.message ? e.message : e)); }
     };
 
