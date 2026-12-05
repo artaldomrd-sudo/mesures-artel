@@ -115,12 +115,21 @@ async function recogerDatos(lector, hoy) {
         medicion: t.medicionEstado || '', validadoPor: t.validadoPor || '', validadoFecha: fechaTxt(t.validadoFecha), creado: fechaTxt(t.fechaCreacion),
         ultimoComentario: t.ultimoComentario ? rec((t.ultimoComentario.nombre ? t.ultimoComentario.nombre + ': ' : '') + (t.ultimoComentario.texto || ''), 160) : '',
     });
+    // (2026-12-05) Fabricante por ítem: «Euroamerica 9 ítems (listo) · ALUCUFEL 2 (en fábrica, salida 11/12) · Delvis 1 (trae e instala)».
+    const fabricantesTxt = (o) => {
+        const f = o.fabricantes || {}; if (!Object.keys(f).length) return '';
+        const meta = o.fabricantesMeta || {}, nombre = (fab) => (meta[fab] && meta[fab].nombre) || ({ taller: 'Taller ARTAL', alucufel: 'ALUCUFEL', comprado: 'comprado hecho' })[fab] || fab;
+        const porFab = {};
+        (o.items || []).forEach((it) => { const iid = String(it.id); const fab = f[iid] || (o.destino === 'interno' ? 'taller' : 'alucufel'); porFab[fab] = porFab[fab] || { n: 0, listos: 0 }; porFab[fab].n++; if ((o.itemsListosFabrica || {})[iid] === true) porFab[fab].listos++; });
+        return Object.entries(porFab).map(([fab, x]) => `${nombre(fab).split(' (')[0]} ${x.n} ítem${x.n === 1 ? '' : 's'} (${meta[fab] && meta[fab].instala ? 'trae e instala' : x.listos === x.n ? 'listo' : x.listos ? x.listos + ' listos' : 'en fábrica'}${(o.fabSalida || {})[fab] ? ', salida ' + o.fabSalida[fab] : ''})`).join(' · ');
+    };
     const pedido = (o) => ({
         id: o._id, idProyecto: idProy(o) || 'sin Nº', cliente: o.cliente, obra: o.obra, tipo: o.docType, status: o.status, destino: o.destino || '', items: o.totalItems || (o.items || []).length,
         fichaParcial: o.fichaParcial ? `${o.fichaParcial.enviados} de ${o.fichaParcial.total} ítems` : '',
         fechaSolicitud: fechaTxt(o.fechaCotizado || o.fechaSolicitada || o.fechaCreacion || o.fecha), enFabricaDesde: fechaTxt(o.fechaEnFabrica),
         salidaEstimada: o.fechaSalidaEstimada || '', listoDesde: fechaTxt(o.fechaListoParaCargar),
         enRuta: o.enRuta === true, entregado: o.entregado === true, instalado: o.instalado === true, transporteExterno: o.transporteExterno === true,
+        fabricantes: fabricantesTxt(o),
         pago: anticipoDe(o) && anticipoDe(o).recibido ? (anticipoDe(o).tipo === 'completo' ? 'pagado completo' + (anticipoDe(o).facturaCitrus ? ' (fact. ' + anticipoDe(o).facturaCitrus + ')' : '') : 'anticipo ' + (anticipoDe(o).monto ? Math.round(anticipoDe(o).monto).toLocaleString('en-US') : '')) : 'sin anticipo registrado',
         instaladores: nombres(o.asignadosInstalador) || o.asignadoInstaladorNombre || '', chofer: o.asignadoChoferNombre || '',
         medidasTomadas: o.medicionInstalacionId ? 'sí, por ' + (o.medicionPor || 'el equipo') + (fechaTxt(o.medicionFecha) ? ' el ' + fechaTxt(o.medicionFecha) : '') : '',
@@ -202,6 +211,7 @@ const REGLAS = `REGLAS DE PLANIFICACIÓN: la fecha comprometida con el cliente m
 // Respaldo si `coordinadorConfig/lecciones` no existe todavía (las lecciones vigentes viven en Firestore).
 const LECCIONES_BASE = `- Un trabajo origen 'auto_fabrica' sin asignados es normal: propón equipo, no alertes.
 - Los recordatorios de caja de la oficina (arqueos, pagos) no son tuyos: ignóralos.
+- Un pedido puede tener VARIOS fabricantes (campo «fabricantes»: Euroamerica, Delvis, ALUCUFEL, taller): cada uno con su estado. Por un suplidor o un contratista marca la oficina; por ALUCUFEL marca ALUCUFEL. Si una parte lleva días «en fábrica» sin salida estimada, pide a la oficina que la confirme con ese fabricante.
 - Un pedido que lleva semanas en fábrica NO es anomalía por sí mismo (está validado y cobrado; puede esperar material o una instalación lejana). A lo sumo pregunta si hay fecha prevista.
 - Trabajos sin factura (cortinas, interna) no tienen anticipo y es normal; «sin anticipo registrado» no es alerta salvo en fabricación de ALUCUFEL sin pago y sin explicación; un pago en efectivo es factura al contado, no anticipo.
 - Un trabajo en proceso esperando terminaciones es normal; no propongas fecha de regreso.

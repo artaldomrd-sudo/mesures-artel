@@ -765,7 +765,50 @@ function categoriaSrv(o, iid) {
     if (/mampara/.test(s)) return 'mampara'; if (/puerta flotante|puerta de vidrio/.test(s)) return 'puerta_vidrio'; if (/fachada|paño fijo|pano fijo/.test(s)) return 'fachada'; if (/ventana|puerta/.test(s)) return 'ventana';
     return '';
 }
-const partesSetSrv = (o, iid) => PARTES_SETS_SRV[categoriaSrv(o, iid)] || ['marco', 'hojas', 'vidrios', 'accesorios'];
+// (2026-12-05) Elementos de un ítem compuesto — espejo de elementosDeItem/partesDeItem de ops/partes.js: una Fachada Compuesta se
+// descompone en celdas, fajas y tubos (claves «c1r1__marco», «fa__tubos»…); un ítem con paño adosado en base + paño. Si el ítem ya tiene
+// marcas con claves planas, sigue plano.
+const rellenoSrv = (v) => v === 'louvers' ? 'louvers' : v === 'tubos2040' ? 'tubos' : 'vidrios';
+function partesCeldaSrv(celda, vidrio) {
+    if (!celda || celda === 'vacio' || celda === 'fus') return null;
+    if (celda === 'louvers') return ['marco', 'louvers'];
+    if (celda === 'pf' || celda === 'mc') return ['marco', rellenoSrv(vidrio)];
+    if (celda === 'pflot') return ['vidrios', 'accesorios'];
+    return ['marco', 'hojas', rellenoSrv(vidrio), 'accesorios'];
+}
+function elementosSrv(st) {
+    if (!st || typeof st !== 'object') return null;
+    const out = [];
+    if (st.type === 'fachada_grid') {
+        if (st.fajaArriba && st.fajaArriba.celda !== 'vacio') out.push(['fa', partesCeldaSrv(st.fajaArriba.celda || 'pf', st.fajaArriba.vidrio) || ['marco', 'vidrios']]);
+        (Array.isArray(st.cols) ? st.cols : []).forEach((c, ci) => (Array.isArray(c.rows) ? c.rows : []).forEach((r, ri) => { const ps = partesCeldaSrv(r.celda, r.vidrio || st.vidrio); if (ps) out.push([`c${ci + 1}r${ri + 1}`, ps]); }));
+        if (st.fajaAbajo && st.fajaAbajo.celda !== 'vacio') out.push(['fb', partesCeldaSrv(st.fajaAbajo.celda || 'pf', st.fajaAbajo.vidrio) || ['marco', 'vidrios']]);
+        const t = st.tubos || {};
+        if (['sup', 'inf', 'izq', 'der', 'entre', 'entreH'].some((k) => t[k] === true)) out.push(['tubos', ['tubos']]);
+        return out.length ? out : null;
+    }
+    if (st.panoArriba || st.panoAbajo) {
+        out.push(['base', PARTES_SETS_SRV[categoriaSrv({ appJSON: { cardsState: { x: st } } }, 'x')] || ['marco', 'hojas', 'vidrios', 'accesorios']]);
+        if (st.panoArriba) out.push(['arriba', ['marco', rellenoSrv(st.panoArriba.vidrio)]]);
+        if (st.panoAbajo) out.push(['abajo', ['marco', rellenoSrv(st.panoAbajo.vidrio)]]);
+        return out;
+    }
+    return null;
+}
+const esPlanaSrv = (k) => k !== 'todo' && !String(k).includes('__');
+function partesSetSrv(o, iid) {
+    const st = (((o || {}).appJSON || {}).cardsState || {})[iid];
+    const els = elementosSrv(st);
+    if (els) {
+        const pf = (o.partesFabrica || {})[iid], r = (o.recibidoPartes || o.entregaPartes || {})[iid];
+        const plano = (pf && typeof pf === 'object' && Object.keys(pf).some(esPlanaSrv)) || (Array.isArray(r) && r.some(esPlanaSrv));
+        if (!plano) return els.flatMap(([el, ps]) => ps.map((k) => el + '__' + k));
+    }
+    return PARTES_SETS_SRV[categoriaSrv(o, iid)] || ['marco', 'hojas', 'vidrios', 'accesorios'];
+}
+// Fabricante por ítem (2026-12-05): 'taller' | 'alucufel' | suplidor | 'comprado'; sin asignar = taller si interno, si no alucufel.
+const fabDeSrv = (o, iid, k) => { const f = (o && o.fabricantes) || {}; if (k && String(k).includes('__')) { const v = f[iid + '/' + String(k).split('__')[0]]; if (v) return v; } return f[iid] || (o && o.destino === 'interno' ? 'taller' : 'alucufel'); };
+function fabsDeSrv(o) { const set = new Set(); (o.items || []).forEach((it) => { const iid = String(it.id); const ps = partesSetSrv(o, iid); ps.forEach((k) => set.add(fabDeSrv(o, iid, k))); if (!ps.length) set.add(fabDeSrv(o, iid)); }); if (!set.size) set.add(o.destino === 'interno' ? 'taller' : 'alucufel'); return [...set]; }
 function partesListasSrv(o, iid) {
     const pf = (o.partesFabrica || {})[iid];
     if (pf && typeof pf === 'object') { const l = Object.keys(pf).filter((k) => pf[k] === true); if (l.length) return l; }
@@ -791,6 +834,12 @@ exports.enviarNotificacionPedido = onDocumentWritten('orders/{id}', async (event
     const interno = after.destino === 'interno';
     const lugar = [after.cliente, after.obra].filter(Boolean).join(' — ') || 'Pedido';
 
+    // 0) (2026-12-05) Fabricante por ítem: la oficina le asignó a ALUCUFEL una parte de un pedido que no era suyo (interno, p. ej. Lomita:
+    //    Euroamerica + Delvis + ventilaciones de ALUCUFEL) → ALUCUFEL recibe el aviso como si fuera un pedido nuevo.
+    if (after.docType !== 'COMPRA_DIRECTA' && ['pendiente_fabrica', 'en_fabrica', 'parcialmente_listo'].includes(after.status) && fabsDeSrv(after).includes('alucufel') && !fabsDeSrv({ ...after, fabricantes: before.fabricantes || {}, destino: before.destino || after.destino }).includes('alucufel')) {
+        const n = (after.items || []).filter((it) => partesSetSrv(after, String(it.id)).some((k) => fabDeSrv(after, String(it.id), k) === 'alucufel')).length;
+        await pushATokens(await tokensPorRol('fabrica'), 'Nuevo pedido de fabricación (una parte)', `${lugar} · ${n} ítem${n === 1 ? '' : 's'} para ALUCUFEL`, 'ops/alucufel/fabrica.html');
+    }
     // 1) Cambio de estado que estrena una cola de trabajo.
     if (after.status && after.status !== before.status) {
         if (after.status === 'solicitada' && !interno) {

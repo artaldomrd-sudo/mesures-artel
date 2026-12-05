@@ -63,7 +63,7 @@
     import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { openOrderPreview } from '../order-preview.js';
     import { etiquetaPedido } from '../estados.js';         // (auditoría 2026-11-12) nombres únicos de estado
-    import { partesFabricaHTML, PARTES_CSS, cambiosParte, cambiosItemTodo, cambiosListoParaCargar, estadoEntrega } from '../partes.js';   // partes por ítem: la misma tarjeta en Fábrica interna y ALUCUFEL (2026-11-24)
+    import { partesFabricaHTML, PARTES_CSS, cambiosParte, cambiosItemTodo, cambiosListoParaCargar, estadoEntrega, fabsDe, itemsDeFab, itemsDe } from '../partes.js';   // partes por ítem: la misma tarjeta en Fábrica interna y ALUCUFEL (2026-11-24)
     import { borrarConRegistro } from '../papelera.js';     // (auditoría 2026-11-12) borrar con registro, como Historial
     import { mismaObra } from '../obras-util.js';
     import { selectorEnvioHTML, leerSelectorEnvio, VIAS_ALUCUFEL, envioTxt } from '../envios.js';
@@ -142,6 +142,7 @@
         const sec = secundarias.length ? `<div class="acciones-sec">${secundarias.join('')}</div>` : '';
         const partesHtml = (!esCompra && ['en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado'].includes(o.status) && !(o.entregado === true && o.entregaCompleta === true)) ? partesFabricaHTML(id, o) : '';
         const entregaTxt = o.entregado === true && !esCompra ? estadoEntrega(o).txt : '';
+        const otrosFab = !esCompra && fabsDe(o).length > 1 ? `<div style="margin-top:6px;background:#eaf3fb;border-radius:9px;padding:7px 10px;font-size:13px;color:#1f6aa5;"><b>Solo una parte de esta obra es de ALUCUFEL</b> (${itemsDeFab(o, 'alucufel').length} de ${itemsDe(o).length} ítems). Aquí se marca solo lo tuyo; el resto lo fabrica otro taller.</div>` : '';
         if (esCompra) return `
         <div class="order-card status-${o.status === 'pendiente_proveedor' ? 'en_fabrica' : o.status}">
             <div class="order-head"><b>🛒 Compra para ${esc(o.cliente) || 'Sin cliente'} — ${esc(o.obra)}${pryO(o)}</b><span class="badge">${o.status === 'pendiente_proveedor' ? 'Por preparar' : esc(etiquetaPedido(o))}</span></div>
@@ -158,12 +159,13 @@
             </div>
             <div class="order-meta">
                 ${esc(o.docType)} · ${esc(o.material)} ${esc(o.color)} · ${esc(o.totalItems) || 0} ítems ·
-                <a href="#" onclick="openOrderPreview('${id}'); return false;">Ver hoja de fabricación</a>
+                <a href="#" onclick="openOrderPreview('${id}', null, { fab: 'alucufel' }); return false;">Ver hoja de fabricación</a>
                 · <a href="../etiquetas.html?orderId=${id}" target="_blank">🏷 Etiquetas</a>
                 ${(o.fechaCotizado || o.fechaSolicitada) && (o.fechaCotizado || o.fechaSolicitada).toDate ? `<br><span style="color:#667;">📤 Recibido: <b>${esc((o.fechaCotizado || o.fechaSolicitada).toDate().toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }))}</b></span>` : ''}
             </div>
             ${rioAbajoHTML(id, o)}
             ${entregaTxt ? `<div style="margin-top:6px;font-size:13px;color:${o.entregaCompleta === true ? '#1e8449' : '#b9770e'};font-weight:bold;">${esc(entregaTxt)}</div>` : ''}
+            ${otrosFab}
             ${partesHtml}
             ${salidaHTML(id, o)}
             ${o.comentarioParaFabrica && !o.comentarioParaFabricaAtendido ? `<div style="margin-top:8px;background:#fdecea;border:1.5px solid #f5b7b1;border-radius:9px;padding:9px 11px;">
@@ -279,8 +281,10 @@
         // ocultan. Igual los de destino "interno" (los fabrica ARTAL, no ALUCUFEL) — ver
         // ops/fabrica-interna.html.
         const esCompraAlu = (o) => o.docType === 'COMPRA_DIRECTA' && /alucufel/i.test(o.proveedor || '');
-        const docs = allOrders.filter(d => statuses.includes(d.data().status) && !d.data().directoInstalacion && d.data().destino !== 'interno'
-            && (d.data().docType !== 'COMPRA_DIRECTA' || esCompraAlu(d.data())) && (d.data().status !== 'pendiente_proveedor' || esCompraAlu(d.data())));
+        // (2026-12-05) Fabricante por ítem: ALUCUFEL ve todo pedido que tenga algo asignado a ALUCUFEL (aunque el resto lo fabrique otro).
+        const esDeAlucufel = (o) => o.docType === 'COMPRA_DIRECTA' ? esCompraAlu(o) : fabsDe(o).includes('alucufel');
+        const docs = allOrders.filter(d => statuses.includes(d.data().status) && !d.data().directoInstalacion && esDeAlucufel(d.data())
+            && (d.data().status !== 'pendiente_proveedor' || esCompraAlu(d.data())));
         const list = document.getElementById('orders-list');
         if (!docs.length) {
             list.innerHTML = currentTab === 'pendientes'
@@ -373,7 +377,7 @@
     // exactamente qué recoger y qué sigue en fábrica.
     window.listoParaCargar = async function (id) {
         const docSnap = allOrders.find(d => d.id === id); const o = docSnap ? docSnap.data() : {};
-        const { cambios, completo, nadaMarcado } = cambiosListoParaCargar(o);
+        const { cambios, completo, nadaMarcado } = cambiosListoParaCargar(o, fabsDe(o).length > 1 ? 'alucufel' : null);
         const msg = nadaMarcado ? '¿Marcar el pedido como LISTO PARA CARGAR (completo)?\n\nNo marcaste partes: se da por hecho TODO el pedido.' + ('\n\nLa oficina organiza el transporte. Si ya sabes cómo se envía o qué chofer lo lleva, lo puedes indicar después (opcional).')
             : completo ? '¿Marcar el pedido como LISTO PARA CARGAR (completo)?\n\nTodas las partes están marcadas.'
             : '¿Avisar al chofer que recoja lo que ya está listo?\n\nEl pedido queda PARCIALMENTE LISTO: lo que falte lo marcas después en esta misma tarjeta y el chofer recibe «resto por recoger».';

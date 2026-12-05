@@ -9,6 +9,15 @@
 <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="shared.css?v=20261113">
 <style>
+    .fab-box { margin-top: 10px; background: #f3f7fb; border: 1.5px solid #cfe0f0; border-radius: 12px; padding: 8px 12px; }
+    .fab-box summary { cursor: pointer; font-weight: bold; color: #0A3D62; font-size: 13.5px; }
+    .fab-todos { font-size: 12.5px; color: #35424f; margin: 8px 0 4px; }
+    .fab-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid #e3ebf3; font-size: 13px; }
+    .fab-row.sub { padding-left: 14px; color: #556; border-top: 0; font-size: 12.5px; }
+    .fab-sel { padding: 5px 6px; border: 1px solid #c9d3df; border-radius: 7px; font-family: 'Arimo'; font-size: 12.5px; max-width: 55%; }
+    .fab-sums { margin-top: 8px; border-top: 2px solid #cfe0f0; padding-top: 6px; }
+    .fab-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 0; font-size: 13px; }
+    .fab-acc { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .order-card.status-pendiente_fabrica { border-left-color: var(--artal-yellow); }
     .order-card.status-en_fabrica { border-left-color: #3498db; }
     .order-card.status-parcialmente_listo { border-left-color: #e67e22; }
@@ -63,14 +72,14 @@
     import { escucharPrivado, conPrivado } from './orders-privado.js';   // anticipo y teléfono viven fuera de `orders` (2026-12-03)
     import { enableNotifications } from './notifications.js';
     import { db } from './firebase-config.js';
-    import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+    import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp, arrayUnion, deleteField } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { openOrderPreview } from './order-preview.js';
     import { mismaObra } from './obras-util.js';
     import { selectorEnvioHTML, leerSelectorEnvio, envioTxt, marcarEntregado } from './envios.js';
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js';
-    import { escucharSuplidores, suplidorBotonHTML, enviadoChipHTML, montarSuplidorWA, montarSuplidoresAdmin } from './suplidor-wa.js';
+    import { escucharSuplidores, suplidorBotonHTML, enviadoChipHTML, montarSuplidorWA, montarSuplidoresAdmin, suplidoresActivos, telWa, armarMensajeSuplidor } from './suplidor-wa.js';
     import { etiquetaPedido } from './estados.js';          // (auditoría 2026-11-12) nombres únicos de estado
-    import { partesFabricaHTML, PARTES_CSS, cambiosParte, cambiosItemTodo, cambiosListoParaCargar, estadoEntrega } from './partes.js';   // partes por ítem: la misma tarjeta en Fábrica interna y ALUCUFEL (2026-11-24)
+    import { partesFabricaHTML, PARTES_CSS, cambiosParte, cambiosItemTodo, cambiosListoParaCargar, estadoEntrega, itemsDe, partesDeItem, fabDe, fabsDe, fabMeta, itemsDeFab, partesDeFab, listasFabrica, recibidas, refItem, FAB_FIJOS, esCompuesto } from './partes.js';   // partes por ítem: la misma tarjeta en Fábrica interna y ALUCUFEL (2026-11-24)
     import { borrarConRegistro } from './papelera.js';      // (auditoría 2026-11-12) borrar con registro, como Historial
     window.openOrderPreview = openOrderPreview;
 
@@ -142,7 +151,8 @@
             </div>`;
         }
         const sec = secundarias.length ? `<div class="acciones-sec">${secundarias.join('')}</div>` : '';
-        const partesHtml = (['en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado'].includes(o.status) && !(o.entregado === true && o.entregaCompleta === true)) ? partesFabricaHTML(id, o) : '';
+        const partesHtml = (['en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado'].includes(o.status) && !(o.entregado === true && o.entregaCompleta === true)) ? partesFabricaHTML(id, o, { soloFab: 'taller' }) : '';
+        const fabHtml = (o.docType !== 'COMPRA_DIRECTA' && o.status !== 'completado') ? fabricantesHTML(id, o) : '';
         const entregaTxt = o.entregado === true ? estadoEntrega(o).txt : '';
         return `
         <div class="order-card status-${o.status}">
@@ -157,6 +167,7 @@
             </div>
             ${rioAbajoHTML(id, o)}
             ${entregaTxt ? `<div style="margin-top:6px;font-size:13px;color:${o.entregaCompleta === true ? '#1e8449' : '#b9770e'};font-weight:bold;">${esc(entregaTxt)}</div>` : ''}
+            ${fabHtml}
             ${partesHtml}
             ${o.status !== 'completado' && o.entregado !== true ? `<div style="margin-top:8px;font-size:13.5px;">Cómo llega: <b>${esc(envioTxt(o))}</b> · <a href="#" onclick="abrirEnvioInt('${id}'); return false;">cambiar</a><div id="envio-int-${id}"></div></div>` : ''}
             ${String(o.docType || '').indexOf('FAB') === 0 && o.status !== 'completado' ? anticipoHTML(id, o) : (anticipoChip(o) ? `<div style="margin-top:8px;">${anticipoChip(o)}</div>` : '')}
@@ -321,7 +332,8 @@
         const statuses = currentTab === 'pendientes' ? PENDIENTES : ENVIADOS;
         // Solo lo que se fabrica adentro (destino 'interno') — lo de ALUCUFEL vive en
         // ops/alucufel/fabrica.html, y los envíos directos a Instalaciones no pasan por acá.
-        const docs = allOrders.filter(d => statuses.includes(d.data().status) && !d.data().directoInstalacion && d.data().destino === 'interno');
+        // (2026-12-05) Fabricante por ítem: aquí entra todo pedido con algo que NO fabrica ALUCUFEL (taller, Euroamerica, Delvis, comprado).
+        const docs = allOrders.filter(d => statuses.includes(d.data().status) && !d.data().directoInstalacion && (d.data().destino === 'interno' || fabsDe(d.data()).some(f => f !== 'alucufel')));
         const list = document.getElementById('orders-list');
         if (!docs.length) {
             list.innerHTML = currentTab === 'pendientes'
@@ -379,9 +391,101 @@
     // Fábrica interna y ALUCUFEL, el mismo botón (2026-11-24): el estado sale de las partes marcadas. Sin nada marcado = todo listo
     // (como antes). Con partes marcadas: «listo para cargar» si está todo, «parcialmente listo» si falta algo; el chofer verá
     // exactamente qué recoger y qué sigue en fábrica.
+    // ---- QUIÉN FABRICA cada ítem (Dylan 2026-12-05, caso Lomita Maravilla: Euroamerica + Delvis + ALUCUFEL en una sola obra) ----
+    // La oficina asigna aquí; ALUCUFEL marca lo suyo en su pantalla; por un suplidor (Euroamerica) o un contratista que instala (Delvis)
+    // marca la oficina con un toque. Ver partes.js (fabDe/fabsDe) para la regla.
+    function fabOpciones() {
+        const sup = suplidoresActivos().map(s => ({ id: s.id, nombre: s.nombre + (s.empresa ? ' (' + s.empresa + ')' : ''), instala: s.instala !== false && !/vidrio|tubo|perfil|aluminio/i.test(s.especialidad || '') && s.pagoAnticipado !== true, tel: telWa(s.telefono) }));
+        return [{ id: 'taller', nombre: 'Taller ARTAL', instala: false }, { id: 'alucufel', nombre: 'ALUCUFEL', instala: false }, ...sup, { id: 'comprado', nombre: 'Comprado hecho', instala: false }];
+    }
+    const fabOpt = (fab) => fabOpciones().find(x => x.id === fab) || { id: fab, nombre: fabMeta({}, fab).nombre, instala: false };
+    const selFab = (id, key, cur, vacio) => `<select class="fab-sel" onchange="fabSet('${id}','${key}',this.value)">${vacio ? `<option value="" ${!cur ? 'selected' : ''}>${esc(vacio)}</option>` : ''}${fabOpciones().map(x => `<option value="${esc(x.id)}" ${cur === x.id ? 'selected' : ''}>${esc(x.nombre)}${x.instala ? ' · trae e instala' : ''}</option>`).join('')}</select>`;
+    function fabricantesHTML(id, o) {
+        const items = itemsDe(o); if (!items.length) return '';
+        const f = o.fabricantes || {};
+        const filas = items.map(iid => {
+            const cur = f[iid] || fabDe(o, iid);
+            const subs = esCompuesto(o, iid) ? (() => { const els = []; partesDeItem(o, iid).forEach(p => { if (!els.some(e => e.el === p.el)) els.push({ el: p.el, nombre: p.elNombre }); }); return els.map(e => `<div class="fab-row sub"><span>↳ ${esc(e.nombre)}</span>${selFab(id, iid + '/' + e.el, f[iid + '/' + e.el] || '', 'igual que el ítem')}</div>`).join(''); })() : '';
+            return `<div class="fab-row"><b>${esc(refItem(o, iid))}</b>${selFab(id, iid, cur)}</div>${subs}`;
+        }).join('');
+        const fabs = fabsDe(o);
+        const resumen = fabs.map(fab => {
+            const op = fabOpt(fab), mios = itemsDeFab(o, fab);
+            const partes = mios.flatMap(iid => partesDeFab(o, iid, fab).map(p => ({ iid, k: p.k })));
+            const listas = partes.filter(x => listasFabrica(o, x.iid).includes(x.k)).length, enObra = partes.filter(x => recibidas(o, x.iid).includes(x.k)).length;
+            const est = enObra === partes.length && partes.length ? '<span style="color:#1e8449;font-weight:bold">✓ en la obra</span>' : listas === partes.length && partes.length ? '<span style="color:#1e8449;font-weight:bold">listo</span>' : listas ? `<span style="color:#b9770e;font-weight:bold">parcial (${listas} de ${partes.length} partes)</span>` : '<span style="color:#7a8794">en fábrica</span>';
+            const salida = (o.fabSalida || {})[fab] || '';
+            let acciones = '';
+            if (fab === 'taller') acciones = '<span style="font-size:12px;color:#556">marca las partes abajo</span>';
+            else if (fab === 'alucufel') acciones = '<span style="font-size:12px;color:#556">lo marca ALUCUFEL en su pantalla</span>';
+            else {
+                if (op.tel) acciones += `<button onclick="fabPedirWA('${id}','${esc(fab)}')" style="background:#25D366;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-weight:bold;font-family:'Arimo';font-size:12.5px;cursor:pointer;">📲 Pedir por WhatsApp</button>`;
+                if (op.instala) acciones += `<button onclick="fabInstalado('${id}','${esc(fab)}')" ${enObra === partes.length ? 'disabled' : ''} style="background:#0A3D62;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-weight:bold;font-family:'Arimo';font-size:12.5px;cursor:pointer;">✅ ${esc(op.nombre.split(' (')[0])} lo trajo e instaló</button>`;
+                else acciones += `<button onclick="fabListo('${id}','${esc(fab)}')" ${listas === partes.length ? 'disabled' : ''} style="background:#0A3D62;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-weight:bold;font-family:'Arimo';font-size:12.5px;cursor:pointer;">✅ Listo en ${esc(op.nombre.split(' (')[0])}</button>`;
+            }
+            const env = (Array.isArray(o.enviadoASuplidor) ? o.enviadoASuplidor : []).filter(e => e.proveedorId === fab).pop();
+            return `<div class="fab-sum"><div><b>${esc(op.nombre)}</b> · ${mios.length} ítem${mios.length === 1 ? '' : 's'} · ${est}${env ? ` · <span style="font-size:12px;color:#1e7e4a">📲 pedido ${esc(new Date(env.fecha).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }))}</span>` : ''}</div>
+                <div class="fab-acc">${acciones}${fab !== 'taller' && fab !== 'comprado' ? `<label style="font-size:12px;color:#556">salida <input type="date" value="${esc(salida)}" onchange="fabSalidaSet('${id}','${esc(fab)}',this.value)" style="padding:4px;border:1px solid #ccc;border-radius:6px;font-family:'Arimo';font-size:12.5px"></label>` : ''}</div></div>`;
+        }).join('');
+        const abierto = o.status === 'pendiente_fabrica' || !o.fabricantes;
+        return `<details class="fab-box" ${abierto ? 'open' : ''}><summary>🏷️ Quién fabrica cada ítem · ${fabs.map(f => fabOpt(f).nombre.split(' (')[0]).join(' + ')}</summary>
+            <div class="fab-todos">Todos los ítems → ${selFab(id, '*', '', 'elige…')}</div>
+            ${filas}
+            <div class="fab-sums">${resumen}</div></details>`;
+    }
+    window.fabSet = async function (id, key, val) {
+        const docSnap = allOrders.find(d => d.id === id); const o = docSnap ? docSnap.data() : {};
+        const cambios = {};
+        const meta = (fab) => { const op = fabOpt(fab); if (!FAB_FIJOS[fab]) cambios['fabricantesMeta.' + fab] = { nombre: op.nombre, instala: op.instala === true }; };
+        if (key === '*') { if (!val) return; itemsDe(o).forEach(iid => { cambios['fabricantes.' + iid] = val; }); Object.keys(o.fabricantes || {}).filter(k => k.includes('/')).forEach(k => { cambios['fabricantes.' + k] = deleteField(); }); meta(val); }
+        else if (!val) cambios['fabricantes.' + key] = deleteField();
+        else { cambios['fabricantes.' + key] = val; meta(val); }
+        try { await updateDoc(doc(db, 'orders', id), cambios); } catch (e) { alert('No se pudo: ' + e.message); }
+    };
+    window.fabSalidaSet = async function (id, fab, val) {
+        try { await updateDoc(doc(db, 'orders', id), { ['fabSalida.' + fab]: val || deleteField() }); } catch (e) { alert('No se pudo: ' + e.message); }
+    };
+    // La oficina marca listo lo de un suplidor (Euroamerica avisó). Igual que si ese taller hubiera marcado todas sus partes.
+    window.fabListo = async function (id, fab) {
+        const docSnap = allOrders.find(d => d.id === id); const o = docSnap ? docSnap.data() : {};
+        const op = fabOpt(fab);
+        if (!confirm(`¿Marcar LISTO todo lo de ${op.nombre} (${itemsDeFab(o, fab).length} ítems)?\n\nEl chofer verá esas piezas para recoger en ${op.nombre.split(' (')[0]}.`)) return;
+        const { cambios, completo } = cambiosListoParaCargar(o, fab);
+        itemsDeFab(o, fab).forEach(iid => Object.assign(cambios, cambiosItemTodo(o, iid, fab)));
+        cambios.status = completo ? 'listo_para_cargar' : 'parcialmente_listo';
+        cambios['fabListo.' + fab] = { fechaISO: new Date().toISOString(), por: usuario.nombre };
+        if (!o.fechaListoParaCargar) cambios.fechaListoParaCargar = serverTimestamp();
+        try { await updateDoc(doc(db, 'orders', id), cambios); } catch (e) { alert('No se pudo: ' + e.message); }
+    };
+    // Un contratista que trae e instala (Delvis): sus partes quedan listas Y entregadas en la obra (vía contratista), sin pasar por Transportes.
+    window.fabInstalado = async function (id, fab) {
+        const docSnap = allOrders.find(d => d.id === id); const o = docSnap ? docSnap.data() : {};
+        const op = fabOpt(fab), quien = op.nombre.split(' (')[0];
+        if (!confirm(`¿${quien} ya trajo e instaló lo suyo (${itemsDeFab(o, fab).length} ítems)?\n\nQueda como entregado en la obra por ${quien}.`)) return;
+        const cambios = {};
+        itemsDeFab(o, fab).forEach(iid => Object.assign(cambios, cambiosItemTodo(o, iid, fab)));
+        cambios['fabListo.' + fab] = { fechaISO: new Date().toISOString(), por: usuario.nombre, instalado: true };
+        try {
+            await updateDoc(doc(db, 'orders', id), cambios);
+            const partes = {}; itemsDeFab(o, fab).forEach(iid => { partes[iid] = partesDeFab(o, iid, fab).map(p => p.k); });
+            const o2 = { ...o, partesFabrica: JSON.parse(JSON.stringify(o.partesFabrica || {})) }; Object.entries(cambios).forEach(([k, v]) => { const m = k.match(/^partesFabrica\.(.+?)\.(.+)$/); if (m) { o2.partesFabrica[m[1]] = o2.partesFabrica[m[1]] || {}; o2.partesFabrica[m[1]][m[2]] = v; } });
+            await marcarEntregado(db, id, o2, usuario, { via: 'contratista', quien, firma: null, desde: 'fabrica-interna-contratista', recibio: quien, partes, nota: `${quien} trajo e instaló lo suyo (marcado por la oficina)` });
+        } catch (e) { alert('No se pudo: ' + e.message); }
+    };
+    window.fabPedirWA = async function (id, fab) {
+        const docSnap = allOrders.find(d => d.id === id); const o = docSnap ? docSnap.data() : {};
+        const sup = suplidoresActivos().find(x => x.id === fab); const tel = sup && telWa(sup.telefono);
+        if (!tel) { alert('Ese suplidor no tiene teléfono. Ponlo en «⚙️ Suplidores y contratistas externos».'); return; }
+        const ids = itemsDeFab(o, fab);
+        const texto = armarMensajeSuplidor(id, o, sup, ids);
+        const w = window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+        if (!w) { alert('El navegador bloqueó la pestaña de WhatsApp. Permite ventanas emergentes y vuelve a intentar.'); return; }
+        if (!confirm('¿Enviaste el mensaje? Se anota el pedido a ' + sup.nombre + ' con ' + ids.length + ' ítems.')) return;
+        try { await updateDoc(doc(db, 'orders', id), { enviadoASuplidor: arrayUnion({ proveedorId: sup.id, nombre: sup.nombre + (sup.empresa ? ' (' + sup.empresa + ')' : ''), fecha: new Date().toISOString(), por: usuario.nombre || '', items: ids }) }); } catch (e) { alert('WhatsApp se abrió, pero no se pudo anotar el envío: ' + e.message); }
+    };
     window.listoParaCargar = async function (id) {
         const docSnap = allOrders.find(d => d.id === id); const o = docSnap ? docSnap.data() : {};
-        const { cambios, completo, nadaMarcado } = cambiosListoParaCargar(o);
+        const { cambios, completo, nadaMarcado } = cambiosListoParaCargar(o, fabsDe(o).length > 1 || !fabsDe(o).includes('taller') ? 'taller' : null);
         const msg = nadaMarcado ? '¿Marcar el pedido como LISTO PARA CARGAR (completo)?\n\nNo marcaste partes: se da por hecho TODO el pedido.' + ('\n\nPasará a chofer e instalador.')
             : completo ? '¿Marcar el pedido como LISTO PARA CARGAR (completo)?\n\nTodas las partes están marcadas.'
             : '¿Avisar al chofer que recoja lo que ya está listo?\n\nEl pedido queda PARCIALMENTE LISTO: lo que falte lo marcas después en esta misma tarjeta y el chofer recibe «resto por recoger».';

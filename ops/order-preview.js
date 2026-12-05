@@ -48,7 +48,7 @@ export function openOrderPreview(orderId, role, opts) {
     const overlay = document.createElement('div');
     overlay.id = 'order-preview-overlay';
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    const src = rootPath('index.html') + '?orderId=' + orderId + (role ? '&checklist=' + role : '');
+    const src = rootPath('index.html') + '?orderId=' + orderId + (role ? '&checklist=' + role : '') + (opts && opts.fab ? '&fab=' + encodeURIComponent(opts.fab) : '');   // fab (2026-12-05): la ficha marca solo lo de ese fabricante
     overlay.innerHTML = `
         <div style="background:#f3f4f6;border-radius:10px;width:100%;max-width:1000px;height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,0.4);">
             <div class="preview-toolbar" style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#0A3D62;color:#fff;font-family:Arimo,sans-serif;flex-wrap:wrap;gap:10px;">

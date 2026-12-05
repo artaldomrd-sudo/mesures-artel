@@ -611,7 +611,7 @@
             <!-- Sello de versión: lo actualiza solo el hook pre-commit de git (.git/hooks/pre-commit) en cada
                  commit que toque index.html. Sirve para saber si un dispositivo (iPad, app del Dock) ya tiene
                  el código nuevo o sigue con uno viejo. -->
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-11-21 21:38</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-05 01:17</div>
         </div>
     </div>
     
@@ -11703,13 +11703,63 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function getItemStateFromOrder(orderData, itemId) {
         return (orderData.appJSON && orderData.appJSON.cardsState && orderData.appJSON.cardsState[itemId]) || {};
     }
-    function getPartesFabrica(itemState) {
+    // (2026-12-05, pedido del usuario: «una fachada compuesta detalla los elementos correspondientes… permite entregar el paño fijo y
+    // después la ventilación») Espejo de elementosDeItem/partesDeItem de ops/partes.js (y del servidor): una Fachada Compuesta se descompone
+    // en celdas, fajas y tubos; un ítem con paño adosado en base + paño. Clave compuesta «<elemento>__<parte>». Si el ítem ya tiene marcas
+    // con claves planas (pedidos anteriores), sigue plano. SI CAMBIA AQUÍ, CAMBIAR EN LOS OTROS DOS.
+    const CELDA_NOM_P = { pf: 'Paño fijo', mc: 'Módulo muro cortina', cor2: 'Corredera 2 hojas', cor3: 'Corredera 3 hojas', cor4: 'Corredera 4 hojas', cor4_cent: 'Corredera 4 hojas (central)', cor6_cent: 'Corredera 6 hojas (central)', cor6_lat: 'Corredera 6 hojas', gal1: 'Galandaje 1 hoja', gal2_lat: 'Galandaje 2 hojas', gal2_cent: 'Galandaje 2 hojas (central)', gal3_3v: 'Galandaje 3 hojas', gal4_2v: 'Galandaje 4 hojas', gal4_4v: 'Galandaje 4 hojas', gal6_3v: 'Galandaje 6 hojas', puerta: 'Puerta abisagrada', ventana: 'Ventana abisagrada', osci: 'Oscilobatiente', proy: 'Ventana proyectada', louvers: 'Louver', pflot: 'Puerta flotante', pleg: 'Plegable' };
+    function elementosDeItemFicha(st) {
+        if (!st || typeof st !== 'object') return null;
+        const rell = (v) => v === 'louvers' ? ['louvers', 'Louvers'] : v === 'tubos2040' ? ['tubos', 'Tubos 20x40'] : ['vidrios', 'Vidrios'];
+        const celdaP = (celda, vidrio) => {
+            if (!celda || celda === 'vacio' || celda === 'fus') return null;
+            if (celda === 'louvers') return [['marco', 'Marco'], ['louvers', 'Louvers']];
+            if (celda === 'pf' || celda === 'mc') return [['marco', 'Marco'], rell(vidrio)];
+            if (celda === 'pflot') return [['vidrios', 'Vidrio'], ['accesorios', 'Kit botella / herrajes']];
+            return [['marco', 'Marco'], ['hojas', 'Hojas'], rell(vidrio), ['accesorios', 'Accesorios']];
+        };
+        const vent = (f) => f && (f.vidrio === 'louvers' || f.vidrio === 'tubos2040' || f.celda === 'louvers');
+        const out = [];
+        if (st.type === 'fachada_grid') {
+            const fa = st.fajaArriba, fb = st.fajaAbajo;
+            if (fa && fa.celda !== 'vacio') out.push({ el: 'fa', nombre: vent(fa) ? 'Ventilación superior (faja)' : 'Faja superior', partes: celdaP(fa.celda || 'pf', fa.vidrio) || [['marco', 'Marco'], ['vidrios', 'Vidrios']] });
+            (Array.isArray(st.cols) ? st.cols : []).forEach((c, ci) => { const rows = Array.isArray(c.rows) ? c.rows : []; rows.forEach((r, ri) => { const ps = celdaP(r.celda, r.vidrio || st.vidrio); if (!ps) return; out.push({ el: `c${ci + 1}r${ri + 1}`, nombre: `${CELDA_NOM_P[r.celda] || 'Elemento'} (col. ${ci + 1}${rows.length > 1 ? ', fila ' + (ri + 1) : ''})`, partes: ps }); }); });
+            if (fb && fb.celda !== 'vacio') out.push({ el: 'fb', nombre: vent(fb) ? 'Ventilación inferior (faja)' : 'Faja inferior', partes: celdaP(fb.celda || 'pf', fb.vidrio) || [['marco', 'Marco'], ['vidrios', 'Vidrios']] });
+            const t = st.tubos || {};
+            if (['sup', 'inf', 'izq', 'der', 'entre', 'entreH'].some(k => t[k] === true)) out.push({ el: 'tubos', nombre: 'Tubos de refuerzo' + (t.medida ? ' ' + t.medida : ''), partes: [['tubos', 'Tubos']] });
+            return out.length ? out : null;
+        }
+        if (st.panoArriba || st.panoAbajo) {
+            out.push({ el: 'base', nombre: st.label || st.type || 'Ítem', partes: (PARTES_SETS[getCategoriaByType(st.type || '')] || PARTES_DEFAULT).map(p => [p.k, p.l]) });
+            if (st.panoArriba) out.push({ el: 'arriba', nombre: ['louvers', 'tubos2040'].includes(st.panoArriba.vidrio) ? 'Ventilación superior (paño)' : 'Paño fijo arriba', partes: [['marco', 'Marco'], rell(st.panoArriba.vidrio)] });
+            if (st.panoAbajo) out.push({ el: 'abajo', nombre: ['louvers', 'tubos2040'].includes(st.panoAbajo.vidrio) ? 'Ventilación inferior (paño)' : 'Paño fijo abajo', partes: [['marco', 'Marco'], rell(st.panoAbajo.vidrio)] });
+            return out;
+        }
+        return null;
+    }
+    function getPartesFabrica(itemState, orderData, itemId) {
+        const els = elementosDeItemFicha(itemState);
+        if (els && orderData && itemId != null) {
+            const plana = (k) => k !== 'todo' && !String(k).includes('__');
+            const pf = (orderData.partesFabrica || {})[itemId], r = (orderData.recibidoPartes || orderData.entregaPartes || {})[itemId];
+            const legado = (pf && typeof pf === 'object' && Object.keys(pf).some(plana)) || (Array.isArray(r) && r.some(plana));
+            if (!legado) return els.flatMap(e => e.partes.map(([k, l]) => ({ k: e.el + '__' + k, l: e.nombre + ' · ' + l, el: e.el })));
+        }
         const cat = getCategoriaByType((itemState && itemState.type) || '');
         return PARTES_SETS[cat] || PARTES_DEFAULT;
     }
+    // Fabricante por ítem / elemento (2026-12-05, espejo de fabDe de ops/partes.js). `?fab=alucufel` en la URL de la ficha = ALUCUFEL
+    // marca solo lo suyo (ops/alucufel/fabrica.html abre la ficha así).
+    function fabDeFicha(orderData, itemId, k) {
+        const f = (orderData && orderData.fabricantes) || {};
+        if (k && String(k).includes('__')) { const v = f[itemId + '/' + String(k).split('__')[0]]; if (v) return v; }
+        return f[itemId] || (orderData && orderData.destino === 'interno' ? 'taller' : 'alucufel');
+    }
+    const fabNombreFicha = (orderData, fab) => ((orderData && orderData.fabricantesMeta) || {})[fab] && orderData.fabricantesMeta[fab].nombre || ({ taller: 'Taller ARTAL', alucufel: 'ALUCUFEL', comprado: 'comprado hecho' })[fab] || fab;
+    const FAB_PARAM = new URLSearchParams(location.search).get('fab') || '';
     // Resumen de SOLO LECTURA de las partes que fábrica marcó (para la oficina y el chofer).
     function partesResumenHTML(orderData, itemId, itemState) {
-        const set = getPartesFabrica(itemState);
+        const set = getPartesFabrica(itemState, orderData, itemId);
         const marcadas = (orderData.partesFabrica && orderData.partesFabrica[itemId]) || null;
         const todoListo = orderData.itemsListosFabrica && orderData.itemsListosFabrica[itemId] === true;
         const estaLista = (k) => marcadas ? marcadas[k] === true : todoListo;   // compat modelo viejo (solo boolean)
@@ -11756,7 +11806,15 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         document.querySelectorAll('.item-card').forEach(card => {
             const itemId = card.id.replace('card-', '');
             const itemState = getItemStateFromOrder(orderData, itemId);
-            const set = getPartesFabrica(itemState);
+            const setTodo = getPartesFabrica(itemState, orderData, itemId);
+            // Con ?fab= solo se muestran (y se guardan) las partes de ese fabricante; las demás ni se tocan.
+            const set = FAB_PARAM ? setTodo.filter(p => fabDeFicha(orderData, itemId, p.k) === FAB_PARAM) : setTodo;
+            if (!set.length) {
+                const nota = document.createElement('div');
+                nota.style.cssText = 'margin-top:12px;padding:10px 12px;border-radius:8px;background:#eaf3fb;color:#1f6aa5;font-family:Arimo,sans-serif;font-size:13px;font-weight:bold;';
+                nota.textContent = 'Este ítem no es tuyo: lo fabrica ' + fabNombreFicha(orderData, fabDeFicha(orderData, itemId, setTodo[0] && setTodo[0].k)) + '.';
+                nota.classList.add('ro-checklist'); card.appendChild(nota); return;
+            }
             const guardadas = partesMap[itemId] || null;
             // Compat: un ítem marcado "listo" con el modelo viejo (solo boolean, sin partes) se
             // muestra con TODAS las partes ya marcadas.
@@ -11789,17 +11847,17 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             syncTodas();
 
             async function guardar() {
-                const partsObj = {};
-                checks.forEach(c => { partsObj[c.dataset.k] = c.checked; });
-                const allChecked = checks.length > 0 && checks.every(c => c.checked);
+                // Se escribe parte por parte (no el objeto entero): con varios fabricantes, lo de los otros no se pisa.
+                const cambios = {}; const estado = Object.assign({}, guardadas || {});
+                setTodo.forEach(p => { if (estado[p.k] === undefined) estado[p.k] = listoViejo; });
+                checks.forEach(c => { cambios[`partesFabrica.${itemId}.${c.dataset.k}`] = c.checked; estado[c.dataset.k] = c.checked; });
+                const allChecked = setTodo.length > 0 && setTodo.every(p => estado[p.k] === true);
+                cambios[`itemsListosFabrica.${itemId}`] = allChecked;
                 const nListas = checks.filter(c => c.checked).length;
                 msg.textContent = 'Guardando…';
                 try {
-                    await updateDoc(doc(db, 'orders', orderId), {
-                        [`partesFabrica.${itemId}`]: partsObj,
-                        [`itemsListosFabrica.${itemId}`]: allChecked
-                    });
-                    msg.textContent = allChecked ? 'Ítem completo ✓' : (nListas ? `Guardado ✓ (${nListas}/${checks.length} partes)` : 'Sin partes marcadas');
+                    await updateDoc(doc(db, 'orders', orderId), cambios);
+                    msg.textContent = allChecked ? 'Ítem completo ✓' : (nListas ? `Guardado ✓ (${nListas}/${checks.length} partes${FAB_PARAM ? ' tuyas' : ''})` : 'Sin partes marcadas');
                 } catch (e) {
                     msg.textContent = 'Error al guardar: ' + e.message;
                 }
@@ -11817,7 +11875,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         document.querySelectorAll('.item-card').forEach(card => {
             const itemId = card.id.replace('card-', '');
             const itemState = getItemStateFromOrder(orderData, itemId);
-            const set = getPartesFabrica(itemState);   // mismas partes que usa fábrica
+            const set = getPartesFabrica(itemState, orderData, itemId);   // mismas partes que usa fábrica
             const current = statusMap[itemId] || {};
             const recib = current.partesRecibidas || null;
             // Arranca según lo ya marcado por el chofer; si nunca lo tocó, desmarcado (debe confirmar).

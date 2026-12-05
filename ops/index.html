@@ -137,7 +137,7 @@
     import { db } from './firebase-config.js';
     import { collection, onSnapshot, query, where, doc, updateDoc, getDoc, getDocs, setDoc, serverTimestamp, arrayUnion, addDoc } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { openOrderPreview } from './order-preview.js';
-    import { estadoEntrega, faltaEnFabrica, partesTxt } from './partes.js';   // entrega en parte (2026-11-24)
+    import { estadoEntrega, faltaEnFabrica, partesTxt, fabsDe } from './partes.js';   // entrega en parte (2026-11-24) · fabricante por ítem (2026-12-05)
     import { etiquetaPedido } from './estados.js';   // (auditoría 2026-11-12) nombres únicos de estado
     import './mensajeria-widget.js';   // botón flotante ✉️ con badge de mensajes sin leer
 
@@ -565,12 +565,15 @@
         let alucufel = 0, fabricaInterna = 0, cotizaciones = 0, chofer = 0, instalador = 0;
         ordersCache.forEach(({ o }) => {
             const esInterno = o.destino === 'interno';
-            if (!esInterno && o.comentarioFabrica && o.comentarioFabricaAtendido !== true) alucufel++;
+            // (2026-12-05) Fabricante por ítem: cuenta para ALUCUFEL lo que tenga algo de ALUCUFEL; para la interna, lo que tenga algo que no sea de ALUCUFEL.
+            const fabs = o.docType === 'COMPRA_DIRECTA' ? [] : fabsDe(o);
+            const deAlu = o.docType === 'COMPRA_DIRECTA' ? !esInterno : fabs.includes('alucufel'), deInterna = o.docType === 'COMPRA_DIRECTA' ? esInterno : fabs.some(f => f !== 'alucufel');
+            if (deAlu && o.comentarioFabrica && o.comentarioFabricaAtendido !== true) alucufel++;
             if (!esInterno && o.status === 'costeada') alucufel++;
             // Cotizaciones (oficina): misma regla que cotizaciones.html → costeadas por enviar + solicitudes internas por costear.
             if (o.status === 'costeada' || (esInterno && o.status === 'solicitada')) cotizaciones++;
-            if (esInterno && o.comentarioFabrica && o.comentarioFabricaAtendido !== true) fabricaInterna++;
-            if (esInterno && o.status === 'pendiente_fabrica') fabricaInterna++;
+            if (deInterna && o.comentarioFabrica && o.comentarioFabricaAtendido !== true) fabricaInterna++;
+            if (deInterna && o.status === 'pendiente_fabrica') fabricaInterna++;
             if (tieneProblemaSinAtender(o.itemStatus)) chofer++;
             if (tieneProblemaSinAtender(o.itemStatusInstalador)) instalador++;
             instalador += comentariosSinAtender(o).length;

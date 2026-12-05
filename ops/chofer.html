@@ -167,7 +167,7 @@
     // compras directas; se cierran con «Lo traje» (el mismo formulario del tablero de pedidos: inventario, precio, factura).
     import { montarAcciones, nombreDe, cantidadTxt, paradaDe } from './solicitudes-material.js?v=20261128';
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js?v=20261112b';
-    import { itemsDe, listasFabrica, listasParaRecoger, nadaMarcadoEnFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
+    import { fabDe, fabMeta, fabsDe, fabInstala, itemsDe, listasFabrica, listasParaRecoger, nadaMarcadoEnFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
     import { borrarConRegistro } from './papelera.js';
     import { viaDe, envioTxt, VIAS, marcarEntregado } from './envios.js';
     import { etiquetaPedido, ESTADO_PEDIDO } from './estados.js';   // nombres únicos de los estados (auditoría 2026-11-12)
@@ -193,9 +193,12 @@
     function queRecogerHTML(o) {
         const items = itemsDe(o); if (!items.length) return '';
         const sinMarcar = nadaMarcadoEnFabrica(o) && (o.status === 'listo_para_cargar' || o.enRuta === true);   // (alto 5) listo sin partes marcadas = todo
+        // (2026-12-05) Fabricante por ítem: cada pieza dice en qué PARADA está (Euroamerica, ALUCUFEL, taller…); lo que trae e instala un
+        // contratista (Delvis) no se recoge.
+        const varios = fabsDe(o).length > 1;
         const filas = items.map(iid => {
             const listas = listasParaRecoger(o, iid), ya = recibidas(o, iid), set = partesDeItem(o, iid);
-            const chips = set.map(p => ya.includes(p.k) ? `<span class="qr-chip obra">✓ ${esc(p.l)} · en obra</span>` : listas.includes(p.k) ? `<span class="qr-chip listo">${esc(p.l)}</span>` : `<span class="qr-chip fab">${esc(p.l)} · en fábrica</span>`).join('');
+            const chips = set.map(p => ya.includes(p.k) ? `<span class="qr-chip obra">✓ ${esc(p.l)} · en obra</span>` : fabInstala(o, iid, p.k) ? `<span class="qr-chip fab">${esc(p.l)} · lo trae e instala ${esc(fabMeta(o, fabDe(o, iid, p.k)).nombre.split(' (')[0])}</span>` : listas.includes(p.k) ? `<span class="qr-chip listo">${esc(p.l)}${varios ? ' · 📍 ' + esc(fabMeta(o, fabDe(o, iid, p.k)).nombre.split(' (')[0]) : ''}</span>` : `<span class="qr-chip fab">${esc(p.l)} · en fábrica</span>`).join('');
             return `<div class="qr-item"><b>${esc(refItem(o, iid))}</b>${chips}</div>`;
         }).join('');
         const resto = restoPorRecoger(o), fab = faltaEnFabrica(o);
@@ -209,7 +212,8 @@
             const listas = listasParaRecoger(o, iid), ya = recibidas(o, iid), set = partesDeItem(o, iid);   // (alto 5)
             const chips = set.map(p => {
                 if (ya.includes(p.k)) return `<span class="rc-chip on" style="cursor:default"><input type="checkbox" checked disabled>${esc(p.l)} · ya en obra</span>`;
-                if (listas.includes(p.k)) return `<label class="rc-chip on" data-rc="${id}" data-iid="${iid}" data-k="${p.k}"><input type="checkbox" checked onchange="rcToggle(this)">${esc(p.l)}</label>`;
+                if (fabInstala(o, iid, p.k)) return `<span class="rc-chip fab">${esc(p.l)} · lo trae ${esc(fabMeta(o, fabDe(o, iid, p.k)).nombre.split(' (')[0])}</span>`;
+                if (listas.includes(p.k)) return `<label class="rc-chip on" data-rc="${id}" data-iid="${iid}" data-k="${p.k}"><input type="checkbox" checked onchange="rcToggle(this)">${esc(p.l)}${fabsDe(o).length > 1 ? ' · 📍 ' + esc(fabMeta(o, fabDe(o, iid, p.k)).nombre.split(' (')[0]) : ''}</label>`;
                 return `<span class="rc-chip fab">${esc(p.l)} · aún en fábrica</span>`;
             }).join('');
             return `<div style="margin-top:6px"><div style="font-size:13px;font-weight:bold;color:#1b2733;">${esc(refItem(o, iid))}</div>${chips}</div>`;

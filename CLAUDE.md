@@ -4040,6 +4040,55 @@ cuando él lo pide. Guía `guia-parte-diario-01` sin la viñeta del Coordinador.
   apaga los avisos de trabajos completados y citas hechas (y `reprogramarJob` rearma `recordatoriosPendientes`), M19 `instalacionActividad`
   pone `enPausa:false`. Trampa propia (dos veces): un comentario `//` al final de un reemplazo se come el resto de una línea larga → usar `/* */`.
 
+### Fabricante por ítem (y por elemento) en un solo pedido — caso Lomita Maravilla (2026-12-05)
+
+Dylan: «Lomita Maravilla 18 (Michael Dentressangle) se hace una parte con Euroamerica como fabricante, un shutter fabricado por Delvis y las
+ventilaciones por ALUCUFEL; hay que unir todo y permitir todo el flujo de entrega». Maqueta validada («dale, oficina asigna, oficina marca
+por Delvis y Euroamerica»). **Un solo pedido y un solo trabajo**; el fabricante se decide ítem por ítem y, en una fachada compuesta o un ítem
+con paño adosado, por ELEMENTO. Todo lo comparten `ops/partes.js`, la ficha del cuaderno (`index.html`, bloque `getPartesFabrica`) y el
+espejo del servidor (`partesSetSrv`/`fabDeSrv` en functions): **si cambia uno, cambiar los tres**.
+- **Datos (`orders`)**: `fabricantes.{iid}` = `'taller'` | `'alucufel'` | id de suplidor de `rrhhConfig/contratistasExternos.lista` |
+  `'comprado'`; `fabricantes.{iid}/{el}` para un elemento; `fabricantesMeta.{fab} = {nombre, instala}` (lo escribe la oficina al asignar);
+  `fabSalida.{fab}` (AAAA-MM-DD), `fabListo.{fab} = {fechaISO, por, instalado?}`. Sin asignar = `fabDefault(o)` (taller si `destino
+  interno`, si no alucufel) → los pedidos de siempre no cambian. Reglas: los cuatro campos están en `protegidosObra()` (solo oficina).
+- **Elementos** (`elementosDeItem(st)` → `partesDeItem` con claves `<el>__<parte>`: `fa__marco`, `c2r1__hojas`, `tubos__tubos`,
+  `arriba__louvers`): fachada = faja arriba (`fa`, «Ventilación superior (faja)» si louvers/tubos), celdas `c{col}r{fila}` (nombre por
+  `CELDA_NOM_P`; `vacio`/`fus` no cuentan; `pflot` = vidrio + kit), faja abajo (`fb`), tubos de refuerzo (`tubos`, si hay alguno marcado);
+  suelto con paño = `base` + `arriba`/`abajo`. **Compat**: `tieneClavesPlanas` → un ítem con marcas planas (`marco`…) o `recibidoPartes`
+  planas sigue plano (ningún pedido viejo cambia). `esCompuesto`, `labelParte` (`l` = «Elemento · Parte», `pl` = solo la parte).
+- **Helpers**: `fabDe(o, iid, k)`, `fabMeta`, `fabInstala`, `fabsDe(o)` (fabricantes presentes), `itemsDeFab`, `partesDeFab`, `fabCorto`
+  (sufijo «(Euroamerica)» en `partesTxt` cuando hay varios). `listasParaRecoger` EXCLUYE lo de un fabricante con `instala` (Delvis trae e
+  instala: no se recoge). `cambiosItemTodo(o, iid, soloFab)` y `cambiosListoParaCargar(o, soloFab)` marcan solo lo de ese fabricante; el
+  `status` es GLOBAL (`listo_para_cargar` solo cuando todos marcaron todo, si no `parcialmente_listo`). `partesFabricaHTML(id, o,
+  {soloFab})` agrupa por elemento, etiqueta `.pf-fab` y deja grises (sin clic) las partes de otro fabricante.
+- **Fábrica interna** (`ops/fabrica-interna.html`): entra todo pedido con algo que no sea de ALUCUFEL (`fabsDe(o).some(f => f !==
+  'alucufel')`). Bloque `fabricantesHTML` «🏷️ Quién fabrica cada ítem · Euroamerica + Delvis + ALUCUFEL» (`details`, abierto si pendiente
+  o sin asignar): select por ítem (`fabOpciones()` = taller, ALUCUFEL, suplidores activos —`instala` = `s.instala !== false` y no es de
+  vidrio/tubos/perfiles ni de pago anticipado—, comprado), sub-fila por elemento («igual que el ítem»), «Todos los ítems →» (`fabSet(id,
+  '*', fab)` borra los overrides por elemento), y una línea por fabricante con estado (en fábrica / parcial n de m / listo / ✓ en la obra),
+  «📲 Pedir por WhatsApp» (`fabPedirWA`: `armarMensajeSuplidor(id, o, sup, ids)` con solo sus ítems + `enviadoASuplidor[].items`),
+  «✅ Listo en X» (`fabListo`: `cambiosItemTodo(…, fab)` + `fabListo.{fab}` + status derivado), «✅ X lo trajo e instaló» (`fabInstalado`:
+  partes listas + `marcarEntregado(… via 'contratista', quien, partes de sus ítems, desde 'fabrica-interna-contratista')`), fecha de salida
+  (`fabSalidaSet`). Las chips del taller: `partesFabricaHTML(id, o, {soloFab:'taller'})`; «Listo para cargar» usa `soloFab 'taller'` cuando hay
+  varios fabricantes.
+- **ALUCUFEL** (`ops/alucufel/fabrica.html`): ve el pedido si `fabsDe(o).includes('alucufel')`; aviso «Solo una parte de esta obra es de
+  ALUCUFEL (N de M ítems)»; chips y «Listo para cargar» con `soloFab 'alucufel'`; «Ver hoja» abre la ficha con `openOrderPreview(id, null,
+  {fab:'alucufel'})` → `order-preview.js` añade `&fab=` → en el cuaderno `injectFabricaChecklist` filtra por `FAB_PARAM` (`fabDeFicha`), los
+  ítems ajenos dicen «Este ítem no es tuyo: lo fabrica X» y el guardado es **parte por parte** (`partesFabrica.{iid}.{k}`, ya no el objeto
+  entero) para no pisar lo de otro fabricante. Push: `enviarNotificacionPedido` 0) avisa a `fabrica` cuando ALUCUFEL entra en `fabsDeSrv`
+  de un pedido que no era suyo («Nuevo pedido de fabricación (una parte) · N ítems para ALUCUFEL»).
+- **Transportes**: «Qué recoger» y la recepción muestran «📍 Euroamerica» por pieza cuando hay varios fabricantes y «lo trae e instala
+  Delvis» en lo del contratista (sin casilla). **Instalación**: `fabricantesResumenHTML(o)` en la tarjeta del pedido (una línea por
+  fabricante: ✓ en la obra / listo · lo recoge Transportes / parcial / en fábrica · salida / lo trae e instala X); `pedidosSinEntregar`
+  ignora pedidos cuyo material es todo de contratistas que instalan. **Panel**: badges ALUCUFEL / Fábrica interna por `fabsDe`.
+  **Coordinador**: `pedido().fabricantes` («Euroamerica 9 ítems (listo) · ALUCUFEL 2 (en fábrica, salida …) · Delvis 1 (trae e instala)») +
+  regla. **Mi día / estadoEntrega**: «falta: tela/lamas de S1 (Delvis)».
+- Probado en Node con las funciones reales (`partes-test.mjs` 8 casos; `lomita-test.mjs`: asignar → ALUCUFEL marca lo suyo → listo en
+  Euroamerica → chofer recoge sin el shutter → Delvis instaló → entrega completa), `verify.mjs` 304, banco de reglas 168/168. Guías
+  `guia-fabrica-02/04`, `guia-transportes-04`, `guia-instalacion-02`. **Datos pendientes (el clasificador bloqueó las escrituras)**: dar
+  de alta a Euroamerica en «⚙️ Suplidores» (teléfono) y asignar los fabricantes de Lomita desde Fábrica interna — es el camino normal de
+  la oficina. Deploy de functions y pegar reglas: Dylan.
+
 ### Material recibido al empezar la obra + «Eliminar pedido» reforzado + datos de la fase 4 (2026-12-04/05)
 
 Fase 3 de la auditoría (caso Heinz 3/12: Winston trajo el material, se instaló y el pedido siguió «parcialmente listo» sin entrega). Versión

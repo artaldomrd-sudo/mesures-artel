@@ -53,6 +53,7 @@ export function itemsDelPedido(o) {
         const i = inp[it.id] || {};
         const c = cs[it.id] || {};
         return {
+            id: String(it.id),
             ref: i.ref || '',
             tipo: it.tipo || c.label || c.type || 'Ítem',
             ubicacion: it.ubicacion || i.ubi || '',
@@ -64,7 +65,8 @@ export function itemsDelPedido(o) {
     });
 }
 
-export function armarMensajeSuplidor(id, o, sup) {
+// `soloItems` (2026-12-05, fabricante por ítem): solo esos ids del pedido; el mensaje avisa de que es una parte.
+export function armarMensajeSuplidor(id, o, sup, soloItems = null) {
     const h = (o.appJSON && o.appJSON.header) || {};
     const L = [];
     L.push(`Hola${sup && sup.nombre ? ' ' + sup.nombre : ''}, te paso un pedido de fabricación de ARTAL Dominicana:`);
@@ -78,7 +80,9 @@ export function armarMensajeSuplidor(id, o, sup) {
     if (mat) L.push(`*Material y acabado:* ${mat}`);
     if (h.vidrio) L.push(`*Vidrio:* ${h.vidrio}`);
     L.push('');
-    const its = itemsDelPedido(o);
+    const todos = itemsDelPedido(o);
+    const its = soloItems ? todos.filter(it => soloItems.includes(String(it.id))) : todos;
+    if (soloItems && its.length < todos.length) L.push(`⚠ Te pedimos *${its.length} de los ${todos.length} ítems* de esta obra; el resto lo fabrica otro taller.`);
     L.push(`*Ítems (${its.reduce((s, x) => s + (Number(x.cantidad) || 1), 0)} pzas, medidas en mm):*`);
     its.forEach((it, n) => {
         const partes = [];

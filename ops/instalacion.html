@@ -564,7 +564,27 @@
     import { mismaObra } from './obras-util.js';
     import { idProyectoDe, idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto PRY-AAAA-NNN (2026-11-03)
     import { etiquetaPedido, etiquetaTrabajo, ESTADO_PEDIDO, ESTADO_TRABAJO } from './estados.js';   // nombres únicos de estados (auditoría 2026-11-12)
-    import { estadoEntrega } from './partes.js';   // «Entregado en parte · falta …» (2026-11-24)
+    import { estadoEntrega, fabsDe, fabMeta, itemsDeFab, partesDeFab, listasFabrica, recibidas } from './partes.js';   // «Entregado en parte · falta …» (2026-11-24) · fabricante por ítem (2026-12-05)
+    // (2026-12-05, caso Lomita) Una obra con varios fabricantes: una línea por fabricante con su estado (en fábrica / listo, lo recoge
+    // Transportes / en la obra / lo trae e instala X), para que el equipo vea de un vistazo qué material depende de quién.
+    function fabricantesResumenHTML(o) {
+        if (!o || o.docType === 'COMPRA_DIRECTA') return '';
+        const fabs = fabsDe(o); if (fabs.length < 2 && !(o.fabricantes && Object.keys(o.fabricantes).length)) return '';
+        return `<div style="margin-top:6px;font-size:12.5px;">${fabs.map(fab => {
+            const m = fabMeta(o, fab), mios = itemsDeFab(o, fab);
+            const partes = mios.flatMap(iid => partesDeFab(o, iid, fab).map(p => ({ iid, k: p.k })));
+            const listas = partes.filter(x => listasFabrica(o, x.iid).includes(x.k)).length, enObra = partes.filter(x => recibidas(o, x.iid).includes(x.k)).length;
+            const salida = (o.fabSalida || {})[fab] || '';
+            const dm = (f) => f ? ' · ' + f.slice(8, 10) + '/' + f.slice(5, 7) : '';
+            let est, col;
+            if (partes.length && enObra === partes.length) { est = '✓ en la obra'; col = '#1e8449'; }
+            else if (m.instala) { est = 'lo trae e instala ' + m.nombre.split(' (')[0] + dm(salida); col = '#6c5aa8'; }
+            else if (partes.length && listas === partes.length) { est = 'listo · lo recoge Transportes'; col = '#b9770e'; }
+            else if (listas) { est = `parcial: ${listas} de ${partes.length} partes listas`; col = '#b9770e'; }
+            else { est = 'en fábrica' + (salida ? ' · salida' + dm(salida) : ''); col = '#7a8794'; }
+            return `<div><span style="display:inline-block;background:#eaf3fb;color:#1f6aa5;border-radius:10px;padding:1px 8px;font-weight:bold;">${esc(m.nombre.split(' (')[0])}</span> ${mios.length} ítem${mios.length === 1 ? '' : 's'} · <span style="color:${col};font-weight:bold;">${esc(est)}</span></div>`;
+        }).join('')}</div>`;
+    }
     import { marcarEntregado, viaDe } from './envios.js';   // fase 3 (2026-12-04): la pregunta del material al empezar registra la entrega con la escritura única
     import { responsableParte } from './parte-responsable.js';   // quién lleva el parte diario de cada obra (2026-12-03)
     import {
@@ -1184,6 +1204,7 @@
         const entregado = o.entregado === true || esDirecto;
         const esCompra = o.docType === 'COMPRA_DIRECTA';
         const entregaEst = o.entregado === true && !esCompra ? estadoEntrega(o) : null;
+        const fabResumen = fabricantesResumenHTML(o);
         const entregaLinea = entregaEst && entregaEst.clave === 'parcial' ? `<div style="margin-top:6px;font-size:13px;font-weight:bold;color:#b9770e;">⚠ ${esc(entregaEst.txt)}</div>` : '';
         const esParcialFab = o.status === 'parcialmente_listo';
         const yaParcialInst = o.status === 'parcialmente_instalado';
@@ -1205,7 +1226,7 @@
         <div class="order-card" id="ord-${id}" ${borde}>
             <div class="order-head"><b>${esc(o.cliente) || 'Sin cliente'} — ${esc(o.obra)}${pryChipHTML(esCompra ? idsProyectoObra(ordersCache, { cliente: o.cliente, obra: o.obra, ids: [o.pedidoVinculadoId] }) : idProyectoDe(o))}</b></div>
             <div class="order-meta">
-                ${metaLine}${vincATxt}${comprasVincHtml}
+                ${metaLine}${vincATxt}${fabResumen}${comprasVincHtml}
                 · ${asignadoTxt({ asignados: o.asignadosInstalador, instaladorNombre: o.asignadoInstaladorNombre, instaladorEmail: o.asignadoInstaladorEmail })}
                 ${yaAgendado ? '<br>📅 <b style="color:#1f6aa5">Agendado</b> (ver Calendario)' : ''}
             </div>
@@ -2607,7 +2628,8 @@
     // no se empieza (regla firme 5/12); Cancelar no toca nada.
     function pedidosSinEntregar(j) {
         return ordenesDeJob(j).map(id => { const x = ordersCache.find(o => o.id === id); return x ? { id, o: x.data } : null; }).filter(Boolean)
-            .filter(({ o }) => o.docType !== 'COMPRA_DIRECTA' && o.entregado !== true && o.directoInstalacion !== true && o.status !== 'completado' && viaDe(o) !== 'contratista');
+            .filter(({ o }) => o.docType !== 'COMPRA_DIRECTA' && o.entregado !== true && o.directoInstalacion !== true && o.status !== 'completado' && viaDe(o) !== 'contratista')
+            .filter(({ o }) => !fabsDe(o).every(f => fabMeta(o, f).instala));   // (2026-12-05) si TODO lo trae e instala un contratista (Delvis), no se pregunta
     }
     let matCtx = null;
     function preguntarMaterial(j, pedidos) {
