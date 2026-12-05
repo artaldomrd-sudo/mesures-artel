@@ -4040,6 +4040,30 @@ cuando él lo pide. Guía `guia-parte-diario-01` sin la viñeta del Coordinador.
   apaga los avisos de trabajos completados y citas hechas (y `reprogramarJob` rearma `recordatoriosPendientes`), M19 `instalacionActividad`
   pone `enPausa:false`. Trampa propia (dos veces): un comentario `//` al final de un reemplazo se come el resto de una línea larga → usar `/* */`.
 
+### «¿Llegó el material a la obra?» al empezar + «Eliminar pedido» reforzado + datos de la fase 4 (2026-12-04)
+
+Fase 3 de la auditoría de Instalación/Transportes (maqueta validada por Dylan: «Dale, constrúyelo así»; caso Heinz 3/12: Winston trajo el
+material, se instaló y el pedido siguió «parcialmente listo» sin entrega). En `ops/instalacion.html`, bloque «Fase 3» antes de `empezarHoy`:
+`pedidosSinEntregar(j)` (pedidos del trabajo — `ordenesDeJob` → `ordersCache` — no compra directa, no entregados, no `directoInstalacion`, no
+completados, `viaDe(o) !== 'contratista'`), `materialAlEmpezar(j)` (solo `tipoDeJob(j) === 'instalacion'`; sin pendientes no pregunta) abre
+`#modal-mat` (`MAT_OPCIONES`: transportista + nombre obligatorio · camión ARTAL · guagua · Hilux · el cliente · «Todavía no ha llegado»;
+Cancelar aborta el «Empezamos/Retomamos hoy»). `registrarMaterial` tras escribir el trabajo: llegó → `marcarEntregado(db, id, o, usuario, {via,
+quien, firma:null, desde:'instalacion-empezar', recibio, nota})` de `envios.js` por pedido («el cliente» = vía externo) + movimiento; no llegó →
+`empezoSinMaterial {fechaISO, por, porEmail, pedidos[]}` en el trabajo y `{…, trabajoId}` en `orders` (campo no protegido por las reglas) +
+movimiento. Dónde se ve mientras el pedido siga sin entregar: `fechaTxtJob` («⏳ empezaron sin el material el 3 dic (aviso a Transportes; al
+llegar, «Recibido»)»), Transportes (`sinMatBox` ámbar en la tarjeta), Panel (`buildNotifs` tarjeta `sm:` «Empezaron la obra sin el material»),
+Coordinador (`pedido().empezaronSinMaterial` + regla en REGLAS; deploy pendiente de Dylan: coordinadorInformeDiario/Ahora). Guía
+`guia-instalacion-02`, apartado «¿LLEGÓ EL MATERIAL A LA OBRA?». Probado en Node con Firestore y DOM simulados (`mat-test.mjs`, 6 casos).
+Trampa: `cerrarMaterial` se declara `const` y luego `window.cerrarMaterial` (el `onclick` del botón la llama en el módulo).
+**«🗑 Eliminar este pedido (solo duplicados)»** (4443c7a, caso Shirley: Anny borró el pedido de fábrica por inadvertencia): `eliminarOrden` dice
+qué se borra (el pedido entero, no el trabajo), qué cuelga de él (compras vinculadas, trabajos, viaje, material entregado) y exige escribir
+ELIMINAR en un `prompt`. **Fase 4 (datos, OK de Dylan por ítem)**: Plaza Manuela (servicio de instalación de obra vendida por su padre,
+pausada por el cliente, fábrica interna), Shirley restaurado desde la papelera (compras vinculadas, cotización «ya en fábrica», trabajo de
+instalación enlazado; los vidrios se recogen el lunes), Toni unificado (compra directa de lamas + puerta P40 de ALUCUFEL en una obra), Angelo
+asignado a Wilson sin fecha, Stacy como trabajo nuevo (reemplazo de vidrio ajeno), Cocoloba, Vero 3/12, misiones «Echo» duplicadas, Aloha
+(fG8k entrega parcial con `entregaFaltan` y nota «Faltan las ventilaciones de tubo 20x40…»; SNpe y nYgj entregados completos). Lecciones de
+Aloha 1 para el producto: memoria `artal-lecciones-aloha-1`.
+
 ### Quién lleva el parte de cada obra: Roosevelt tercer encargado (2026-12-03)
 
 Dylan: «Roosevelt tomará más responsabilidades en obras pequeñas… cada encargado se encarga de su parte; si ponemos todo el equipo en una
