@@ -4023,6 +4023,18 @@ agenda» y «pantalla + Coordinador».
 - Probado en `?demo=1`: Plaza Manuela (en proceso) en el plan; sin «Del Coordinador»; informe viejo → líneas recortadas en Niza y
   Riviera; informe con `PARA CADA UNO` → línea exacta en cada obra y la sin obra en «además»; sheet con 5 secciones y «Para ti hoy».
 
+### Mi día: Miki bloqueado por horas en una obra fuera del plan (2026-12-06)
+
+Dylan (capturas del sábado 5/12): «Miki me dijo que está bloqueado en esta página». Datos: Miki no tenía parte del 5/12; cargó 4 h en
+«ECO 83 — Villa Aloha-1 (Gabor) Fabricación parte 1/2» (trabajo `FY4S…`, en proceso, `enPausa`, sin fecha, asignado a él) → la obra no
+estaba en `planDelDia` (estricto por fecha). Bucle: «Enviar parte» añadía la obra al cierre (bloque `faltan` de `enviarParte`) y llamaba
+`setPaso(1)` (paso que ya no existe desde el 2/12: se quedaba en las horas con la obra «sin marcar»); al pulsar otra vez, `validarCierre` →
+«Falta cerrar…» → `setVista('plan')` → el filtro M1 de `renderResumen` la QUITABA del cierre por no estar en el plan → ninguna tarjeta para
+cerrarla → vuelta a empezar. Arreglo en `ops/parte-diario.html`: el ítem añadido por horas lleva `porHoras:true`; M1 lo conserva; la tarjeta
+se pinta en Mi día con la etiqueta «no estaba agendada hoy · le cargaste horas, di cómo quedó»; el aviso manda a Mi día (`setVista('plan')`);
+si la fila de horas se quita después, el ítem sale solo del cierre. De paso: «2 misiónes» → «2 misiones». Probado en `?demo=1` (Plaza
+Manuela, en proceso sin fecha de hoy): horas → Enviar → tarjeta en Mi día → Pausada + nota → Enviar → parte enviado con la obra en el resumen.
+
 ### Horas del parte: sin duplicados, tope 9 h + 3 extras, obra siempre con nombre (2026-12-04, altos 1–3 de la auditoría)
 
 Dylan: «si el parte destino ya está enviado, no añadir a quien ya tiene horas en esa obra (o sustituir) y avisar; un empleado no puede

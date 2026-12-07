@@ -624,7 +624,7 @@
             // Hora PREVISTA (Dylan 2026-12-04: «que aparezcan las obras por orden del día y agrega los horarios previstos en el título»):
             // la de la fecha agendada; una retoma de hoy no tiene hora prevista (es la hora en que tocaron «Retomamos hoy»), solo ordena.
             const ts = f === dia ? tsMs(j.fecha) : tsMs(rl && rl.fecha !== undefined ? rl.fecha : rl);
-            items.push({ ref: 'inst:' + j.id, ico: '🔧', ts, hora: f === dia ? horaPrevista(j.fecha) : '', label: [j.cliente, j.obra].filter(Boolean).join(' — '), sub: (j.tipoTrabajo || 'instalación').replace(/_/g, ' ') + (mp.length ? ' · ' + mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => m.titulo).join(' · ') : ''), tag, cl: '', mio, lleva, cerrable, otros, variosEnc: encargadosAsignados(j, config).length > 1 });
+            items.push({ ref: 'inst:' + j.id, ico: '🔧', ts, hora: f === dia ? horaPrevista(j.fecha) : '', label: [j.cliente, j.obra].filter(Boolean).join(' — '), sub: (j.tipoTrabajo || 'instalación').replace(/_/g, ' ') + (mp.length ? ' · ' + mp.length + (mp.length > 1 ? ' misiones' : ' misión') + ': ' + mp.map(m => m.titulo).join(' · ') : ''), tag, cl: '', mio, lleva, cerrable, otros, variosEnc: encargadosAsignados(j, config).length > 1 });
         });
         citasAbiertas.filter(c => esCitaDeQuien(c) && !(c.completadoPor || []).includes(encargadoSel().email)).forEach(c => { if (ymdDe(c.fecha) !== dia) return; items.push({ ref: 'cita:' + c.id, ico: '🔔', ts: tsMs(c.fecha), hora: horaPrevista(c.fecha), label: c.titulo || c.descripcion || 'Recordatorio', sub: '', tag: dia === hoyStr() ? 'hoy' : '', cl: '', mio: true, cerrable: true }); });
         // Lo propio primero y, dentro, en orden del día (sin hora al final; sort estable).
@@ -783,7 +783,8 @@
             const ya = new Set(resumenActual.items.map(i => i.ref)); const ph = planDeHoy().filter(it => !it.buscar && it.cerrable !== false);
             ph.forEach(it => { if (!ya.has(it.ref)) resumenActual.items.push({ ref: it.ref, label: it.label, hecho: null, motivo: '', nota: '', opcional: !!it.opcional }); });
             // (M1) Una obra o recordatorio que la oficina reasignó o sacó del día ya no se exige (antes bloqueaba el envío hasta marcarla «No fuimos»).
-            if (instListo) { const enPlan = new Set(ph.map(it => it.ref)); resumenActual.items = resumenActual.items.filter(it => it.ref === 'buscar' || enPlan.has(it.ref) || !/^(inst|cita):/.test(it.ref)); }
+            // (6/12, caso Miki bloqueado) ...salvo la obra que entró por las HORAS cargadas (porHoras): esa se queda hasta cerrarla.
+            if (instListo) { const enPlan = new Set(ph.map(it => it.ref)); resumenActual.items = resumenActual.items.filter(it => it.ref === 'buscar' || it.porHoras || enPlan.has(it.ref) || !/^(inst|cita):/.test(it.ref)); }
         }
         const act = document.activeElement; if (act && box.contains(act) && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT')) return;
         const puedeCerrar = !soloPlan();   // gerencia y vista previa también cierran por el encargado elegido (auditoría 2026-12-03)
@@ -805,7 +806,7 @@
         const roHtml = (it) => {
             const jj = instCache.find(x => 'inst:' + x.id === it.ref) || {};
             const mp = Array.isArray(jj.misiones) ? jj.misiones.filter(m => m && m.estado !== 'terminada') : [];
-            const sub = [tipoDe(it.ref), it.tag, mp.length ? mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ');
+            const sub = [tipoDe(it.ref), it.tag, mp.length ? mp.length + (mp.length > 1 ? ' misiones' : ' misión') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ');
             const quienes = (Array.isArray(jj.asignados) ? jj.asignados : []).map(a => a && (a.nombre || a.email)).filter(Boolean).join(', ');
             const lleva = it.lleva ? `<span class="lleva">📋 La lleva ${esc(it.lleva.nombre || it.lleva.email)}${it.mio ? ' · vas con ' + (it.lleva.nombre || '').split(' ')[0] : ''}</span>` : `<span class="lleva sin">📋 Sin encargado asignado · avisa a la oficina</span>`;
             return `<div class="item ro"><div class="n">${horaChip(it.hora)}${esc(it.label)}</div><div class="s">${sub}${quienes ? ' · ' + esc(quienes) : ''}</div>${lleva}${marcaDe(it)}${coordHtmlDe(it)}</div>`;
@@ -822,8 +823,8 @@
             const eo = it.estadoObra || '';
             const jj = instCache.find(x => 'inst:' + x.id === it.ref); const empezada = !!(jj && (jj.estado === 'en_proceso' || jj.inicioReal));
             const mp = jj && Array.isArray(jj.misiones) ? jj.misiones.filter(m => m && m.estado !== 'terminada') : [];
-            const tag = jj ? (jj.estado === 'en_proceso' ? 'en proceso' + (jj.inicioReal ? ' desde ' + fechaCorta(jj.inicioReal) : '') : 'hoy') : '';
-            const subObra = [sub.split(' · ')[0], tag, pl.otros && pl.otros.length ? 'con ' + esc(pl.otros.join(', ')) : '', mp.length && !eo ? mp.length + ' misión' + (mp.length > 1 ? 'es' : '') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ') + (pl.variosEnc && puedeCerrar ? ' <span class="lleva mini">📋 Tú llevas el parte</span>' : '');
+            const tag = it.porHoras ? 'no estaba agendada hoy · le cargaste horas, di cómo quedó' : jj ? (jj.estado === 'en_proceso' ? 'en proceso' + (jj.inicioReal ? ' desde ' + fechaCorta(jj.inicioReal) : '') : 'hoy') : '';
+            const subObra = [sub.split(' · ')[0], tag, pl.otros && pl.otros.length ? 'con ' + esc(pl.otros.join(', ')) : '', mp.length && !eo ? mp.length + (mp.length > 1 ? ' misiones' : ' misión') + ': ' + mp.map(m => esc(m.titulo)).join(' · ') : ''].filter(Boolean).join(' · ') + (pl.variosEnc && puedeCerrar ? ' <span class="lleva mini">📋 Tú llevas el parte</span>' : '');
             const coordHtml = coordHtmlDe(it);
             if (!puedeCerrar) return `<div class="item"><div class="n">${titulo}</div><div class="s">${subObra}</div>${coordHtml}</div>`;
             const misHtml = mp.length && eo && eo !== 'nofui' ? `<div class="s" style="margin-top:10px">Misiones de esta obra · marca las terminadas hoy</div><div class="chips" style="margin-top:6px">${mp.map(m => `<button type="button" class="${(it.misionesHechas || []).includes(m.id) ? 'on' : ''}" onclick="resMision(${i}, '${m.id}'); renderResumen()">${(it.misionesHechas || []).includes(m.id) ? '✓ ' : ''}${esc(m.titulo)}</button>`).join('')}</div>` : '';
@@ -1100,8 +1101,13 @@
         if (esHoyParte) {
             // Obras con horas en el parte que no estaban en lo previsto: también hay que decir cómo quedaron (solo las que lleva este encargado).
             const keysLineas = new Set(lineas.filter(l => l.tipo === 'obra' && l.obraKey).map(l => l.obraKey));
-            const faltan = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && [...keysLineas].some(k => keyCasa(k, j)) && !llevaOtro(j) && !resumenActual.items.some(i => i.ref === 'inst:' + j.id));
-            if (faltan.length) { faltan.forEach(j => resumenActual.items.push({ ref: 'inst:' + j.id, label: [j.cliente, j.obra].filter(Boolean).join(' — '), hecho: null, motivo: '', nota: '', estadoObra: '', regreso: '' })); alert('Trabajaste en ' + faltan.map(j => [j.cliente, j.obra].filter(Boolean).join(' — ')).join(' · ') + ': di cómo quedó la obra (paso 1).'); setPaso(1); return; }
+            const conHoras = (j) => [...keysLineas].some(k => keyCasa(k, j));
+            // Una obra que entró solo por las horas y ya no tiene horas, sale del cierre (si no, se exigiría cerrar algo donde ya no estuvo).
+            resumenActual.items = resumenActual.items.filter(i => !i.porHoras || instCache.some(j => 'inst:' + j.id === i.ref && conHoras(j)));
+            const faltan = instCache.filter(j => ['pendiente', 'en_proceso'].includes(j.estado) && conHoras(j) && !llevaOtro(j) && !resumenActual.items.some(i => i.ref === 'inst:' + j.id));
+            // (6/12, caso Miki: 4 h en Aloha parte 1/2, obra en pausa sin fecha) La obra se marca porHoras para que Mi día la PINTE con sus
+            // botones (el filtro de renderResumen la quitaba por no estar en el plan) y se vuelve a Mi día, no a un «paso 1» que ya no existe.
+            if (faltan.length) { faltan.forEach(j => resumenActual.items.push({ ref: 'inst:' + j.id, label: [j.cliente, j.obra].filter(Boolean).join(' — '), hecho: null, motivo: '', nota: '', estadoObra: '', regreso: '', porHoras: true })); alert('Trabajaste en ' + faltan.map(j => [j.cliente, j.obra].filter(Boolean).join(' — ')).join(' · ') + ': di cómo quedó la obra. Te la mostramos en Mi día.'); setVista('plan'); return; }
             if (!validarCierre()) return;
             Object.assign(resumenActual, resumenTexto(resumenActual.items));   // cumplido / noCumplido salen de las tarjetas (2026-12-02)
         }
