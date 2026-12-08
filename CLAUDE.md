@@ -4075,6 +4075,20 @@ además»; el código de pintado sigue ahí, inerte) ni dice «En unos minutos e
 pasos del Coordinador. El chat de Mensajería con el Coordinador no cambia: Dylan da las órdenes y `mensaje_interno` manda al equipo solo
 cuando él lo pide. Guía `guia-parte-diario-01` sin la viñeta del Coordinador. El índice `mensajes(destinatarios, fecha)` del M5 queda sin uso.
 
+### Auditoría del Coordinador de Obras (2026-12-08): qué se mantiene y qué se canceló
+
+Dylan: «auditoría del funcionamiento y uso al día de hoy del coordinador; las funciones que mantenemos y lo que cancelamos». Datos: 50
+informes (32 de la Cloud Function, ningún día laborable sin informe desde el 30/10, ≈ 42 k tokens de entrada cada uno, ≈ US$ 0,17); el chat
+«Responder al Coordinador» tuvo 32 respuestas, todas de Dylan, entre el 1 y el 11/11 y ninguna después; el acuse nocturno (29 avisos) quedó
+apagado y verificado el 4/12; el agente local de esta app (rutina `coordinador-obras-matinal` + `scripts/ops`) es el canal real de órdenes
+(655 escrituras registradas). Decisiones de Dylan: (1) **se quita el bloque «PARA CADA UNO»** del formato (`FORMATO_INFORME` y `REGLAS` de
+`functions/coordinador.js`; nadie del equipo lo recibía); (2) **el chat de Mensajería se MANTIENE y se mejorará** («para acostumbrarnos a
+trabajar desde ahí; cuando vendamos el sistema el tercero debe poder usarlo al 100 %»); (3) **el único interlocutor es Dylan**: Wilson no
+trabaja todavía con la herramienta (PERSONA de `coordinador.js`, `sistemaChat` de `coordinador-chat.js`, los dos documentos del agente y una
+lección en `coordinadorConfig/lecciones`); los destinatarios del informe siguen siendo Dylan y Anny (`rrhhConfig/coordinador`, sin cambio);
+(4) la rutina local de 8:05 sigue activa como «traer el informe aquí»; si la Mac está dormida falla sin consecuencias (el informe ya está en
+Mensajería). **Deploy pendiente de Dylan**: `coordinadorInformeDiario`, `coordinadorInformeAhora`, `coordinadorRespuestaProcesar`.
+
 ### Medios de la auditoría de Instalación/Transportes + hora prevista en Mi día (2026-12-04)
 
 - **Mi día en orden del día con la hora en el título** (Dylan: «en la página de Wilson le aparece primero Delvis y después Vero

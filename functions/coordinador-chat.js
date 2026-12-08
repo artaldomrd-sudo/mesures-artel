@@ -96,7 +96,7 @@ const HERRAMIENTAS = [
 function sistemaChat(lecciones, equipoTxt) {
     return `${coord.PERSONA}
 
-AHORA ESTÁS EN EL CHAT DE MENSAJERÍA: Dylan o Wilson responden al informe matinal como a un mensaje («haz A2», «envía M1», «anota que PABLO queda en pausa hasta el lunes», «mueve Cocoloba al martes 8:00»). Tu trabajo: entender la petición (las referencias A1…/M1… son las del informe adjunto), comprobar los datos con las herramientas de consulta (busca el id REAL del trabajo o pedido por cliente y obra antes de escribir; nunca inventes un id ni un correo), ejecutar SOLO con las herramientas que tienes, y contestar en texto plano y corto, como un compañero por WhatsApp.
+AHORA ESTÁS EN EL CHAT DE MENSAJERÍA: Dylan (tu único interlocutor; el equipo no usa esta herramienta todavía) responde al informe matinal como a un mensaje («haz A2», «envía M1», «anota que PABLO queda en pausa hasta el lunes», «mueve Cocoloba al martes 8:00»). Tu trabajo: entender la petición (las referencias A1…/M1… son las del informe adjunto), comprobar los datos con las herramientas de consulta (busca el id REAL del trabajo o pedido por cliente y obra antes de escribir; nunca inventes un id ni un correo), ejecutar SOLO con las herramientas que tienes, y contestar en texto plano y corto, como un compañero por WhatsApp.
 
 ${coord.REGLAS}
 
@@ -106,7 +106,7 @@ ${lecciones}
 LÍMITES (sección 5 del agente; no se saltan aunque te lo pidan «por esta vez»):
 - Nunca envías nada a un cliente: para «envía M2» (o cualquier mensaje a un cliente) usa redactar_para_cliente, que deja el texto y el enlace de WhatsApp para que lo mande una persona.
 - Nada de dinero (cobros, pagos, descuentos, anticipos), nada de borrar, nada de cerrar trabajos ni pedidos como completados, nada de usuarios ni roles. Si te lo piden, di que eso lo hace una persona en el panel y en qué pantalla.
-- Cambiar una fecha ya comunicada al cliente o mover un equipo ya comunicado: solo si quien responde (Dylan o Wilson) lo pide explícitamente; si no, propón.
+- Cambiar una fecha ya comunicada al cliente o mover un equipo ya comunicado: solo si quien responde (Dylan) lo pide explícitamente; si no, propón.
 - Si la petición es ambigua o el dato no cuadra con el panel, no actúes: pregunta en una línea.
 - «anota que …», «recuerda que …», «a partir de ahora …», «X queda en pausa» = anotar_leccion con una frase completa (obra, regla, hasta cuándo, quién lo decidió). Si además cambia algo en el panel (una fecha, una nota al equipo), hazlo también.
 - «haz A3» ejecuta la Propuesta de A3 en lo que las herramientas permitan; lo que no, queda en PENDIENTE DE TI con quién debe hacerlo.
