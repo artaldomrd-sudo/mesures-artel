@@ -4591,6 +4591,19 @@ cliente, con un mensaje pre-establecido en español o francés que pueda copiar 
   `header.vidrio` (getAppJSON/restoreData/clear/heredar en nueva parte y nuevo proyecto del cliente)
   y la ficha lo muestra ("Vidrio: …"). Layout del encabezado: 6 columnas, área `vidrio` entre
   material y color (pantalla y `printing-sheets`).
+- **Encabezado con DESPLEGABLES: Material / Vidrio / Color (Dylan 2026-12-08: «en lugar de permitir escribir manualmente…
+  un menú deslizante con todo lo que tenemos en memoria; solo seleccionar y se pone en todo por default»)**: `HEADER_OPCIONES`
+  (material: series P92/E70/E100/E200/C400/E63/P40 ventana/P40 puerta/Titan; vidrio: las 9 del datalist; color: Blanco/Negro/
+  Natural / Plata/Grafito (Antracita)/Madera/Inox (Champagne) + «RAL…» + «Otro…»). Cada `<select id="header-X-sel">` solo ESCRIBE
+  el texto en la casilla `#header-X` de siempre (`headerSelCambio`): el dato guardado sigue siendo texto (`header.material/vidrio/
+  color`), así proyectos viejos, PDF, ficha y Panel no cambian; la casilla queda oculta (`.hf-oculto`) salvo con «Otro…» / «RAL…»
+  (RAL pone «RAL » y el datalist `#ral-datalist` sugiere los códigos de `RAL_HEX`). `syncHeaderSelects()` pone el desplegable
+  según el texto (coincidencia exacta con una opción; texto con «RAL» → RAL; otro texto → «Otro…» con el texto visible) y se llama
+  en `restoreData`, `clearNotebookToBlank`, `nuevoProyectoMismoCliente`, la herencia de «Nueva parte» y al final de `loadProgress`.
+  **El material pasa a ser «memoria» en vivo como el color y el vidrio**: `triggerGlobalMaterial()` aplica `headerAluminio()` a todas
+  las correderas y galandajes (C400 solo correderas; P40/Titan/E63 no tocan nada; la fachada sigue por celda). En impresión y
+  `readonly-view` el select se oculta y `exportPDF` sigue reemplazando la casilla por el span. Los selectores por panel de la puerta
+  dicen ahora «Vidrio / Grosor / Color: igual que la puerta» (antes «el de la tarjeta», Dylan preguntó qué significaba).
 - **Notas del proyecto al pie** (`#notas-proyecto-box`/`#notas-proyecto`, antes de las firmas;
   mismo pedido): `header.notas`; en el PDF `buildPrintSheets` mueve la caja a la última hoja antes
   de las firmas SOLO si tiene texto (exportPDF ya reemplaza el textarea por un div); en la ficha
