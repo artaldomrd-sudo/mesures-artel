@@ -4604,6 +4604,13 @@ cliente, con un mensaje pre-establecido en español o francés que pueda copiar 
   las correderas y galandajes (C400 solo correderas; P40/Titan/E63 no tocan nada; la fachada sigue por celda). En impresión y
   `readonly-view` el select se oculta y `exportPDF` sigue reemplazando la casilla por el span. Los selectores por panel de la puerta
   dicen ahora «Vidrio / Grosor / Color: igual que la puerta» (antes «el de la tarjeta», Dylan preguntó qué significaba).
+  **Mismo día, segunda vuelta**: (1) **C400 fuera de los selectores** (Dylan: «es de ADM y no se usa por el momento»): quitada de
+  `HEADER_OPCIONES.material`, de `ALU_MASTER`/`ALU_POR_CELDA` de la fachada y del select de la corredera suelta (que la conserva
+  solo si la tarjeta ya la tenía); `headerAluminio`/`PENETRACION_MM` la siguen reconociendo para proyectos guardados. (2) **Negro
+  mate / Negro brillo**: la clave `negro` de siempre pasa a llamarse «Negro mate» (los proyectos viejos se leen así: supuesto, es el
+  habitual) y nace `negro_brillo` (`FINISHES`: mismo tono con reflejo más marcado) en el encabezado, los dos `colorPerfilSel`, `ACAB`
+  de la fachada, los 4 mapas de texto del resumen y `headerAcabado` (`negro` + «brillo/gloss» → `negro_brillo`). Las lamas de
+  seguridad siguen solo blanco/negro.
 - **Notas del proyecto al pie** (`#notas-proyecto-box`/`#notas-proyecto`, antes de las firmas;
   mismo pedido): `header.notas`; en el PDF `buildPrintSheets` mueve la caja a la última hoja antes
   de las firmas SOLO si tiene texto (exportPDF ya reemplaza el textarea por un div); en la ficha
