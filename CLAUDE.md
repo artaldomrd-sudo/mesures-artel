@@ -1921,6 +1921,15 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   `restoreData` **reconstruye la lista desde `state.casa` de las tarjetas** (orden natural) si `header.unidades` no viene, y el modal
   `#casas-modal` vive al final del `<body>` (junto a `#cotiz-cli-ov`), no dentro de `#sidebar`. Regla general: todo dato nuevo de cabecera
   debe poder derivarse de las tarjetas, porque un dispositivo con código viejo lo pierde al guardar.
+- **v2 tras el video del iPad (Dylan, misma noche: «la base está buena, hay que aportar muchas mejoras»)**: la barra tiene dos zonas,
+  `.casas-tabs` (pestañas desplazables, la activa se trae a la vista) y `.casas-fijos` (+ Casa · Todas · ⚙︎ siempre visibles; en el iPad
+  «Todas» y el ⚙︎ quedaban cortados); debajo la **cabecera de la casa abierta** `#casa-head` («🏠 Casa C4 · 6 tarjetas · 13 ud. · ✓ verificada
+  · copiada de C1» + «☐ Solo esta casa (PDF · fábrica)» ↔ «☑ … quitar», select «📋 Copiar de otra casa…» normal/espejada, ✎ renombrar);
+  **«Todas» muestra SOLO el resumen por casa** (antes también las 86 tarjetas mezcladas: PG1A de C7 junto a PG1A de C8 parecían
+  duplicados); el chip de casa de cada tarjeta se toca para **moverla a otra casa** (`moverTarjetaCasa`, prompt); `renombrarUnidad`
+  (cabecera o tocando el nombre en ⚙︎) renombra en tarjetas y copias; `nombreCasa()` escribe «Casa C1» / «Casa 101» pero «Villa A» tal
+  cual. **PDF de una casa**: `exportPDF` llama `refreshRelevoResumen(idsOperacion())` antes de `buildPrintSheets` (título «Resumen del
+  relevo · Casa C2», sin fila «Por casa» ni sufijo «(todas las casas)» cuando hay una sola) y lo restaura en el `finally`.
 
 ## Hoja de campo de perfiles y accesorios (`hoja-campo.html`, 2026-12-09)
 
