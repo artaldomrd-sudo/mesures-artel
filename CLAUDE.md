@@ -1959,7 +1959,15 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    sin la obra) y `#nube-estado` recortado a 2 líneas (toca para desplegar, `.abierto`), `#sel-hint` = enlace «☑ Seleccionar todas las
    tarjetas», y «Más del proyecto» con el resto. El botón de plegar ya NO es fijo sobre el borde (`#sidebar-toggle` oculto; tapaba el
    nombre de la obra): es «‹» (`.st-fold`) dentro de la barra de estado y «☰ Menú» cuando está plegado. La referencia de una tarjeta
-   validada se ve azul sin caja gris. Salidas nunca pisa el catálogo (`.sb-cat` se encoge y recorta; el menú hace scroll si no cabe).
+   validada se ve azul sin caja gris.
+   **Tercera vuelta (iPad: «el menú no se mueve, no tengo acceso a los ítems» + «aparece 3 veces el nombre del proyecto»)**: el menú es
+   UNA sola pieza con scroll (`#sidebar overflow-y:auto`; nada de scroll anidado en el catálogo, que al tacto no funcionaba) y `.sb-out`
+   va `position: sticky; bottom: 0` con fondo sólido. El nombre de la obra aparece UNA vez: en la barra de estado (`.st-tit` = obra +
+   cliente debajo); el menú lateral ya no lo repite y `#header-linea` solo muestra ubicación / vidrio / acabado / teléfono («✎ Editar
+   datos del proyecto»). Editor de fachada compuesta: con `body.fachada-editor-open` la rejilla pasa a UNA columna (la tarjeta quedaba
+   detrás del panel en la segunda columna) y `abrirEditorFachada` coloca la tarjeta DEBAJO de la barra de estado + pestañas de casas
+   (`colocar()`, repetido a 80 y 450 ms porque los demás dibujos se reajustan al ancho nuevo); un `ResizeObserver` sobre `#status-bar`
+   mantiene `--st-h` cuando la barra se dobla en dos filas.
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
