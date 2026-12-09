@@ -2398,6 +2398,18 @@ cuaderno de relevo y solo agregamos precio; al final transporte, instalación y 
     (no se despliega solo con el push a GitHub Pages).
   - **Confirmado por el usuario en producción**: guardó un proyecto en un dispositivo y apareció
     solo en otro sin recargar manualmente. Funciona.
+  - **El BORRADO sí se propaga (Dylan 2026-12-09: «borré en el iPad varios duplicados y en la compu siguen apareciendo… todo debe
+    sincronizarse»)**. Antes el listener ignoraba `removed` a propósito. Ahora `deleteProjectFromCloud` NO borra el doc: escribe una
+    **lápida** (`setDoc merge` con `eliminado:true, eliminadoEn, eliminadoPor` y `jsonData: deleteField()`; las `versiones` se conservan).
+    `startFsProjectsListener` junta `removed` y docs con `eliminado` en `borrados` y llama `window.aplicarBorradosNube(lista)` (script
+    clásico): quita el proyecto local (clave por `normNombreKey`) salvo que su `_syncUpdatedAt` sea posterior a `eliminadoEn` (se editó
+    aquí después: se conserva y volverá a subir); si es el proyecto ABIERTO no toca la pantalla, lo desengancha (badge «sin guardar») y
+    avisa; lo quitado va a `localStorage.artal_proyectos_eliminados` (últimos 5). Un dispositivo que lo edite después lo re-sube entero
+    (`setDoc` sin merge) y la lápida desaparece. `nube.total` no cuenta lápidas. **Huérfanos** (`detectarHuerfanosNube`, en cada snapshot
+    del servidor): proyecto local con `_syncUpdatedAt`, que no está en la nube, no está en la cola de pendientes ni abierto, en un
+    dispositivo que ya hizo el bulkSync → aviso amarillo en `#nube-estado` con «Quitarlos de aquí también» (confirm) / «Volver a
+    subirlos». Nunca se quitan solos. Los 3 duplicados de Palmeras borrados a mano el 8/12 (ya sin doc) recibieron lápida por REST.
+    Probado en navegador `aplicarBorradosNube` (mayúsculas, local más nuevo, abierto, papelera); el listener en vivo requiere sesión.
   - **Subida a la nube CON RESULTADO + cola de pendientes (Dylan 2026-12-08, caso «Las palmeras de coson» PRY-2026-044 tomado en
     el iPad desde Safari: él guardó, el aviso dijo «guardado en la memoria» y la nube se quedó con la versión del 5/12 con solo la casa
     C1; lo de hoy nunca llegó y no se puede saber por qué desde aquí)**. Causas posibles que antes morían en la consola:

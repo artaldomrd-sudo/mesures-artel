@@ -690,7 +690,7 @@
             <!-- Sello de versión: lo actualiza solo el hook pre-commit de git (.git/hooks/pre-commit) en cada
                  commit que toque index.html. Sirve para saber si un dispositivo (iPad, app del Dock) ya tiene
                  el código nuevo o sigue con uno viejo. -->
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 00:28</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 16:02</div>
         </div>
     </div>
     
@@ -1955,6 +1955,39 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         updateClientList();
     }
     window.mergeCloudProject = mergeCloudProject;
+    // Un proyecto borrado en OTRO dispositivo (lápida o doc eliminado en la nube) se quita también aquí. Si esta hoja lo
+    // tiene abierto, no se toca la pantalla: se desengancha (badge «sin guardar») y se avisa; si se vuelve a guardar,
+    // reaparece en la nube. Lo quitado se conserva en una papelera local corta (artal_proyectos_eliminados).
+    function proyectoAbiertoKey() { return openedProjectKey; }
+    window.proyectoAbiertoKey = proyectoAbiertoKey;
+    function aplicarBorradosNube(lista) {
+        if (!lista || !lista.length) return;
+        const projects = getProjects(); let changed = 0; const avisos = [];
+        let papelera = []; try { papelera = JSON.parse(localStorage.getItem('artal_proyectos_eliminados') || '[]') || []; } catch (_) { papelera = []; }
+        lista.forEach(({ cliente, obra, eliminadoEn }) => {
+            const cliKey = Object.keys(projects).find(c => normNombreKey(c) === normNombreKey(cliente)); if (!cliKey) return;
+            const obraKey = Object.keys(projects[cliKey] || {}).find(o => normNombreKey(o) === normNombreKey(obra)); if (!obraKey) return;
+            const local = projects[cliKey][obraKey] || {};
+            const localTs = (local.header && local.header._syncUpdatedAt) || 0;
+            if (eliminadoEn && localTs > eliminadoEn) return;   // se editó aquí DESPUÉS de borrarse allá: se conserva y volverá a subir
+            if ((cliKey + '|' + obraKey).toLowerCase() === openedProjectKey) {
+                openedProjectKey = null; openedProjectCli = null; openedProjectObra = null; updateSavedStatusBadge();
+                avisos.push(`${obraKey} (${cliKey})`);
+            }
+            papelera.unshift({ cliente: cliKey, obra: obraKey, fecha: Date.now(), jsonData: local });
+            delete projects[cliKey][obraKey]; if (!Object.keys(projects[cliKey]).length) delete projects[cliKey];
+            changed++;
+        });
+        if (!changed) return;
+        try { localStorage.setItem('artal_projects', JSON.stringify(projects)); } catch (e) { console.error('aplicarBorradosNube', e); return; }
+        papelera = papelera.slice(0, 5);
+        try { localStorage.setItem('artal_proyectos_eliminados', JSON.stringify(papelera)); }
+        catch (_) { try { localStorage.setItem('artal_proyectos_eliminados', JSON.stringify(papelera.map(p => ({ cliente: p.cliente, obra: p.obra, fecha: p.fecha })))); } catch (__) { } }
+        updateClientList(); try { fillHeaderObraSel(); } catch (_) { }
+        console.info('Proyectos quitados de este dispositivo porque se borraron en otro:', changed);
+        if (avisos.length) alert(`El proyecto que tienes abierto se ELIMINÓ desde otro dispositivo: ${avisos.join(', ')}.\n\nLo que ves en pantalla se conserva; si le das «Guardar proyecto» volverá a existir.`);
+    }
+    window.aplicarBorradosNube = aplicarBorradosNube;
     // Versión por LOTE (usuario 2026-10-13, iPad: tras iniciar sesión "la página se queda en blanco"): con el
     // almacenamiento local vacío, el primer snapshot trae TODOS los proyectos y mergeCloudProject los procesaba
     // uno por uno — cada uno volvía a leer (getProjects) y reescribir (JSON.stringify + setItem) el blob
@@ -11983,7 +12016,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
 
 <script type="module">
     import { db, auth, googleProvider } from './ops/firebase-config.js';
-    import { collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, query, where, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+    import { collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, query, where, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js';
     // Inicio de sesión con Google que ENTIENDE la verificación en 2 pasos (usuario 2026-10-13, iPad: "No se pudo
     // iniciar sesión con Google: auth/multi-factor-auth-required"): las cuentas admin tienen 2FA (ops/mfa.js); si
@@ -12190,10 +12223,19 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     }
     window.listProjectVersions = listProjectVersions;
 
+    // Borrar un proyecto deja una LÁPIDA en la nube (doc con eliminado:true y sin jsonData) en vez de borrar el doc:
+    // así los demás dispositivos lo quitan también (ver startFsProjectsListener → aplicarBorradosNube), incluso los que
+    // estaban apagados en ese momento, y el historial de versiones del proyecto se conserva por si hay que recuperarlo.
+    // Un dispositivo que lo edite después vuelve a subirlo entero (setDoc sin merge) y la lápida desaparece sola.
     async function deleteProjectFromCloud(cliente, obra) {
         if (!auth.currentUser || !cliente || !obra) return;
-        try { await deleteDoc(doc(db, 'proyectosGuardados', proyectoDocId(cliente, obra))); }
-        catch (e) { console.error('deleteProjectFromCloud falló (queda huérfano en la nube):', e); }
+        try {
+            await setDoc(doc(db, 'proyectosGuardados', proyectoDocId(cliente, obra)), {
+                cliente: String(cliente).trim(), obra: String(obra).trim(), clienteKey: normClienteKey(cliente), obraKey: normClienteKey(obra),
+                eliminado: true, eliminadoEn: Date.now(), eliminadoPor: auth.currentUser.email || '', deviceId: getDeviceId(),
+                updatedAt: Date.now(), updatedAtServer: serverTimestamp(), jsonData: deleteField()
+            }, { merge: true });
+        } catch (e) { console.error('deleteProjectFromCloud falló (queda huérfano en la nube):', e); }
     }
     window.deleteProjectFromCloud = deleteProjectFromCloud;
 
@@ -12231,15 +12273,16 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (fsProjectsListenerStarted) return;
         fsProjectsListenerStarted = true;
         onSnapshot(collection(db, 'proyectosGuardados'), (snap) => {
-            const items = [];
+            const items = [], borrados = [];
             snap.docChanges().forEach(ch => {
                 if (ch.doc.metadata.hasPendingWrites) return; // eco de nuestra propia escritura optimista
-                if (ch.type === 'removed') return; // el borrado no se propaga solo (ver CLAUDE.md)
-                const d = ch.doc.data();
-                if (d && d.jsonData) items.push({ cliente: d.cliente, obra: d.obra, jsonData: d.jsonData });
+                const d = ch.doc.data() || {};
+                if (ch.type === 'removed' || d.eliminado) { if (d.cliente && d.obra) borrados.push({ cliente: d.cliente, obra: d.obra, eliminadoEn: d.eliminadoEn || Date.now() }); return; }
+                if (d.jsonData) items.push({ cliente: d.cliente, obra: d.obra, jsonData: d.jsonData });
             });
             nubeProyectosRecibidos += items.length;
-            nube.total = snap.size; nube.bloqueo = '';
+            nube.total = snap.docs.filter(x => !(x.data() || {}).eliminado).length; nube.bloqueo = '';
+            const idsNube = snap.metadata.fromCache ? null : new Set(snap.docs.filter(x => !(x.data() || {}).eliminado).map(x => x.id));
             const e = document.getElementById('nube-estado');
             if (e && auth.currentUser && items.length > 20) { e.style.color = ''; e.textContent = `☁️ Cargando ${items.length} proyectos de la nube…`; } else pintarEstadoNube(auth.currentUser);
             // Fuera del callback (setTimeout) para que la pantalla se pinte antes del trabajo pesado; un solo
@@ -12247,6 +12290,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             setTimeout(() => {
                 try { if (window.mergeCloudProjects) window.mergeCloudProjects(items); else if (window.mergeCloudProject) items.forEach(it => window.mergeCloudProject(it.cliente, it.obra, it.jsonData)); }
                 catch (err) { console.error('mergeCloudProjects', err); }
+                try { if (borrados.length && window.aplicarBorradosNube) window.aplicarBorradosNube(borrados); } catch (err) { console.error('aplicarBorradosNube', err); }
+                try { if (idsNube) detectarHuerfanosNube(idsNube); } catch (err) { console.error('detectarHuerfanosNube', err); }
                 if (window.updateClientList) window.updateClientList();
                 if (!/⚠️/.test((e && e.textContent) || '')) pintarEstadoNube(auth.currentUser);
                 reintentarSyncPendientes();   // con la nube leída, sube lo que quedó pendiente en este dispositivo
@@ -12274,13 +12319,45 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // nube (proyectosGuardados) y los mezcla en la lista. En la app del Dock (standalone) la ventana emergente de
     // Google suele estar bloqueada → se usa la redirección.
     let nubeProyectosRecibidos = 0;
+    // Proyectos que siguen en ESTE dispositivo pero ya no existen en la nube (borrados desde otro dispositivo cuando este
+    // no escuchaba, o que nunca terminaron de subir antes de existir la cola de pendientes). No se quitan solos: se avisa
+    // y la persona decide «quitarlos de aquí» o «volver a subirlos».
+    function detectarHuerfanosNube(idsNube) {
+        if (!localStorage.getItem('artal_projects_synced_v1') || !window.getProjects) { nube.huerfanos = []; return; }
+        const pend = syncPendientes(), abierta = (window.proyectoAbiertoKey && window.proyectoAbiertoKey()) || null;
+        const projects = window.getProjects(), out = [];
+        Object.keys(projects).forEach(cli => Object.keys(projects[cli] || {}).forEach(obra => {
+            const j = projects[cli][obra] || {};
+            if (idsNube.has(proyectoDocId(cli, obra))) return;
+            if (pend[cli + '|' + obra] || Object.values(pend).some(p => p.cliente === cli && p.obra === obra)) return;
+            if ((cli + '|' + obra).toLowerCase() === abierta) return;
+            if (!(j.header && j.header._syncUpdatedAt)) return;   // guardado muy viejo: lo sube bulkSync, no es un borrado
+            out.push({ cliente: cli, obra, eliminadoEn: 0 });
+        }));
+        nube.huerfanos = out;
+        pintarEstadoNube(auth.currentUser);
+    }
+    window.quitarHuerfanosNube = function () {
+        const h = nube.huerfanos || []; if (!h.length) return;
+        if (!confirm(`Quitar de este dispositivo ${h.length} proyecto${h.length > 1 ? 's' : ''} que ya no está${h.length > 1 ? 'n' : ''} en la nube:\n\n${h.map(x => `• ${x.cliente} — ${x.obra}`).join('\n')}\n\n(Queda una copia local de seguridad de los últimos quitados.)`)) return;
+        if (window.aplicarBorradosNube) window.aplicarBorradosNube(h);
+        nube.huerfanos = []; pintarEstadoNube(auth.currentUser);
+    };
+    window.resubirHuerfanosNube = async function () {
+        const h = nube.huerfanos || []; if (!h.length) return;
+        const projects = window.getProjects();
+        for (const x of h) { const j = projects[x.cliente] && projects[x.cliente][x.obra]; if (j) await syncProjectToCloud(x.cliente, x.obra, j, { motivoVersion: 'vuelto a subir desde este dispositivo', forzarVersion: true }); }
+        nube.huerfanos = []; pintarEstadoNube(auth.currentUser);
+    };
     function pintarEstadoNube(user) {
         const b = document.getElementById('btn-nube-sesion'), e = document.getElementById('nube-estado');
         if (!b || !e) return;
         const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
         const pend = Object.values(syncPendientes());
         const lista = pend.slice(0, 3).map(p => `${p.cliente} — ${p.obra}`).join(' · ') + (pend.length > 3 ? ` · y ${pend.length - 3} más` : '');
-        const pendHtml = pend.length ? `<div style="color:#ffd166; font-size:12px; margin-top:4px;">⚠️ ${pend.length} proyecto${pend.length > 1 ? 's' : ''} guardado${pend.length > 1 ? 's' : ''} en este dispositivo pero SIN subir a la nube:<br>${esc(lista)}${user ? ` · <a href="#" onclick="window.reintentarSyncPendientes(true); return false;" style="color:#ffd166; text-decoration:underline;">reintentar ahora</a>` : ''}</div>` : '';
+        const hu = nube.huerfanos || [];
+        const huHtml = (user && hu.length) ? `<div style="color:#ffd166; font-size:12px; margin-top:4px; line-height:1.35;">⚠️ ${hu.length} proyecto${hu.length > 1 ? 's' : ''} de este dispositivo ya no está${hu.length > 1 ? 'n' : ''} en la nube (se borr${hu.length > 1 ? 'aron' : 'ó'} desde otro dispositivo): ${esc(hu.slice(0, 3).map(x => `${x.cliente} — ${x.obra}`).join(' · '))}${hu.length > 3 ? ` · y ${hu.length - 3} más` : ''}<br><a href="#" onclick="window.quitarHuerfanosNube(); return false;" style="color:#fff; text-decoration:underline;">Quitarlos de aquí también</a> · <a href="#" onclick="window.resubirHuerfanosNube(); return false;" style="color:#fff; text-decoration:underline;">Volver a subirlos</a></div>` : '';
+        const pendHtml = huHtml + (pend.length ? `<div style="color:#ffd166; font-size:12px; margin-top:4px;">⚠️ ${pend.length} proyecto${pend.length > 1 ? 's' : ''} guardado${pend.length > 1 ? 's' : ''} en este dispositivo pero SIN subir a la nube:<br>${esc(lista)}${user ? ` · <a href="#" onclick="window.reintentarSyncPendientes(true); return false;" style="color:#ffd166; text-decoration:underline;">reintentar ahora</a>` : ''}</div>` : '');
         e.style.display = '';
         if (user) {
             b.style.display = 'none';
