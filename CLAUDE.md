@@ -1982,6 +1982,10 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    **La marca «Medida: Fabricación / Cotización» va A LA VISTA** (Dylan: «es importante, le recuerda al usuario que esas medidas están
    buenas para fabricar»): `insertarMarcaMedida` la inserta tras la ubicación como siempre (la primera versión la había metido en el
    menú ⋯); en Fabricación se oculta sola (`body.doc-fab`) y en el PDF sale la opción activa.
+   **Nada queda fijo arriba** (Dylan 2026-12-09: «el encabezado con Cotización/Fabricación y el nombre del proyecto debe quedarse
+   arriba y no aparecer cuando se baja, para una hoja más limpia»): `#status-bar` pasó de sticky a `position: relative` (igual que
+   `#casas-bar`); los desplazamientos a la tarjeta nueva (`agregarDesdeCatalogo`) y a la fachada editada (`colocar()`) ya no
+   descuentan ningún alto fijo. Con el menú plegado, «☰ Menú» está arriba de la página: para abrirlo se sube.
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
