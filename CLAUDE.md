@@ -4631,6 +4631,20 @@ cliente, con un mensaje pre-establecido en español o francés que pueda copiar 
 - Dato: `rrhhConfig/citasConfirmar = {personas:[Sara], hora:'08:30'}` (sin correos en el repo). Probado con Firestore simulado
   (`ops/_prueba-citas.html`, borrada): 2 citas de mañana (recordatorio, pasado mañana y ya confirmada quedan fuera), francés automático
   por la ficha, retocar el texto actualiza el enlace de WhatsApp, confirmar escribe el doc y quita la tarjeta, «Más tarde» respeta la hora.
+- **Segunda vuelta (Dylan 2026-12-09, video: «Inés no puede cambiar el estado desde ahí»)**: al tocar «Escrito, sin respuesta» la cita
+  salía del pop-up para siempre y en el Calendario el estado era solo texto; el modal no tenía el campo. Ahora `confirmacionCliente.estado`
+  tiene cuatro valores (sin campo = por confirmar · `sin_respuesta` · `confirmada` · `no_puede`; `CONF_ESTADOS`, `confEstado`,
+  `confEstadoTxt`, `setConfirmacion` en `citas-confirmar.js`, única escritura desde el navegador salvo el modal) y se toca desde: (1) la
+  tarjeta del Calendario (`confChipsHTML(c)`: fila «Confirmación con el cliente» con cuatro chips, para cualquiera de oficina, en toda cita
+  de tipo Cita futura y no hecha; el mismo chip otra vez = quitar; «✖ No puede» abre `modificarCita`; «📲 Escribir al cliente» despliega el
+  panel ES/FR + Copiar + WhatsApp en la tarjeta, `inlineAbiertos` + `refrescarConfInline()` al final de `render()` para que sobreviva a los
+  repintados; citas pasadas/hechas siguen con el texto junto a la hora); (2) el pop-up, que ahora lista también las `sin_respuesta` de
+  mañana en «Todavía sin respuesta» con «✓ Ya confirmó» / «✖ No puede · reprogramar» / «📲 Volver a escribir» (fuera del Calendario,
+  «No puede» ofrece abrir calendario.html); (3) el modal: casilla «El cliente ya confirmó esta cita» (`alAgendar:true`, solo tipo Cita;
+  texto «· Anny, al agendar») y en `guardarCita`, al EDITAR, cambiar la fecha borra la confirmación (`deleteField`) y desmarcar la casilla
+  de una confirmada también. `citasConfirmarAviso` (servidor) no cambió. Probado con Firestore simulado (`ops/_prueba-cal.html` + stubs
+  `ops/_pr/`, borrados): pop-up con la sección nueva, «Ya confirmó» desde el pop-up, chips (quitar / Escrito / No puede → Modificar),
+  reprogramar borra el campo, cita nueva con casilla, desmarcar al editar, editar solo el título no toca el campo, recordatorio sin casilla.
 
 ### Calendario (`ops/calendario.html`) — secciones por persona de gerencia
 

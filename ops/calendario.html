@@ -179,6 +179,11 @@
                 <option value="0">Sin duración fija</option>
             </select>
         </div>
+        <!-- Confirmación con el cliente (2026-12-09): si la cita se acordó con el cliente delante no hace falta que Sara le escriba la víspera -->
+        <label id="conf-agendar-wrap" style="display:flex;gap:10px;align-items:flex-start;background:#e6f4ec;border-radius:12px;padding:10px 12px;margin:10px 0 6px;font-weight:normal;cursor:pointer">
+            <input type="checkbox" id="cita-confirmada" style="width:20px;height:20px;margin-top:1px;flex:none;accent-color:#1e8449">
+            <span>El cliente ya confirmó esta cita<br><small style="color:#6b7580">Márcalo si la acordaste con el cliente. No entra en el aviso de la víspera. Si después cambias la fecha, la confirmación se borra sola.</small></span>
+        </label>
 
         <!-- (auditoría 2026-11-12) repetición, recordatorios y etapas van plegados: lo normal es una cita sin nada de eso -->
         <details class="mas" id="cita-mas"><summary>⋯ Repetir, recordatorios y etapas</summary>
@@ -275,8 +280,9 @@
     import { db } from './firebase-config.js';
     import { enableNotifications } from './notifications.js';
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js';
+    import { confChipsHTML, confEstadoTxt, confEstado, refrescarConfInline } from './citas-confirmar.js';   // confirmación con el cliente (2026-12-09)
     import {
-        collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDoc, getDocs, Timestamp, serverTimestamp
+        collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, deleteField, doc, getDoc, getDocs, Timestamp, serverTimestamp
     } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
 
     // Solo admin: el calendario lo agenda únicamente el gerente/oficina.
@@ -414,8 +420,11 @@
         let horaTxt = fecha ? fmtHora(fecha) : '⏳ sin fecha';
         if (fecha && !esRec && dur > 0) horaTxt = fmtHora(fecha) + '–' + fmtHora(new Date(fecha.getTime() + dur * 60000));
         const fechaTxt = fecha ? fecha.toLocaleDateString('es-DO', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' : '';
-        // Confirmación con el cliente (pop-up del día antes, ops/citas-confirmar.js, 2026-12-02): quién escribió y qué contestó.
-        const cc = c.confirmacionCliente; if (cc && !esRec) horaTxt += cc.estado === 'confirmada' ? ` <span style="color:#1e8449;font-weight:bold;font-size:12px">✓ Cliente confirmó · ${esc((cc.por || '').split(' ')[0])}</span>` : ` <span style="color:#b9770e;font-weight:bold;font-size:12px">✉ Escrito, sin respuesta · ${esc((cc.por || '').split(' ')[0])}</span>`;
+        // Confirmación con el cliente (ops/citas-confirmar.js). Cita FUTURA no hecha → fila de chips tocables (Dylan 2026-12-09:
+        // «Inés no puede cambiar el estado desde ahí»); cita pasada o hecha → solo el texto junto a la hora.
+        const hechaConf = citaCompletadaCalc(c); const hoy0 = new Date(); hoy0.setHours(0, 0, 0, 0);
+        const confTocable = !esRec && fecha && fecha >= hoy0 && !hechaConf;
+        const ce = confEstado(c); if (ce && !esRec && !confTocable) horaTxt += ` <span style="color:${ce === 'confirmada' ? '#1e8449' : ce === 'no_puede' ? '#c0392b' : '#b9770e'};font-weight:bold;font-size:12px">${esc(confEstadoTxt(c))}</span>`;
         const fijar = c.fijada ? `<button onclick="fijarCita('${c.id}', false)">📌 Quitar de arriba</button>` : `<button onclick="fijarCita('${c.id}', true)">📌 Fijar arriba</button>`;
         const hecha = citaCompletadaCalc(c);
         const asg = asignadosDe(c);
@@ -457,6 +466,7 @@
                 <br>Agendado por ${esc(c.creadoPorNombre)}
             </div>
             ${checklistHTML}
+            ${confTocable ? confChipsHTML(c) : ''}
             ${fotosThumbsHTML(c.fotos, { coleccion: 'citas', id: c.id, puedeBorrar: true })}
             ${fotoAddBtnHTML({ coleccion: 'citas', id: c.id })}
             ${principal}
@@ -513,6 +523,7 @@
             }).sort((a, b) => a.fecha.toDate() - b.fecha.toDate());
             if (!citasAMostrar.length) { list.innerHTML = '<p class="empty">No hay eventos ese día.</p>'; return; }
             list.innerHTML = `<div class="day-group">${citasAMostrar.map(citaCardHTML).join('')}</div>`;
+            refrescarConfInline();
             return;
         }
 
@@ -540,6 +551,7 @@
                 ${citas.map(citaCardHTML).join('')}
             </div>
         `).join('');
+        refrescarConfInline();
     }
 
     window.cambiarMes = function (delta) {
@@ -703,6 +715,7 @@
         document.getElementById('cita-descripcion').value = '';
         document.getElementById('cita-fecha').value = '';
         document.getElementById('cita-duracion').value = '60';
+        document.getElementById('cita-confirmada').checked = false;
         document.getElementById('cita-repetir').value = 'no';
         document.getElementById('cita-repetir-cada').value = '1';
         document.getElementById('cita-repetir-modo').value = 'auto';
@@ -740,6 +753,7 @@
         document.getElementById('evento-rec-btn').classList.toggle('active', tipo === 'recordatorio');
         // El recordatorio es un aviso puntual: no lleva duración.
         document.getElementById('duracion-wrap').style.display = tipo === 'cita' ? 'block' : 'none';
+        document.getElementById('conf-agendar-wrap').style.display = tipo === 'cita' ? 'flex' : 'none';
         document.getElementById('fecha-opcional-hint').style.display = tipo === 'recordatorio' ? 'inline' : 'none';
     };
     window.setTipoCita = function (tipo) {
@@ -923,6 +937,17 @@
             ...repCfg
         };
 
+        // Confirmación con el cliente (2026-12-09). Casilla marcada → confirmada «al agendar». Al EDITAR: si cambia la fecha se borra
+        // (la fecha nueva hay que confirmarla otra vez); desmarcar la casilla de una cita confirmada también la borra.
+        if (tipoEvento === 'cita') {
+            const prev = editingId ? allCitas.find(x => x.id === editingId) : null;
+            const estadoPrev = prev ? confEstado(prev) : '';
+            const fechaCambio = !!(prev && prev.fecha && prev.fecha.toMillis && !sinFecha && prev.fecha.toMillis() !== new Date(fechaStr).getTime());
+            const marcada = document.getElementById('cita-confirmada').checked;
+            if (marcada && (estadoPrev !== 'confirmada' || fechaCambio)) datos.confirmacionCliente = { estado: 'confirmada', alAgendar: true, por: usuario.nombre || '', email: String(usuario.email || '').toLowerCase(), fechaISO: new Date().toISOString() };
+            else if (prev && prev.confirmacionCliente && (fechaCambio || (!marcada && estadoPrev === 'confirmada'))) datos.confirmacionCliente = deleteField();
+        }
+
         try {
             if (editingId) {
                 await updateDoc(doc(db, 'citas', editingId), datos);
@@ -1034,6 +1059,7 @@
             ? `${f.getFullYear()}-${pad(f.getMonth() + 1)}-${pad(f.getDate())}T${pad(f.getHours())}:${pad(f.getMinutes())}`
             : '';   // recordatorio sin fecha: se le puede poner una aquí
         if (c.duracionMin != null) document.getElementById('cita-duracion').value = String(c.duracionMin);
+        document.getElementById('cita-confirmada').checked = confEstado(c) === 'confirmada';
         const repEdit = REP_FRECS.includes(c.repetir) ? c.repetir : 'no';
         document.getElementById('cita-repetir').value = repEdit;
         if (repEdit !== 'no') {
