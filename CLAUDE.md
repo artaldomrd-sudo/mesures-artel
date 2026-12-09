@@ -1975,6 +1975,10 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    compacta («Tubos 100 x 45 mm: Horizontal entre filas (col. 1 y 2): integrado, −22.5 mm por lado → 377.5 / 2272.5 mm · Vertical entre
    columnas: integrado, −22.5 mm por columna vecina»; las columnas con el mismo reparto de altos se agrupan) y los topes de alto del
    dibujo en `adaptDrawingToContent` bajan a fachada compuesta 340 / ducha 300 / paños adosados 340 (antes 430 / 340 / 420).
+   **Agregar desde el catálogo baja a la tarjeta nueva** (Dylan: «si estoy arriba de la página no la veo aparecer»): los botones del
+   catálogo llaman `agregarDesdeCatalogo(label, type, cat)` → `addItem` + scroll de `#main-canvas` hasta la tarjeta (bajo la barra de
+   estado; repetido a 120 y 400 ms porque el dibujo ajusta su alto), contorno amarillo 1,6 s (`.recien-creada`) y foco en la referencia.
+   `addItem` directo (restaurar, duplicar, fachada → ítem) no se desplaza.
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
