@@ -1971,6 +1971,10 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    **Cuarta vuelta (video del iPad)**: las pestañas de casas (`#casas-bar`) ya NO son sticky: quedan en lo alto de la página y se van
    con el contenido («cuando bajo es para ver el contenido; para cambiar de villa subo»); solo la barra de estado queda fija. Cada fila
    del catálogo lleva un «+» (`.btn-cat::after`): no hay botón «Agregar ítem» aparte, el tipo ES el botón.
+   **Tarjetas más cortas (video del Mac, mismo día)**: el bloque «Tubos/refuerzos» del resumen de la fachada compuesta pasa a UNA línea
+   compacta («Tubos 100 x 45 mm: Horizontal entre filas (col. 1 y 2): integrado, −22.5 mm por lado → 377.5 / 2272.5 mm · Vertical entre
+   columnas: integrado, −22.5 mm por columna vecina»; las columnas con el mismo reparto de altos se agrupan) y los topes de alto del
+   dibujo en `adaptDrawingToContent` bajan a fachada compuesta 340 / ducha 300 / paños adosados 340 (antes 430 / 340 / 420).
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
