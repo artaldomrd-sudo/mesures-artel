@@ -1886,6 +1886,41 @@ hoja_principal, cor_interior, gal_install/sheetrock, pleg_*, cerr_*, penetracion
 1 columna PF (2 paños a tope) + faja → quitar la faja deja Paño Fijo p40 con panos/union; muro + corredera → borrar la corredera
 deja la fachada (muro no se convierte).
 
+## Tarjeta «Foto anotada» (`type:'foto'`, `categoria:'foto'`, 2026-12-09, maqueta validada por Dylan con 5 fotos de ejemplo)
+
+Dylan: «un botón adicional que cree una tarjeta con la foto y posibilidad de dibujar encima y agregar texto, y campo para escribir en la
+parte inferior; se ponen en las últimas líneas del relevo para no estorbar». Familia «Fotos y notas» al final del catálogo (icono 📷 en
+`THUMB_ICON`); `agregarDesdeCatalogo` inserta cualquier ítem nuevo que no sea foto ANTES de la primera tarjeta de foto (el orden del DOM es
+el que se guarda). Bloque «FOTO ANOTADA» del script clásico (antes de ADICIONALES).
+- **Estado**: `{ fotoKey, fotoUrl, fotoW, fotoH, trazos: [] }` (sin ancho/alto; `vidrio`/`espesor` vacíos). Trazos en píxeles de la imagen
+  (`viewBox 0 0 fotoW fotoH`): `{t:'line'|'arrow'|'dim'|'text'|'free', x1,y1,x2,y2 | x,y | pts, c, w, fs, txt, lx,ly}` (`lx/ly` = etiqueta
+  movida a mano). La nota es la caja de notas de la tarjeta (`inputsData.notes`, sale en PDF y en `.ro-notes` de la ficha).
+- **Imagen**: `fotoElegir` reduce a `FOTO_MAX_PX` 1600 (JPEG 0.82, ≈ 150–300 KB) y la guarda en `localStorage.artal_fotos_pendientes`
+  por `fotoKey` (FUERA del proyecto, que viaja a la nube con tope de 1 MB); `fotoSubir` la sube con `window.subirFotoRelevo(dataURL, path)`
+  (script módulo: `uploadBytes` a `relevos/<cliente>__<obra>/<fotoKey>.jpg`, `getDownloadURL`) y deja solo `fotoUrl`. Reintentos:
+  `fotoSubirPendientes` al entrar la sesión (`window.hayNube`), con `online` y al restaurar una tarjeta. Sin sesión: aviso ámbar «La foto está
+  solo en este dispositivo…»; otro dispositivo sin la foto subida: «⚠️ Foto tomada en otro dispositivo, todavía sin subir». **Las reglas de
+  Storage no están en el repo**: si la subida falla con `storage/unauthorized`, hay que permitir `relevos/**` (área sistema).
+- **Dibujo** (`renderFoto` ← `renderSVG`): `.foto-wrap` (img + `svg.foto-ov`) o el selector «📷 Tomar foto / 🖼️ Elegir del carrete» (`capture=
+  "environment"` abre la cámara en iPad). Barra `fotoToolsHtml` (Línea · Cota · Flecha · Texto · Mano, 5 colores, Fino/Medio/Grueso, Deshacer,
+  Borrar todo, Otra foto) en `#foto-tools-id` (`.hide-on-lock`). `fotoBind` = Pointer Events delegados en `#schematic-id` (el contenedor se
+  redibuja entero; captura del puntero; coordenadas por el rect del `<img>`): cota = dos puntos + `prompt` de la medida en etiqueta blanca
+  (`fotoEtiqueta`, `data-lbl` arrastrable; toque corto = corregir el texto), texto = toque + `prompt`. Tamaños PROPORCIONALES a la foto
+  (`fotoStrokeW` ≈ 1 % del ancho, `fotoFontSize` ≈ 1/16). Editando la foto llega a `min(640px, 74vh)`; validada 440 px y tocarla abre
+  `#foto-lb` a pantalla completa (`fotoVer`, Esc cierra).
+- **Fuera de**: medidas obligatorias (`toggleLock` exige foto en vez de A×H; `validateAllCards`/`medidasSospechosas` la saltan), resumen
+  (`generateSummary` vacío, `.summary-box` oculta), resumen del relevo (ni unidades ni tipologías ni por tanda), perfilería (`calcPerfileria`
+  la salta) y cotización cliente (`czIds` la filtra). Sí viaja en el envío a fábrica (`items`/`appJSON`) con `PARTES_SETS.foto` = «Foto vista
+  / tomada en cuenta». **Pendiente área sistema**: `ops/partes.js` (`categoriaDeTipo('foto')` cae hoy al set por defecto).
+- **PDF**: la tarjeta lleva clase `panoramic` (2 slots → media hoja a lo ancho, 2 por página; en pantalla no cambia porque la CSS de
+  `panoramic` solo aplica a cad/grid) y `.drawing-area` de 112 mm; `exportPDF` compone foto + trazos en UNA imagen (`fotoCompuesta`: canvas
+  con `crossOrigin anonymous`; si la nube no da CORS devuelve null y se queda el `<img>` + SVG) y el rasterizador de dibujos salta
+  `svg.foto-ov`. **Ficha `?orderId=`**: `buildReadonlyView` leía la referencia con `:scope > .card-ref-row` y desde el rediseño de hoy
+  (fila dentro de `.card-top`) TODA tarjeta salía como «Ítem»: corregido (`.card-ref-row input` / `> span`).
+- `verify.mjs`: foto con los 5 trazos + etiqueta movida, selector sin foto y foto de otro dispositivo (RENDER OK: 362). Probado en navegador
+  (1280 y 820 px): crear, elegir archivo, dibujar los 4 tipos, mover etiqueta, deshacer, recarga con trazos, validar, pantalla completa,
+  hojas del PDF (cor2+OB · foto a todo el ancho, 112 mm, sin desborde), ficha de solo lectura, proyecto de 2 KB sin la imagen.
+
 ## Adicionales dentro del relevo (2026-12-09, maqueta validada por Dylan; «botón pequeño, no se usa todos los días»)
 
 Caso: el relevo ya se validó y se envió; el cliente pide algo más. En vez de otra hoja, una **tanda** dentro del mismo relevo con su

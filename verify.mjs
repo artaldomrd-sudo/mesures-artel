@@ -378,5 +378,17 @@ try {
   if (ctx.relevoResumenCalc({ a: { type: 'cor2', categoria: 'corredera', label: 'x', locked: true } }).porCasa !== null) throw new Error('sin casas no debe haber porCasa');
   console.log('CASAS OK'); ok++;
 } catch (e) { fail++; console.error('  relevoResumenCalc:', e.message); }
+// Foto anotada (2026-12-09): foto con los 5 tipos de trazo, etiqueta movida, sin foto (selector) y foto de otro dispositivo
+try {
+  const trazos = [{ t: 'line', x1: 50, y1: 800, x2: 820, y2: 900, c: '#2ecc71', w: 6 }, { t: 'dim', x1: 60, y1: 1100, x2: 840, y2: 1120, c: '#e74c3c', w: 6, fs: 40, txt: '2800' },
+    { t: 'arrow', x1: 400, y1: 300, x2: 600, y2: 500, c: '#f39c12', w: 5 }, { t: 'text', x: 450, y: 1300, txt: 'Dos o 3 vidrios', c: '#fff', fs: 44, lx: 460, ly: 1320 }, { t: 'free', pts: [[10, 10], [40, 60], [90, 30]], c: '#111', w: 4 }];
+  const a = ctx.__render('foto1', { type: 'foto', categoria: 'foto', fotoKey: 'fx', fotoUrl: 'https://ejemplo/x.jpg', fotoW: 900, fotoH: 1600, trazos });
+  if (!/foto-wrap/.test(a) || !/data-lbl="1"/.test(a) || !/2800/.test(a) || !/<polygon/.test(a) || !/<polyline/.test(a)) throw new Error('faltan trazos en el SVG de la foto');
+  const b = ctx.__render('foto2', { type: 'foto', categoria: 'foto', trazos: [] });
+  if (!/foto-vacia/.test(b) || !/capture="environment"/.test(b)) throw new Error('sin selector de foto');
+  const c = ctx.__render('foto3', { type: 'foto', categoria: 'foto', fotoKey: 'otro', fotoUrl: '', trazos: [] });
+  if (!/otro dispositivo/.test(c)) throw new Error('sin aviso de foto en otro dispositivo');
+  ok += 3;
+} catch (e) { fail++; console.error('  foto anotada:', e.message); }
 console.log(`RENDER OK: ${ok} FAIL: ${fail}`);
 process.exit(fail ? 1 : 0);
