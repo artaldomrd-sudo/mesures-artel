@@ -1962,8 +1962,7 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
 - **UI** (`refreshCasasUI`, llamado desde addItem/deleteCard/toggleLock/restoreData/limpiezas): `#casas-bar` sticky (`flex: none`
   obligatorio: `#main-canvas` es flex column y un scroll container encoge a 10 px) con una pestaña por casa (unidades, ✓ verificada o
   nº «por verificar» en naranja), «+ Casa» (`agregarCasaRapida`), «Todas» (`verTodasCasas`: una fila por casa con sus refs y «Abrir»),
-  «☑ Solo Cn» (`marcarCasa`: usa la selección ☑ de siempre → PDF / fábrica / perfilería solo con esa casa; `casaDeSeleccion` pone «(C2)» en
-  el nombre del PDF) y ⚙︎. Las tarjetas de otras casas llevan `.casa-oculta` (display none; en `printing-sheets` vuelven a block), chip azul
+  «☑ Solo Cn» (`marcarCasa`; `casaDeSeleccion` pone «(C2)» en el nombre del PDF) y ⚙︎ — **sustituidos el mismo día por la v2 (ver abajo)**. Las tarjetas de otras casas llevan `.casa-oculta` (display none; en `printing-sheets` vuelven a block), chip azul
   con la casa junto al tipo (`.casa-chip`, también en el PDF) y las copias sin verificar borde naranja + `.copia-badge`. **Casa vacía**
   (`#casa-vacia`): «📋 Copiar la C1» / «🔁 Copiar la C1 espejada» (`copiarCasa(desde, espejo)`: clona estado + ref/ubicación/notas/selects,
   sin candado; espejo invierte `orientacion`, `cor_interior`, `hoja_principal`, `esquinaLado`; el CAD libre no se copia) / «✏️ Empezar vacía»
@@ -1982,6 +1981,23 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   `restoreData` **reconstruye la lista desde `state.casa` de las tarjetas** (orden natural) si `header.unidades` no viene, y el modal
   `#casas-modal` vive al final del `<body>` (junto a `#cotiz-cli-ov`), no dentro de `#sidebar`. Regla general: todo dato nuevo de cabecera
   debe poder derivarse de las tarjetas, porque un dispositivo con código viejo lo pierde al guardar.
+- **Casas v2: una sola regla para las salidas (Dylan 2026-12-09, maqueta v2 «créalo así y después te iré diciendo qué modificar»)**.
+  Las salidas viven SOLO en «Salidas». Con casas y sin ☑ manual, cada salida pregunta el alcance con `alcanceSalida(tipo)` (overlay
+  `.alc-ov`, Promise → `'casa'` | `'obra'` | `'porCasa'` | `null`): «Solo la casa abierta: Casa C4» (no sale en «Resumen de la obra»),
+  «Toda la obra» y, solo en PDF, «Un PDF por casa». Lo usan `exportPDF` (al principio; devuelve `true` si generó, `exportPDF._sinPregunta`
+  para llamadas internas), `enviarOrden` (módulo; con casa completa el pedido va APARTE como «Obra · Casa C4», igual que un adicional, y
+  no sale el `confirm` de «SOLO n de m ítems»), `openCotizCliente` (`czIds` respeta ahora la selección ☑) y `abrirPerfileria`. `'casa'` =
+  `marcarCasaAbierta()` + la salida + `selNinguno()` al terminar. «Un PDF por casa» = `abrirPdfPorCasa` → lista `#pdfcasas-ov` con un botón
+  «⬇ PDF» por casa (`pdfDeCasa`: marca la casa, `exportPDF`, desmarca, ✓ si generó; un toque por archivo porque Safari bloquea descargas
+  en cadena). **Cabecera de la casa** (`#casa-head`): ya sin «☐ Solo esta casa» ni desplegable: «📋 Copiar tarjetas de otra casa» abre
+  un menú `.casa-dd` (`casaPop`, `copiarDesdeValor`) con «Copiar la C1 / espejada (izq. ↔ der.)» y «⋯» con renombrar / quitar la casa; el
+  engranaje ⚙︎ salió de la barra («+ Casa» agrega; gestionar sigue en «Más del proyecto»); «Todas» pasó a «📊 Resumen de la obra»
+  (`.tab-casa.todas.on` con fondo azul: antes la pestaña activa quedaba texto blanco sobre blanco). La barra de selección dice «El PDF,
+  el envío a fábrica, la cotización y la perfilería llevan solo esos». Probado con Palmeras: diálogo (cancelar / obra / casa), lista por
+  casa con `exportPDF` simulado (C2 → título «(C2)», 11 ☑ durante, 0 después), cotización solo C3 (11 filas) y perfilería solo C3.
+- **Menú lateral: logo real y Guardar al pie (Dylan 2026-12-09)**: `.sb-logo-wrap` (chip blanco) con `.sb-logo`, cuyo `src` se copia del
+  logo incrustado del encabezado (`.brand-logo`) en `DOMContentLoaded` (un solo base64 en el archivo; regla: nunca «ARTAL» escrito);
+  «💾 Guardar proyecto» vive al final de `.sb-out` (pie fijo del menú), ya no en el bloque del proyecto.
 - **PDF completo de una obra con casas (Dylan 2026-12-09: «el encabezado en la primera página y después un encabezado cada vez que
   son las tarjetas de una casa nueva»)**: sin ☑ el PDF lleva TODAS las casas; `buildPrintSheets` ordena las tarjetas por casa (orden
   de las pestañas), corta la hoja al cambiar de casa y pone `printCasaHead` («🏠 Casa C2 · 11 tarjetas · 16 ud. · obra · cliente»,
