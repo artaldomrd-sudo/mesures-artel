@@ -2339,6 +2339,23 @@ cuaderno de relevo y solo agregamos precio; al final transporte, instalación y 
     (no se despliega solo con el push a GitHub Pages).
   - **Confirmado por el usuario en producción**: guardó un proyecto en un dispositivo y apareció
     solo en otro sin recargar manualmente. Funciona.
+  - **Subida a la nube CON RESULTADO + cola de pendientes (Dylan 2026-12-08, caso «Las palmeras de coson» PRY-2026-044 tomado en
+    el iPad desde Safari: él guardó, el aviso dijo «guardado en la memoria» y la nube se quedó con la versión del 5/12 con solo la casa
+    C1; lo de hoy nunca llegó y no se puede saber por qué desde aquí)**. Causas posibles que antes morían en la consola:
+    sin sesión (ITP de Safari), cuenta dada de baja en `usuarios` (`activo:false` → `miembro()` falso → TODO rechazado en
+    silencio; `artaldom.rd@…` está de baja, la activa es `dylan.r.rd@…`), sin señal (con caché persistente `setDoc` no resuelve
+    nunca), o proyecto > 0,9 MB. Ahora (`<script type="module">`): `syncProjectToCloud(cliente, obra, json, opts)` devuelve
+    `{ok, motivo, pendiente}` (tope `SYNC_TIMEOUT_MS` 8 s con `Promise.race`; `motivoHumano(e)`), y lo que no sube queda en
+    `localStorage.artal_sync_pendientes` (`syncPendienteSet/Quitar`); `reintentarSyncPendientes(manual)` lo reintenta con la copia
+    local más reciente (`getProjects`) al entrar la sesión, al leer la nube, con el evento `online` y cada 60 s; `nube.bloqueo` se
+    fija con `permission-denied` o cuando `usuarios/{email}` no existe o tiene `activo:false` (se comprueba en `onAuthStateChanged`).
+    `pintarEstadoNube` pinta en `#nube-estado`: normal («☁️ N proyectos en la nube · email»), amarillo con la lista de pendientes y
+    «reintentar ahora», o rojo «la cuenta X está dada de baja… Cambiar de cuenta» (`cambiarCuentaNube` = `signOut` + entrar).
+    `finalizarGuardadoProyecto` es `async`: hace todo lo local, y si no es silencioso espera la subida y el alert dice «✓ guardado en
+    este dispositivo y en la nube» o «⚠️ guardado SOLO en este dispositivo. No subió a la nube: <motivo>. Queda en espera…». La
+    versión del historial la fuerza el propio sync (`opts.forzarVersion`). `verify.mjs` no cubre el módulo; probado en navegador sin
+    sesión (alert, cola, aviso amarillo) y sintaxis del módulo con `node --check`. Pendiente de ver en el iPad de Dylan qué motivo
+    muestra.
   - **Botón "☁️ Iniciar sesión (ver proyectos de la nube)" en la barra lateral (2026-10-13, usuario: "en el
     iPad no me salen los clientes y obras")**: Safari en iPad borra localStorage, IndexedDB y la sesión de
     Firebase tras ~7 días sin usar el sitio (ITP) → `artal_projects` vacío y sin sesión; el listener de la
