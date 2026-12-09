@@ -4618,7 +4618,7 @@ cliente, con un mensaje pre-establecido en español o francés que pueda copiar 
   `relevoSeriesDe(st)`: `tipo_aluminio` de corredera/galandaje/plegable —vacío cuenta como «N ítems sin serie elegida» en
   rojo—, `fijacion` del paño fijo y de los paños adosados, P40 ventana/puerta de las abisagradas, `alu` de celdas y fajas de la
   fachada compuesta con el MISMO nombre que el ítem suelto, `mosqSerie`; ducha/baranda/cortina/lamas no aportan) y
-  «Tipologías» («1 × Corredera 2 Hojas (3 ud.)» por `label`, suma de `cantidad`) + «Total: 5 ítems · 7 unidades».
+  «Tipologías» («1 × Corredera 2 Hojas (3 ud.)» por `label`, suma de `cantidad`) + «Total: 7 unidades» (solo unidades, Dylan mismo día: «marca solo 11 unidades»; `relevoResumenCalc` sigue devolviendo `items` por si hace falta).
   Se refresca al principio de `saveProgress` (cubre validar, borrar, restaurar, vaciar). PDF: `buildPrintSheets` lo pega en la
   última hoja antes de las notas y las firmas, `reflowPrintSheets` lo lleva en la `cola`. En la ficha `?orderId=` se ve igual
   (todo está validado). `verify.mjs`: `RELEVO RESUMEN OK` (6 ítems mixtos, 4 de 5 validados oculto, hoja vacía oculto).
