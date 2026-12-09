@@ -1930,6 +1930,14 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   (cabecera o tocando el nombre en ⚙︎) renombra en tarjetas y copias; `nombreCasa()` escribe «Casa C1» / «Casa 101» pero «Villa A» tal
   cual. **PDF de una casa**: `exportPDF` llama `refreshRelevoResumen(idsOperacion())` antes de `buildPrintSheets` (título «Resumen del
   relevo · Casa C2», sin fila «Por casa» ni sufijo «(todas las casas)» cuando hay una sola) y lo restaura en el `finally`.
+- **Resumen según lo que se mira (Dylan 2026-12-09, segundo video: «cuando se seleccione una villa el resumen debe ser únicamente de la
+  villa; si se seleccionan varias, aparecen varias»)**: `refreshRelevoResumen()` SIN argumento decide solo: con casas → casa abierta
+  («· Casa C9»), casas marcadas con ☑ («· Casas C2 · C4», «Total: 29 unidades · 2 casas»), «Todas» → obra entera; con una lista de ids
+  (PDF/envío) resume exactamente esos (`exportPDF` pasa siempre `idsOperacion()`). Los pies «(todas las casas)»/«· N casas» solo con 2+.
+- **Menú lateral plegable (mismo pedido)**: `#sidebar-toggle` (botón fuera del menú, pegado a su borde; `toggleSidebar(forzar?)`,
+  `body.sidebar-cerrado` oculta `#sidebar` y el botón pasa a pestaña «☰ Menú» en el borde izquierdo; se recuerda en
+  `localStorage.artal_sidebar_cerrado`; al plegar se llama `adaptDrawingToContent` de cada tarjeta). Oculto en `printing-sheets` y
+  `readonly-view`; no se aplica con `?orderId=`.
 
 ## Hoja de campo de perfiles y accesorios (`hoja-campo.html`, 2026-12-09)
 

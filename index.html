@@ -44,6 +44,11 @@
         #sidebar select, #sidebar .side-btn, #sidebar .btn-cat, #sidebar .proj-section { max-width: 100%; box-sizing: border-box; }
         .side-btn { min-width: 0; overflow: hidden; }
         #sidebar h2 { color: var(--artal-yellow); text-align: center; font-size: 24px; margin: 5px 0 15px 0; letter-spacing: 2px; }
+        /* Menú lateral plegable (Dylan 2026-12-09): el botón vive fuera del menú, pegado a su borde; cerrado = pestaña «☰ Menú» en el borde izquierdo. */
+        #sidebar-toggle { position: fixed; top: 14px; left: 236px; z-index: 40; width: 26px; height: 44px; border: 1.5px solid #c9d6e2; border-left: none; border-radius: 0 10px 10px 0; background: #fff; color: var(--artal-blue); font-size: 16px; font-weight: bold; cursor: pointer; box-shadow: 2px 2px 8px rgba(0,0,0,.12); display: flex; align-items: center; justify-content: center; padding: 0; font-family: inherit; transition: left .22s ease, width .22s ease; }
+        body.sidebar-cerrado #sidebar { display: none; }
+        body.sidebar-cerrado #sidebar-toggle { left: 0; width: auto; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; background: var(--artal-blue); color: #fff; border-color: var(--artal-blue); }
+        body.printing-sheets #sidebar-toggle, body.readonly-view #sidebar-toggle { display: none !important; }
         
         /* ZONA DE CARGA DE PROYECTOS */
         .load-zone { background: rgba(0,0,0,0.2); padding: 12px 10px; border-radius: 5px; margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.1); }
@@ -551,6 +556,7 @@
 <body>
 
 <div id="app-root">
+    <button id="sidebar-toggle" type="button" onclick="toggleSidebar()" title="Plegar o desplegar el menú lateral">‹</button>
     <div id="sidebar">
         <h2>ARTAL</h2>
 
@@ -690,7 +696,7 @@
             <!-- Sello de versión: lo actualiza solo el hook pre-commit de git (.git/hooks/pre-commit) en cada
                  commit que toque index.html. Sirve para saber si un dispositivo (iPad, app del Dock) ya tiene
                  el código nuevo o sigue con uno viejo. -->
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 16:02</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 16:13</div>
         </div>
     </div>
     
@@ -1144,7 +1150,7 @@
         if (!validateAllCards(idsOperacion())) return;
         // Regenerar TODOS los resúmenes para que el PDF muestre siempre el resumen (no los menús)
         Object.keys(cardsState).forEach(id => { try { generateSummary(id); } catch (e) { } });
-        try { refreshRelevoResumen(selActiva() ? idsOperacion() : null); } catch (e) { }   // con una casa marcada, el resumen del PDF es solo de esa casa
+        try { refreshRelevoResumen(idsOperacion()); } catch (e) { }   // el resumen del PDF cubre exactamente lo que va en la hoja (toda la obra o las casas / ítems marcados)
         buildPrintSheets();
 
         const btn = document.querySelector('.side-btn.pdf');
@@ -1958,6 +1964,15 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Un proyecto borrado en OTRO dispositivo (lápida o doc eliminado en la nube) se quita también aquí. Si esta hoja lo
     // tiene abierto, no se toca la pantalla: se desengancha (badge «sin guardar») y se avisa; si se vuelve a guardar,
     // reaparece en la nube. Lo quitado se conserva en una papelera local corta (artal_proyectos_eliminados).
+    // Menú lateral plegable: libera el ancho completo para las tarjetas (iPad en obra). Se recuerda por dispositivo.
+    function toggleSidebar(forzar) {
+        const cerrar = typeof forzar === 'boolean' ? forzar : !document.body.classList.contains('sidebar-cerrado');
+        document.body.classList.toggle('sidebar-cerrado', cerrar);
+        const b = document.getElementById('sidebar-toggle'); if (b) b.innerHTML = cerrar ? '☰ <span>Menú</span>' : '‹';
+        try { localStorage.setItem('artal_sidebar_cerrado', cerrar ? '1' : ''); } catch (_) { }
+        Object.keys(cardsState).forEach(id => { try { adaptDrawingToContent(id); } catch (_) { } });   // los dibujos con paño/ducha se ajustan al ancho nuevo
+    }
+    if (typeof document !== 'undefined' && document.body) { try { if (localStorage.getItem('artal_sidebar_cerrado') === '1' && !/[?&]orderId=/.test(location.search)) toggleSidebar(true); } catch (_) { } }
     function proyectoAbiertoKey() { return openedProjectKey; }
     window.proyectoAbiertoKey = proyectoAbiertoKey;
     function aplicarBorradosNube(lista) {
@@ -5284,18 +5299,28 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             ${grupos}
             <div class="rr-total">Total: ${r.unidades} unidad${r.unidades !== 1 ? 'es' : ''}${variasCasas ? ` · ${casasOrden.length} casas` : ''}</div>`;
     }
+    // Sin argumento decide solo: con casas, el resumen es de la casa ABIERTA (o de las casas marcadas con ☑; en «Todas», la obra
+    // entera). Con una lista de ids (PDF / envío) resume exactamente esos. Dylan 2026-12-09: «cuando se seleccione una villa el
+    // resumen debe ser únicamente de la villa; si se seleccionan varias, aparecen varias».
     function refreshRelevoResumen(soloIds) {
         if (typeof document === 'undefined') return;
         const box = document.getElementById('relevo-resumen'), mat = document.getElementById('header-material');
         if (!box) return;
         const rTodo = relevoResumenCalc(cardsState);
         if (mat) { const txt = rTodo.series.join(', '); if (mat.value !== txt) mat.value = txt; }
+        const todosIds = Object.keys(cardsState);
+        if (soloIds === undefined && typeof casasActivas === 'function' && casasActivas()) {
+            if (selActiva()) soloIds = idsOperacion();
+            else if (!vistaTodas) soloIds = cardsDeCasa(unidadActiva);
+        }
         let r = rTodo, titulo = '';
-        if (soloIds && soloIds.length && soloIds.length < Object.keys(cardsState).length) {   // PDF / ficha de una parte (p. ej. una casa)
+        if (soloIds && soloIds.length && soloIds.length < todosIds.length) {
             const sub = {}; soloIds.forEach(id => { if (cardsState[id]) sub[id] = cardsState[id]; });
             r = relevoResumenCalc(sub);
-            const casa = (typeof casaDeSeleccion === 'function') ? casaDeSeleccion() : '';
-            titulo = casa ? ` · Casa ${casa}` : ` · ${soloIds.length} de ${Object.keys(cardsState).length} ítems`;
+            const casas = (typeof casasActivas === 'function' && casasActivas()) ? unidadesObra.filter(c => soloIds.some(id => cardsState[id] && casaDe(id) === c)) : [];
+            const completas = casas.filter(c => cardsDeCasa(c).every(id => soloIds.includes(String(id)) || soloIds.includes(id)));
+            if (casas.length && completas.length === casas.length && casas.length < unidadesObra.length) titulo = casas.length === 1 ? ` · ${nombreCasa(casas[0])}` : ` · Casas ${casas.join(' · ')}`;
+            else titulo = ` · ${soloIds.length} de ${todosIds.length} ítems`;
         }
         const html = r.todosValidados ? relevoResumenHTML(r, titulo) : '';
         if (box.innerHTML !== html) box.innerHTML = html;
