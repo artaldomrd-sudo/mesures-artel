@@ -563,28 +563,6 @@
             <button id="btn-casas" class="side-btn" style="margin-top:6px; border:1.5px solid #7fb3e0;" onclick="activarUnidades()" title="Para obras con varias casas, villas o apartamentos: cada una tiene su pestaña, se copia una casa a otra y se verifica tarjeta por tarjeta. Si la obra es una sola, no toques esto.">🏘️ Esta obra tiene varias casas / apartamentos</button>
         </div>
 
-        <!-- Modal: casas / unidades de la obra -->
-        <div id="casas-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:none;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this) cerrarCasasModal()">
-          <div style="background:#fff;color:#222;border-radius:14px;max-width:520px;width:100%;max-height:92vh;overflow-y:auto;padding:22px;font-family:'Arimo',sans-serif;">
-            <h2 style="margin:0 0 4px;color:#0A3D62;font-size:19px;">🏘️ Casas / unidades de la obra</h2>
-            <p id="casas-modal-txt" style="margin:0 0 12px;font-size:13.5px;color:#5a6a78;line-height:1.4;"></p>
-            <div id="casas-modal-lista" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
-            <label style="display:block;font-size:11px;font-weight:bold;color:#0A3D62;margin-bottom:4px;">¿CÓMO SE LLAMAN?</label>
-            <input id="casas-modal-in" type="text" placeholder="C1-C9 · 101-110 · Villa A, Villa B" style="width:100%;border:1.5px solid #c9d6e2;border-radius:8px;padding:10px;font-size:16px;" oninput="casasModalPreview()">
-            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px;">
-              <button type="button" class="toggle-btn small" onclick="casasModalAtajo('C1-C9')">C1 a C9</button>
-              <button type="button" class="toggle-btn small" onclick="casasModalAtajo('Casa 1-Casa 6')">Casa 1 a Casa 6</button>
-              <button type="button" class="toggle-btn small" onclick="casasModalAtajo('101-110')">Apartamentos 101 a 110</button>
-              <button type="button" class="toggle-btn small" onclick="casasModalAtajo('Villa A, Villa B, Villa C')">Villa A, B, C</button>
-            </div>
-            <div id="casas-modal-prev" style="font-size:12.5px;color:#5a6a78;min-height:18px;margin-bottom:12px;"></div>
-            <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
-              <button type="button" onclick="cerrarCasasModal()" style="border:1px solid #c9d6e2;background:#fff;border-radius:8px;padding:10px 14px;font-size:14px;">Cancelar</button>
-              <button type="button" id="casas-modal-ok" onclick="confirmarUnidades()" style="border:none;background:#F5C400;color:#0A3D62;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:bold;">Crear las pestañas</button>
-            </div>
-          </div>
-        </div>
-
         <!-- Modal: Fusionar clientes/proyectos duplicados -->
         <div id="dedup-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:none;align-items:center;justify-content:center;padding:16px;">
           <div style="background:#fff;color:#222;border-radius:14px;max-width:600px;width:100%;max-height:92vh;overflow-y:auto;padding:22px;font-family:'Arimo',sans-serif;text-align:left;">
@@ -702,7 +680,7 @@
             <!-- Sello de versión: lo actualiza solo el hook pre-commit de git (.git/hooks/pre-commit) en cada
                  commit que toque index.html. Sirve para saber si un dispositivo (iPad, app del Dock) ya tiene
                  el código nuevo o sigue con uno viejo. -->
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 00:00</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 00:18</div>
         </div>
     </div>
     
@@ -4022,7 +4000,13 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function restoreData(data) {
         selIds.clear();
         unidadesObra = (data.header && Array.isArray(data.header.unidades)) ? data.header.unidades.slice() : []; if (unidadesObra.length < 2) unidadesObra = [];
-        unidadActiva = (data.header && data.header.unidadActiva) || unidadesObra[0] || ''; vistaTodas = false; casaVaciaManual = '';
+        // Autorreparación: si la lista de casas no viajó (p. ej. un guardado hecho por un cuaderno viejo que no la
+        // conocía) pero las tarjetas traen su casa, la lista se reconstruye desde ellas (caso Palmeras en el iPad, 2026-12-09).
+        if (!unidadesObra.length && data.cardsState) {
+            const vistas = []; Object.keys(data.cardsState).forEach(id => { const c = data.cardsState[id] && data.cardsState[id].casa; if (c && !vistas.includes(c)) vistas.push(c); });
+            if (vistas.length >= 2) unidadesObra = vistas.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        }
+        unidadActiva = (data.header && unidadesObra.includes(data.header.unidadActiva)) ? data.header.unidadActiva : (unidadesObra[0] || ''); vistaTodas = false; casaVaciaManual = '';
         setDocType(data.docType || 'COTIZACIÓN');
         cotizCli = Object.assign({ transporte: 0, instalacion: 0, itbisModo: 'incluido', itbisPct: 18, lineas: [] }, data.cotizCliente || {});
         if (data.header) {
@@ -5241,7 +5225,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const chips = r.tipologias.map(t => `<span class="rr-chip"><b>${t.items}</b> × ${esc(t.nombre)}${t.unidades !== t.items ? ` <span style="color:#667">(${t.unidades} ud.)</span>` : ''}</span>`).join('');
         const ser = r.series.length ? r.series.map(v => `<span class="rr-chip">${esc(v)}</span>`).join('') : '<span class="rr-chip" style="color:#667">—</span>';
         const pend = r.sinSerie ? `<span class="rr-pend">· ${r.sinSerie} ítem${r.sinSerie > 1 ? 's' : ''} sin serie elegida</span>` : '';
-        const casasOrden = (typeof unidadesObra !== 'undefined' && unidadesObra.length) ? unidadesObra : Object.keys(r.porCasa || {});
+        const casasOrden = (typeof unidadesObra !== 'undefined' && unidadesObra.length) ? unidadesObra : Object.keys(r.porCasa || {}).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
         const porCasa = r.porCasa ? `<div class="rr-row"><span class="rr-lbl">Por casa</span><span>${casasOrden.map(c => `<span class="rr-chip"><b>${esc(c)}</b> ${r.porCasa[c] || 0}</span>`).join('')}</span></div>` : '';
         const grupos = r.grupos ? `<div class="rr-row" style="flex-direction:column;align-items:stretch;gap:3px;"><span class="rr-lbl">Por tipología (todas las casas)</span>${r.grupos.map(g => `<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12.5px;"><b style="color:#c0392b;min-width:52px;">${g.n} ud.</b><span>${esc(g.nombre)}${g.espejada ? ' (espejada)' : ''} · ${esc(g.med)} mm</span><span style="color:#667;">${casasOrden.filter(c => g.casas[c]).map(c => esc(c) + (g.casas[c] > 1 ? '×' + g.casas[c] : '')).join(' · ')}</span></div>`).join('')}</div>` : '';
         return `<div class="rr-tit">Resumen del relevo</div>
@@ -13259,6 +13243,28 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     .cz-tot { max-width: 300px; margin: 14px 0 0 auto; } .cz-tot .row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13.5px; color: #556; }
     .cz-tot .row.grand { border-top: 2px solid var(--artal-blue); margin-top: 5px; padding-top: 8px; font-weight: bold; font-size: 18px; color: var(--artal-blue); }
 </style>
+        <!-- Modal: casas / unidades de la obra -->
+<div id="casas-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:none;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this) cerrarCasasModal()">
+  <div style="background:#fff;color:#222;border-radius:14px;max-width:520px;width:100%;max-height:92vh;overflow-y:auto;padding:22px;font-family:'Arimo',sans-serif;">
+    <h2 style="margin:0 0 4px;color:#0A3D62;font-size:19px;">🏘️ Casas / unidades de la obra</h2>
+    <p id="casas-modal-txt" style="margin:0 0 12px;font-size:13.5px;color:#5a6a78;line-height:1.4;"></p>
+    <div id="casas-modal-lista" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
+    <label style="display:block;font-size:11px;font-weight:bold;color:#0A3D62;margin-bottom:4px;">¿CÓMO SE LLAMAN?</label>
+    <input id="casas-modal-in" type="text" placeholder="C1-C9 · 101-110 · Villa A, Villa B" style="width:100%;border:1.5px solid #c9d6e2;border-radius:8px;padding:10px;font-size:16px;" oninput="casasModalPreview()">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px;">
+      <button type="button" class="toggle-btn small" onclick="casasModalAtajo('C1-C9')">C1 a C9</button>
+      <button type="button" class="toggle-btn small" onclick="casasModalAtajo('Casa 1-Casa 6')">Casa 1 a Casa 6</button>
+      <button type="button" class="toggle-btn small" onclick="casasModalAtajo('101-110')">Apartamentos 101 a 110</button>
+      <button type="button" class="toggle-btn small" onclick="casasModalAtajo('Villa A, Villa B, Villa C')">Villa A, B, C</button>
+    </div>
+    <div id="casas-modal-prev" style="font-size:12.5px;color:#5a6a78;min-height:18px;margin-bottom:12px;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+      <button type="button" onclick="cerrarCasasModal()" style="border:1px solid #c9d6e2;background:#fff;border-radius:8px;padding:10px 14px;font-size:14px;">Cancelar</button>
+      <button type="button" id="casas-modal-ok" onclick="confirmarUnidades()" style="border:none;background:#F5C400;color:#0A3D62;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:bold;">Crear las pestañas</button>
+    </div>
+  </div>
+</div>
+
 <div id="cotiz-cli-ov">
     <div class="cz-box">
         <div class="cz-head"><h2>💲 Cotización para cliente</h2><button class="x" onclick="closeCotizCliente()">×</button></div>

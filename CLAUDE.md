@@ -1914,7 +1914,13 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
 - `verify.mjs`: `parseUnidades` (5 casos) + resumen por casa (`CASAS OK`). Probado en navegador con Palmeras real: 16 → crear C1-C9 → C2
   vacía → copiar C1 espejada (16 copias, orientación invertida, badge, aviso) → candado quita la marca → «Todas verificadas» → PDF de C2
   (16 tarjetas con chip) → recarga conserva casas → quitar casas hasta 1 → cuaderno simple. La versión repartida (86 tarjetas, 133 ud.) se
-  generó con `scratchpad/palmeras` a partir de la ubicación; aplicarla al proyecto real en la nube queda a decisión de Dylan.
+  generó con `scratchpad/palmeras` a partir de la ubicación y se subió a la nube (OK de Dylan, versión previa guardada en `versiones`).
+- **Trampa real (iPad, mismo día)**: el iPad tenía el proyecto ABIERTO con el código viejo cuando llegó la versión repartida; aceptó el
+  `confirm` de «se actualizó en otro dispositivo», el código viejo la restauró (86 tarjetas planas) y `saveProgress` escribió el estado
+  en vivo SIN `header.unidades`; al recargar con el código nuevo seguía plano y el resumen listaba las casas en desorden. Arreglo:
+  `restoreData` **reconstruye la lista desde `state.casa` de las tarjetas** (orden natural) si `header.unidades` no viene, y el modal
+  `#casas-modal` vive al final del `<body>` (junto a `#cotiz-cli-ov`), no dentro de `#sidebar`. Regla general: todo dato nuevo de cabecera
+  debe poder derivarse de las tarjetas, porque un dispositivo con código viejo lo pierde al guardar.
 
 ## Hoja de campo de perfiles y accesorios (`hoja-campo.html`, 2026-12-09)
 
