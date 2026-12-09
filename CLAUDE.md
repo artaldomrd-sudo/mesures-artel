@@ -1979,6 +1979,9 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    catálogo llaman `agregarDesdeCatalogo(label, type, cat)` → `addItem` + scroll de `#main-canvas` hasta la tarjeta (bajo la barra de
    estado; repetido a 120 y 400 ms porque el dibujo ajusta su alto), contorno amarillo 1,6 s (`.recien-creada`) y foco en la referencia.
    `addItem` directo (restaurar, duplicar, fachada → ítem) no se desplaza.
+   **La marca «Medida: Fabricación / Cotización» va A LA VISTA** (Dylan: «es importante, le recuerda al usuario que esas medidas están
+   buenas para fabricar»): `insertarMarcaMedida` la inserta tras la ubicación como siempre (la primera versión la había metido en el
+   menú ⋯); en Fabricación se oculta sola (`body.doc-fab`) y en el PDF sale la opción activa.
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
