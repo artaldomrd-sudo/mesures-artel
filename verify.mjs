@@ -63,7 +63,7 @@ const ctx = { document, console, setTimeout, clearTimeout, Date, Math, JSON, par
 ctx.addEventListener = () => {}; ctx.matchMedia = () => ({ matches: false, addListener() {} });
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
+vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.relevoResumenCalc=relevoResumenCalc;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
 
 const types = ['cor2', 'cor3', 'cor4_cent', 'cor4_lat', 'cor6_cent', 'cor6_lat',
   'gal1', 'gal2_cent', 'gal2_lat', 'gal3_3v', 'gal4_2v', 'gal4_4v', 'gal6_3v',
@@ -348,5 +348,23 @@ try {
   try { const g = ctx.perfFachadaGrid({ cols: [{ w: 1900, rows: [{ h: 2400, celda: 'cor2', alu: 'E100' }] }, { w: 1000, rows: [{ h: 2400, celda: 'puerta', alu: 'P40 puerta', apertura: 'afuera_1', semifijo: 'si', semifijo_ancho: 400 }] }, { w: 1500, rows: [{ h: 1200, celda: 'osci', alu: 'P40 ventana' }, { h: 1200, celda: 'pf', alu: 'P40 ventana', panos: 2, union: 'T' }] }], fajaArriba: { h: 400, celda: 'proy', alu: 'P40 ventana' }, tubos: { sup: true, izq: true, der: true, entre: true, entreH: true, medida: '100 x 45' } }); if (!g.perfiles.length) throw new Error('fachada sin perfiles'); pOk++; } catch (e) { pFail++; console.error('  perfileria fachada_grid:', e.message); }
   console.log(`PERFILERIA OK: ${pOk} FAIL: ${pFail}`); if (pFail) fail += pFail;
 }
+// Resumen del relevo (2026-12-08): series/tipologías presentes + conteos, solo con todos los ítems validados
+try {
+  const r = ctx.relevoResumenCalc({
+    a: { type: 'cor2', categoria: 'corredera', label: 'Corredera 2 Hojas', tipo_aluminio: 'E100', cantidad: 2, locked: true },
+    b: { type: 'cor3', categoria: 'corredera', label: 'Corredera 3 Hojas', tipo_aluminio: 'E100', cantidad: 1, locked: true },
+    c: { type: 'door_abat', categoria: 'ventana', label: 'Puerta Abisagrada', cantidad: 1, locked: true, panoArriba: { fijacion: 'p40' } },
+    d: { type: 'gal2_lat', categoria: 'galandaje', label: 'Galandaje 2 Hojas (Lat)', tipo_aluminio: '', cantidad: 1, locked: true },
+    e: { type: 'fachada_grid', categoria: 'fachada_grid', label: 'Fachada Compuesta', cantidad: 1, locked: true, cols: [{ w: 2000, rows: [{ h: 2400, celda: 'cor2', alu: 'E200' }, { h: 400, celda: 'vacio', alu: 'E200' }] }], fajaArriba: { h: 400, celda: 'pf', alu: 'p40_ventana' } },
+    f: { type: 'ducha_facade', categoria: 'cerramiento', label: 'Vidrio de Ducha', cantidad: 3, locked: true },
+  });
+  const esperado = JSON.stringify({ items: 6, unidades: 9, series: ['E100', 'P40 puerta', 'P40 ventana', 'E200'], sinSerie: 1, todos: true, tip: 6, cor2: 2 });
+  const got = JSON.stringify({ items: r.items, unidades: r.unidades, series: r.series, sinSerie: r.sinSerie, todos: r.todosValidados, tip: r.tipologias.length, cor2: r.tipologias[0].unidades });
+  if (got !== esperado) throw new Error('resultado ' + got + ' ≠ ' + esperado);
+  const r2 = ctx.relevoResumenCalc({ a: { type: 'cor2', categoria: 'corredera', label: 'Corredera 2 Hojas', locked: false } });
+  if (r2.todosValidados || r2.items !== 1) throw new Error('sin validar debería quedar oculto');
+  if (ctx.relevoResumenCalc({}).todosValidados) throw new Error('hoja vacía no es «todo validado»');
+  console.log('RELEVO RESUMEN OK'); ok++;
+} catch (e) { fail++; console.error('  relevoResumenCalc:', e.message); }
 console.log(`RENDER OK: ${ok} FAIL: ${fail}`);
 process.exit(fail ? 1 : 0);

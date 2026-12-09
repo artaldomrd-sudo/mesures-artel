@@ -4605,6 +4605,23 @@ cliente, con un mensaje pre-establecido en español o francés que pueda copiar 
   `header.vidrio` (getAppJSON/restoreData/clear/heredar en nueva parte y nuevo proyecto del cliente)
   y la ficha lo muestra ("Vidrio: …"). Layout del encabezado: 6 columnas, área `vidrio` entre
   material y color (pantalla y `printing-sheets`).
+- **Casilla TIPO DE MATERIAL CANCELADA + RESUMEN DEL RELEVO al pie (Dylan 2026-12-08, tercera vuelta: «en una obra casi
+  nunca tenemos un solo tipo de material… mejor cancelamos esta casilla; al validar todos los ítems que se haga un listado
+  de las series y tipologías presentes en el relevo, y en pie de página un conteo por tipología y un conteo global»)**. El
+  encabezado queda Cliente / Vidrio / Color / Fechas (grid de 5 áreas en pantalla e impreso); `#header-material` sigue en el
+  DOM como `<input type="hidden">` y `refreshRelevoResumen()` lo rellena solo con las series presentes («E100, E200, P40
+  puerta») para que `header.material`, `orders.material` y la línea «Material:» de la ficha sigan con dato. `headerAluminio()`
+  ya no lee ninguna casilla: devuelve la serie de la ÚLTIMA corredera/galandaje de la hoja (default que se propaga a una
+  corredera nueva); `perfSerie` sin serie → «serie por definir». `triggerGlobalMaterial` y la entrada `material` de
+  `HEADER_OPCIONES` se borraron. **Bloque `#relevo-resumen`** (`.relevo-resumen`, antes de las notas del proyecto): visible
+  SOLO con ≥ 1 ítem y TODOS validados (`relevoResumenCalc(cardsState).todosValidados`); filas «Series / perfiles» (chips;
+  `relevoSeriesDe(st)`: `tipo_aluminio` de corredera/galandaje/plegable —vacío cuenta como «N ítems sin serie elegida» en
+  rojo—, `fijacion` del paño fijo y de los paños adosados, P40 ventana/puerta de las abisagradas, `alu` de celdas y fajas de la
+  fachada compuesta con el MISMO nombre que el ítem suelto, `mosqSerie`; ducha/baranda/cortina/lamas no aportan) y
+  «Tipologías» («1 × Corredera 2 Hojas (3 ud.)» por `label`, suma de `cantidad`) + «Total: 5 ítems · 7 unidades».
+  Se refresca al principio de `saveProgress` (cubre validar, borrar, restaurar, vaciar). PDF: `buildPrintSheets` lo pega en la
+  última hoja antes de las notas y las firmas, `reflowPrintSheets` lo lleva en la `cola`. En la ficha `?orderId=` se ve igual
+  (todo está validado). `verify.mjs`: `RELEVO RESUMEN OK` (6 ítems mixtos, 4 de 5 validados oculto, hoja vacía oculto).
 - **Encabezado con DESPLEGABLES: Material / Vidrio / Color (Dylan 2026-12-08: «en lugar de permitir escribir manualmente…
   un menú deslizante con todo lo que tenemos en memoria; solo seleccionar y se pone en todo por default»)**: `HEADER_OPCIONES`
   (material: series P92/E70/E100/E200/C400/E63/P40 ventana/P40 puerta/Titan; vidrio: las 9 del datalist; color: Blanco/Negro/
