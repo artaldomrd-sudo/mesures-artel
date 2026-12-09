@@ -1939,6 +1939,44 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   `localStorage.artal_sidebar_cerrado`; al plegar se llama `adaptDrawingToContent` de cada tarjeta). Oculto en `printing-sheets` y
   `readonly-view`; no se aplica con `?orderId=`.
 
+## Interfaz del cuaderno en 5 bloques (2026-12-09, maqueta validada por Dylan; capturas del Mac en modo oscuro)
+
+Rediseño de PANTALLA sin tocar datos ni plantillas: todos los ids, clases y `onclick` de antes siguen existiendo (getAppJSON,
+restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selección no cambiaron). Parche `scratchpad/patch_ui5.py`.
+1. **Menú lateral en tres bloques** (`#sidebar`: `.sb-top` proyecto → `.sb-cat` catálogo con scroll propio → `.sb-out` salidas):
+   arriba obra/cliente/Nº (`#sb-obra`, `#sb-cli`), «💾 Guardar proyecto» (amarillo = acción principal), `#saved-status-badge`,
+   nube, `#sel-bar`/`#sel-hint` y `<details id="sb-mas">` «Más del proyecto» con abrir/versiones/nueva parte/nueva versión/casas/
+   mover/copia/importar/hoja en blanco/eliminar. Catálogo: buscador `#cat-search` (`filtrarCatalogo`, busca en familia, nombre,
+   subtítulo y etiqueta), familias `<details class="fam">` (Correderas abierta por defecto) con **miniaturas reales**
+   (`thumbSVG(type)` = `renderSVG` de un estado mínimo `cardsState['__thumb']`, sin `<text>`, cacheado en `THUMB_CACHE`; se generan
+   al abrir la familia, `famToggle`; ducha/baranda/fachada compuesta llevan icono `THUMB_ICON`). Salidas en grilla 2×2: PDF (sigue
+   siendo el primer `.side-btn.pdf`, que `exportPDF` usa para su estado), «Enviar / Fábrica» (`toggleFabDestinos` despliega
+   `#fab-destinos` con los dos botones de destino + instalación; `setDocType` cambia el texto `#sb-fab-txt`), Cotización cliente,
+   Perfilería. El modal `#dedup-modal` salió del menú al final del body (junto a `#casas-modal`).
+2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
+   «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
+   badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
+   MUEVE a `#st-doc` al arrancar; `#doc-type-title` sigue en `.doc-type-bar`, oculta en pantalla y visible en `printing-sheets`).
+   `refreshStatusBar()` se llama desde `updateSavedStatusBadge`, `refreshIdProyUI`, `refreshRelevoResumen`, el `input` de las casillas
+   del encabezado y `resize`.
+3. **Tarjeta limpia**: `decorarTarjeta(id, card)` (al final de `addItem`, antes de `insertarMarcaMedida`) crea `.card-top` y mete ahí
+   `.drag-handle` (⋮⋮ gris), `.card-sel` (solo visible con `body.hay-seleccion` o `.seleccionada`), `.card-ref-row` (ref grande + tipo
+   + chip de casa) y `#lock-btn-id` que ahora dice **«✓ Validar» / «✓ Validada»** (clase `on`; `toggleLock` cambia texto y clase, ya
+   no colores inline; `LOCK_OPEN/CLOSED` quedan sin uso), más el botón `.card-more` «⋯» que abre `.card-menu` (`toggleCardMenu`):
+   Seleccionar, Duplicar (`duplicarTarjeta`: copia estado/selects/ubicación/notas, sin candado, debajo de la original), Pasar a otra
+   casa (solo con casas), la marca Medida (`insertarMarcaMedida` la inserta en el menú) y `.delete-card` «🗑 Eliminar tarjeta»
+   (`deleteCard` pide `confirm`). `.item-card.locked` lleva borde izquierdo verde. En el PDF `.card-menu` pasa a estático con sus
+   botones ocultos, así la marca «Medida» sale donde siempre; en `readonly-view` se ocultan `.card-top` y `.card-menu`.
+4. **Encabezado plegable**: `toggleHeader(plegar)` → `body.header-plegado` oculta `.project-header` y muestra `#header-linea`
+   («Cliente · Obra · Ubicación · Vidrio · Acabado · Tel. · Nº» + «✎ Editar»); `restoreData` pliega, Hoja en blanco / Nueva parte
+   despliegan, y nunca se pliega sin cliente y obra. En impresión el encabezado se fuerza visible (`display:grid !important`).
+5. **Color**: `html { color-scheme: light }` y `color` explícito en `button/input/select/textarea` (las capturas de Dylan en el Mac
+   en modo oscuro mostraban casillas negras y textos invisibles en la maqueta). Amarillo = acción principal, blanco/azul = salidas,
+   fantasma = secundario, rojo solo dentro de «⋯», verde = validado/guardado.
+Probado con Palmeras (86 tarjetas, 9 casas) a 1024 × 768 en esquema oscuro y a 820 × 1180 (iPad): menú ⋯, validar, duplicar,
+eliminar con confirm, selección, buscador y miniaturas, plegar menú, encabezado, FABRICACIÓN, `buildPrintSheets` + teardown (DOM
+idéntico), ficha de solo lectura. `verify.mjs` en verde (RENDER OK: 359).
+
 ## Hoja de campo de perfiles y accesorios (`hoja-campo.html`, 2026-12-09)
 
 Página suelta en la raíz (misma Pages que el cuaderno: `…/mesures-artel/hoja-campo.html`), sin Firebase ni dependencias, para que
