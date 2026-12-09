@@ -1886,6 +1886,36 @@ hoja_principal, cor_interior, gal_install/sheetrock, pleg_*, cerr_*, penetracion
 1 columna PF (2 paños a tope) + faja → quitar la faja deja Paño Fijo p40 con panos/union; muro + corredera → borrar la corredera
 deja la fachada (muro no se convierte).
 
+## Casas / unidades de la obra: una pestaña por casa (2026-12-09, maqueta validada por Dylan)
+
+Obras con varias casas, villas o apartamentos (caso real: Gregory — Las Palmeras de coson, 9 casas, 133 unidades, que Dylan había
+codificado en la ubicación «C1-C2-C5…» / «C1x3-C2x3»). Decisión de diseño (Dylan: «no veo necesidad de cargar el cuaderno siempre»):
+**NO hay «tipo de cuaderno»**; la función no existe hasta que se necesita, como la barra de pestañas de Safari. Sin unidades (o con una
+sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA OBRA» del script clásico (antes de `addItem`).
+- **Entrada única**: botón lateral «🏘️ Esta obra tiene varias casas / apartamentos» (`#btn-casas` → `activarUnidades`): modal con
+  «¿Cómo se llaman?» (`parseUnidades`: «C1-C9», «101-110», «Casa 1 a Casa 6», «Villa A, Villa B»; atajos) → `confirmarUnidades`: lo ya
+  medido pasa a la primera casa. Con casas, el mismo botón dice «Casas de la obra: N · gestionar» (agregar / quitar con ✕).
+- **Datos**: `header.unidades[]` + `header.unidadActiva` (getAppJSON/restoreData; se vacían en Hoja en blanco y Nueva parte) y
+  `state.casa` por tarjeta (`casaDe(id)`: sin campo = primera casa). `state.copiaDe` = «C1» / «C1 (espejada)» mientras la copia no esté
+  verificada; cerrar el candado la borra (`toggleLock`). Si quedan < 2 unidades (`quitarUnidad`) todo vuelve a simple (se borran `casa`/`copiaDe`).
+- **UI** (`refreshCasasUI`, llamado desde addItem/deleteCard/toggleLock/restoreData/limpiezas): `#casas-bar` sticky (`flex: none`
+  obligatorio: `#main-canvas` es flex column y un scroll container encoge a 10 px) con una pestaña por casa (unidades, ✓ verificada o
+  nº «por verificar» en naranja), «+ Casa» (`agregarCasaRapida`), «Todas» (`verTodasCasas`: una fila por casa con sus refs y «Abrir»),
+  «☑ Solo Cn» (`marcarCasa`: usa la selección ☑ de siempre → PDF / fábrica / perfilería solo con esa casa; `casaDeSeleccion` pone «(C2)» en
+  el nombre del PDF) y ⚙︎. Las tarjetas de otras casas llevan `.casa-oculta` (display none; en `printing-sheets` vuelven a block), chip azul
+  con la casa junto al tipo (`.casa-chip`, también en el PDF) y las copias sin verificar borde naranja + `.copia-badge`. **Casa vacía**
+  (`#casa-vacia`): «📋 Copiar la C1» / «🔁 Copiar la C1 espejada» (`copiarCasa(desde, espejo)`: clona estado + ref/ubicación/notas/selects,
+  sin candado; espejo invierte `orientacion`, `cor_interior`, `hoja_principal`, `esquinaLado`; el CAD libre no se copia) / «✏️ Empezar vacía»
+  (`empezarCasaVacia`); con la casa abierta y copias pendientes, aviso amarillo `#casa-pend-hint` con «✓ Todas verificadas» (`verificarCasa`).
+  El lienzo que se desplaza es `#main-canvas`, por eso `casasScrollTop()` y no `window.scrollTo`.
+- **Resumen del relevo** (`relevoResumenCalc`): con casas agrega `porCasa` (unidades por casa) y `grupos` (misma tipología + medida +
+  orientación + vidrio + acabado en varias casas → «31 ud. Oscilobatiente 600 × 700 · C1×3 · C4×5…», lo que recibe fábrica) y oculta la fila
+  «Tipologías» genérica; «Total: 133 unidades · 9 casas». Sin casas no cambia (`porCasa: null`).
+- `verify.mjs`: `parseUnidades` (5 casos) + resumen por casa (`CASAS OK`). Probado en navegador con Palmeras real: 16 → crear C1-C9 → C2
+  vacía → copiar C1 espejada (16 copias, orientación invertida, badge, aviso) → candado quita la marca → «Todas verificadas» → PDF de C2
+  (16 tarjetas con chip) → recarga conserva casas → quitar casas hasta 1 → cuaderno simple. La versión repartida (86 tarjetas, 133 ud.) se
+  generó con `scratchpad/palmeras` a partir de la ubicación; aplicarla al proyecto real en la nube queda a decisión de Dylan.
+
 ## Hoja de campo de perfiles y accesorios (`hoja-campo.html`, 2026-12-09)
 
 Página suelta en la raíz (misma Pages que el cuaderno: `…/mesures-artel/hoja-campo.html`), sin Firebase ni dependencias, para que

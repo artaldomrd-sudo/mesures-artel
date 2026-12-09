@@ -63,7 +63,7 @@ const ctx = { document, console, setTimeout, clearTimeout, Date, Math, JSON, par
 ctx.addEventListener = () => {}; ctx.matchMedia = () => ({ matches: false, addListener() {} });
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.relevoResumenCalc=relevoResumenCalc;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
+vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.relevoResumenCalc=relevoResumenCalc;globalThis.parseUnidades=parseUnidades;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
 
 const types = ['cor2', 'cor3', 'cor4_cent', 'cor4_lat', 'cor6_cent', 'cor6_lat',
   'gal1', 'gal2_cent', 'gal2_lat', 'gal3_3v', 'gal4_2v', 'gal4_4v', 'gal6_3v',
@@ -365,6 +365,18 @@ try {
   if (r2.todosValidados || r2.items !== 1) throw new Error('sin validar debería quedar oculto');
   if (ctx.relevoResumenCalc({}).todosValidados) throw new Error('hoja vacía no es «todo validado»');
   console.log('RELEVO RESUMEN OK'); ok++;
+  // Casas / unidades (2026-12-09): nombres por rango y agrupado por tipología
+  const pu = ctx.parseUnidades;
+  const casos = [['C1-C9', 9, 'C1', 'C9'], ['101-110', 10, '101', '110'], ['Casa 1 a Casa 3', 3, 'Casa 1', 'Casa 3'], ['Villa A, Villa B, Villa A', 2, 'Villa A', 'Villa B'], ['01-03', 3, '01', '03']];
+  for (const [txt, n, a, z] of casos) { const r = pu(txt); if (r.length !== n || r[0] !== a || r[r.length - 1] !== z) throw new Error('parseUnidades(' + txt + ') → ' + JSON.stringify(r)); }
+  const rc = ctx.relevoResumenCalc({
+    a: { type: 'win_ob', categoria: 'ventana', label: 'Oscilobatiente (OB)', ancho: 600, alto: 700, cantidad: 3, locked: true, casa: 'C1', orientacion: 'I' },
+    b: { type: 'win_ob', categoria: 'ventana', label: 'Oscilobatiente (OB)', ancho: 600, alto: 700, cantidad: 5, locked: true, casa: 'C4', orientacion: 'I' },
+    c: { type: 'cor2', categoria: 'corredera', label: 'Corredera 2 Hojas', ancho: 1140, alto: 890, cantidad: 1, locked: true, casa: 'C1', tipo_aluminio: 'E70' },
+  });
+  if (!rc.porCasa || rc.porCasa.C1 !== 4 || rc.porCasa.C4 !== 5 || rc.grupos.length !== 2 || rc.grupos[0].n !== 8 || rc.grupos[0].casas.C4 !== 5) throw new Error('resumen por casa ' + JSON.stringify({ porCasa: rc.porCasa, g: rc.grupos }));
+  if (ctx.relevoResumenCalc({ a: { type: 'cor2', categoria: 'corredera', label: 'x', locked: true } }).porCasa !== null) throw new Error('sin casas no debe haber porCasa');
+  console.log('CASAS OK'); ok++;
 } catch (e) { fail++; console.error('  relevoResumenCalc:', e.message); }
 console.log(`RENDER OK: ${ok} FAIL: ${fail}`);
 process.exit(fail ? 1 : 0);
