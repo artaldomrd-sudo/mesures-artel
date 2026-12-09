@@ -641,7 +641,7 @@
             <!-- Sello de versión: lo actualiza solo el hook pre-commit de git (.git/hooks/pre-commit) en cada
                  commit que toque index.html. Sirve para saber si un dispositivo (iPad, app del Dock) ya tiene
                  el código nuevo o sigue con uno viejo. -->
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-08 22:10</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-08 22:23</div>
         </div>
     </div>
     
@@ -1397,7 +1397,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
 
     // Guardado real del proyecto. `borrarSimilar` (opcional): nombre de un proyecto parecido a
     // corregir/eliminar (cuando el usuario eligió "corregir el nombre" en el diálogo de arriba).
-    function finalizarGuardadoProyecto(projects, cliKey, obraKey, borrarSimilar, silencioso) {
+    async function finalizarGuardadoProyecto(projects, cliKey, obraKey, borrarSimilar, silencioso) {
         // Si ya existe un proyecto guardado con ese cliente+nombre Y esta hoja no es la que se
         // abrió/guardó como ese proyecto en esta sesión, un "Guardar" lo reemplazaría en silencio.
         const targetKey = (cliKey + '|' + obraKey).toLowerCase();
@@ -1418,8 +1418,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         openedProjectKey = targetKey; openedProjectCli = cliKey; openedProjectObra = obraKey;
         if (window.syncClienteObra) window.syncClienteObra(cliKey, obraKey);
         _lastContentSig = contentSigOf(jsonData); _lastChangeTs = jsonData.header._syncUpdatedAt || Date.now();
-        if (window.syncProjectToCloud) window.syncProjectToCloud(cliKey, obraKey, jsonData);
-        if (window.saveProjectVersionToCloud) window.saveProjectVersionToCloud(cliKey, obraKey, jsonData, 'guardado manual', true);
+        // Subida a la nube con resultado (la versión del historial la fuerza el propio sync como «guardado manual»).
+        const subida = window.syncProjectToCloud ? window.syncProjectToCloud(cliKey, obraKey, jsonData, { motivoVersion: 'guardado manual', forzarVersion: true }) : Promise.resolve({ ok: false, motivo: 'sin conexión con la nube' });
 
         updateClientList();
         document.getElementById('select-cliente').value = cliKey;
@@ -1431,7 +1431,11 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         updateSavedStatusBadge();
 
         if (silencioso) return;   // "Nueva versión del proyecto": se sigue trabajando en la hoja recién guardada
-        alert(` Proyecto "${obraKey}" del cliente "${cliKey}" guardado en la memoria.`);
+        // Esperar la respuesta de la nube (máx. ~8 s) para decir la verdad: «subido» o «solo en este dispositivo y por qué».
+        let r = { ok: false, motivo: 'sin respuesta de la nube' };
+        try { r = (await subida) || r; } catch (e) { r = { ok: false, motivo: String(e && e.message || e) }; }
+        if (r.ok) alert(`✓ Proyecto "${obraKey}" del cliente "${cliKey}" guardado en este dispositivo y en la nube.`);
+        else alert(`⚠️ Proyecto "${obraKey}" del cliente "${cliKey}" guardado SOLO en este dispositivo.\n\nNo subió a la nube: ${r.motivo}.\n\n${r.pendiente ? 'Queda en espera y se subirá solo cuando se pueda (el aviso amarillo del menú lateral desaparece al subir). Si cambias de dispositivo antes, usa «Exportar archivo».' : 'Si cambias de dispositivo, usa «Exportar archivo».'}`);
 
         // Ofrecer dejar la hoja en blanco (pregunta, no automático) para el próximo proyecto.
         if (confirm('¿Dejar la hoja en blanco para el próximo proyecto?')) {
@@ -11641,7 +11645,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
 <script type="module">
     import { db, auth, googleProvider } from './ops/firebase-config.js';
     import { collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, query, where, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
-    import { signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js';
+    import { signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js';
     // Inicio de sesión con Google que ENTIENDE la verificación en 2 pasos (usuario 2026-10-13, iPad: "No se pudo
     // iniciar sesión con Google: auth/multi-factor-auth-required"): las cuentas admin tienen 2FA (ops/mfa.js); si
     // Firebase pide el segundo factor se muestra la misma ventana del Panel para el código de 6 dígitos. Lo usan
@@ -11725,8 +11729,37 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         return id;
     }
 
-    async function syncProjectToCloud(cliente, obra, jsonData) {
-        if (!auth.currentUser || !cliente || !obra) return;
+    // Subida a la nube CON RESULTADO (Dylan 2026-12-08, caso «Las palmeras de coson» tomado en el iPad: guardó, el aviso dijo
+    // «guardado en la memoria» y la nube se quedó con la versión del 5/12). Antes la subida era «dispara y olvida» con el error
+    // solo en consola. Ahora devuelve { ok, motivo, pendiente } y lo que no sube queda en una COLA local
+    // (localStorage.artal_sync_pendientes) que se reintenta sola al volver la sesión, la señal o cada minuto; el menú lateral
+    // avisa en amarillo mientras haya algo sin subir y el aviso de «Guardar proyecto» dice si subió o no y por qué.
+    const SYNC_TIMEOUT_MS = 8000;
+    const nube = { total: null, bloqueo: '', ultimoError: '' };
+    function syncPendientes() { try { return JSON.parse(localStorage.getItem('artal_sync_pendientes') || '{}') || {}; } catch (_) { return {}; } }
+    function syncPendienteSet(cliente, obra, motivo) {
+        const p = syncPendientes(); p[cliente + '|' + obra] = { cliente, obra, motivo, ts: Date.now() };
+        try { localStorage.setItem('artal_sync_pendientes', JSON.stringify(p)); } catch (_) { }
+        pintarEstadoNube(auth.currentUser);
+    }
+    function syncPendienteQuitar(cliente, obra) {
+        const p = syncPendientes(); if (!(cliente + '|' + obra in p)) return;
+        delete p[cliente + '|' + obra];
+        try { localStorage.setItem('artal_sync_pendientes', JSON.stringify(p)); } catch (_) { }
+        pintarEstadoNube(auth.currentUser);
+    }
+    function motivoHumano(e) {
+        const code = (e && e.code) || '';
+        if (/permission-denied/.test(code)) return `la cuenta ${auth.currentUser && auth.currentUser.email || ''} no tiene permiso para escribir en la nube (¿está dada de baja en el Panel?)`;
+        if (/unavailable|network|deadline/.test(code) || /timeout/.test(String(e && e.message))) return 'sin conexión con la nube';
+        if (/unauthenticated/.test(code)) return 'la sesión caducó: vuelve a iniciar sesión';
+        return (e && (e.code || e.message)) ? String(e.code || e.message) : 'error desconocido';
+    }
+    async function syncProjectToCloud(cliente, obra, jsonData, opts) {
+        opts = opts || {};
+        if (!cliente || !obra) return { ok: false, motivo: 'sin cliente u obra' };
+        if (!auth.currentUser) { syncPendienteSet(cliente, obra, 'sin sesión'); return { ok: false, pendiente: true, motivo: 'no hay sesión iniciada (botón «☁️ Iniciar sesión» del menú lateral)' }; }
+        if (nube.bloqueo) { syncPendienteSet(cliente, obra, 'cuenta sin acceso'); return { ok: false, pendiente: true, motivo: nube.bloqueo }; }
         try {
             const payload = {
                 cliente: String(cliente).trim(), obra: String(obra).trim(),
@@ -11739,12 +11772,53 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             // Límite de Firestore: 1 MiB por documento. Un proyecto muy grande se queda solo
             // local (el guardado local ya se hizo antes de llegar acá, no se ve afectado).
             const size = new Blob([JSON.stringify(payload)]).size;
-            if (size > 900 * 1024) { console.warn('Proyecto muy grande para sincronizar a la nube (queda solo local):', size); return; }
-            await setDoc(doc(db, 'proyectosGuardados', proyectoDocId(cliente, obra)), payload);
-            saveProjectVersionToCloud(cliente, obra, jsonData, 'autoguardado');   // historial (con límite de frecuencia)
-        } catch (e) { console.error('syncProjectToCloud falló (guardado local no se ve afectado):', e); }
+            if (size > 900 * 1024) { console.warn('Proyecto muy grande para sincronizar a la nube (queda solo local):', size); syncPendienteQuitar(cliente, obra); return { ok: false, motivo: `el proyecto pesa ${(size / 1048576).toFixed(1)} MB y la nube admite 0,9 MB (quita fotos o divídelo en partes)` }; }
+            // Con la caché persistente, setDoc sin señal se queda esperando: tope de tiempo → queda pendiente (el SDK y la cola lo reintentan).
+            let timer;
+            const espera = new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), SYNC_TIMEOUT_MS); });
+            try { await Promise.race([setDoc(doc(db, 'proyectosGuardados', proyectoDocId(cliente, obra)), payload), espera]); }
+            finally { clearTimeout(timer); }
+            syncPendienteQuitar(cliente, obra);
+            nube.ultimoError = '';
+            saveProjectVersionToCloud(cliente, obra, jsonData, opts.motivoVersion || 'autoguardado', !!opts.forzarVersion);   // historial (con límite de frecuencia)
+            return { ok: true };
+        } catch (e) {
+            console.error('syncProjectToCloud falló (guardado local no se ve afectado):', e);
+            const motivo = motivoHumano(e);
+            nube.ultimoError = motivo;
+            if (/permission-denied/.test((e && e.code) || '')) nube.bloqueo = motivo;
+            syncPendienteSet(cliente, obra, motivo);
+            return { ok: false, pendiente: true, motivo };
+        }
     }
     window.syncProjectToCloud = syncProjectToCloud;
+    // Reintenta lo que quedó sin subir con la copia LOCAL más reciente de cada proyecto (getProjects del script clásico).
+    let reintentando = false;
+    async function reintentarSyncPendientes(manual) {
+        if (reintentando || !auth.currentUser) return;
+        const p = syncPendientes(); const claves = Object.keys(p); if (!claves.length) return;
+        reintentando = true;
+        try {
+            if (manual) nube.bloqueo = '';   // el usuario pide probar de nuevo (p. ej. tras cambiar de cuenta)
+            const projects = (typeof getProjects === 'function') ? getProjects() : {};
+            for (const k of claves) {
+                const { cliente, obra } = p[k];
+                const data = projects[cliente] && projects[cliente][obra];
+                if (!data) { syncPendienteQuitar(cliente, obra); continue; }   // ya no existe aquí: nada que subir
+                const r = await syncProjectToCloud(cliente, obra, data);
+                if (!r.ok && nube.bloqueo) break;   // sin permiso: no insistir con los demás
+            }
+        } finally { reintentando = false; pintarEstadoNube(auth.currentUser); }
+    }
+    window.reintentarSyncPendientes = reintentarSyncPendientes;
+    window.addEventListener('online', () => { reintentarSyncPendientes(); });
+    setInterval(() => { if (Object.keys(syncPendientes()).length) reintentarSyncPendientes(); }, 60000);
+    async function cambiarCuentaNube() {
+        try { await signOut(auth); } catch (_) { }
+        nube.bloqueo = ''; nube.total = null;
+        entrarParaNube();
+    }
+    window.cambiarCuentaNube = cambiarCuentaNube;
 
     // Historial de versiones: proyectosGuardados/{id}/versiones/{updatedAt}. Se guarda una versión
     // con cada cambio real (máx. una cada 3 min por proyecto, salvo `force`: guardado manual,
@@ -11826,20 +11900,22 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 if (d && d.jsonData) items.push({ cliente: d.cliente, obra: d.obra, jsonData: d.jsonData });
             });
             nubeProyectosRecibidos += items.length;
+            nube.total = snap.size; nube.bloqueo = '';
             const e = document.getElementById('nube-estado');
-            if (e && auth.currentUser) { e.style.color = ''; e.textContent = items.length > 20 ? `☁️ Cargando ${items.length} proyectos de la nube…` : `☁️ ${snap.size} proyecto${snap.size === 1 ? '' : 's'} en la nube · ${auth.currentUser.email || ''}`; }
+            if (e && auth.currentUser && items.length > 20) { e.style.color = ''; e.textContent = `☁️ Cargando ${items.length} proyectos de la nube…`; } else pintarEstadoNube(auth.currentUser);
             // Fuera del callback (setTimeout) para que la pantalla se pinte antes del trabajo pesado; un solo
             // merge por lote (ver mergeCloudProjects) en vez de reescribir el almacenamiento por cada proyecto.
             setTimeout(() => {
                 try { if (window.mergeCloudProjects) window.mergeCloudProjects(items); else if (window.mergeCloudProject) items.forEach(it => window.mergeCloudProject(it.cliente, it.obra, it.jsonData)); }
                 catch (err) { console.error('mergeCloudProjects', err); }
                 if (window.updateClientList) window.updateClientList();
-                if (e && auth.currentUser && !/⚠️/.test(e.textContent)) e.textContent = `☁️ ${snap.size} proyecto${snap.size === 1 ? '' : 's'} en la nube · ${auth.currentUser.email || ''}`;
+                if (!/⚠️/.test((e && e.textContent) || '')) pintarEstadoNube(auth.currentUser);
+                reintentarSyncPendientes();   // con la nube leída, sube lo que quedó pendiente en este dispositivo
             }, 30);
         }, (err) => {
             console.error('startFsProjectsListener falló (revisar permisos/reglas de Firestore):', err);
-            const e = document.getElementById('nube-estado');
-            if (e) { e.style.display = ''; e.style.color = '#f3b2a8'; e.textContent = 'No se pudieron leer los proyectos de la nube: ' + ((err && err.code) || 'sin permiso'); }
+            nube.bloqueo = /permission-denied/.test((err && err.code) || '') ? `la cuenta ${auth.currentUser && auth.currentUser.email || ''} no tiene acceso a la nube (¿está dada de baja en el Panel?)` : ('no se pudieron leer los proyectos de la nube: ' + ((err && err.code) || 'sin permiso'));
+            pintarEstadoNube(auth.currentUser);
         });
     }
 
@@ -11862,14 +11938,24 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function pintarEstadoNube(user) {
         const b = document.getElementById('btn-nube-sesion'), e = document.getElementById('nube-estado');
         if (!b || !e) return;
+        const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+        const pend = Object.values(syncPendientes());
+        const lista = pend.slice(0, 3).map(p => `${p.cliente} — ${p.obra}`).join(' · ') + (pend.length > 3 ? ` · y ${pend.length - 3} más` : '');
+        const pendHtml = pend.length ? `<div style="color:#ffd166; font-size:12px; margin-top:4px;">⚠️ ${pend.length} proyecto${pend.length > 1 ? 's' : ''} guardado${pend.length > 1 ? 's' : ''} en este dispositivo pero SIN subir a la nube:<br>${esc(lista)}${user ? ` · <a href="#" onclick="window.reintentarSyncPendientes(true); return false;" style="color:#ffd166; text-decoration:underline;">reintentar ahora</a>` : ''}</div>` : '';
+        e.style.display = '';
         if (user) {
             b.style.display = 'none';
-            e.style.display = '';
-            e.textContent = '☁️ Proyectos sincronizados con la nube · ' + (user.email || '');
+            if (nube.bloqueo) {
+                e.style.color = '#f3b2a8';
+                e.innerHTML = `⚠️ ${esc(nube.bloqueo)}. Nada se sube ni se baja con esta cuenta.<br><a href="#" onclick="window.cambiarCuentaNube(); return false;" style="color:#fff; text-decoration:underline;">Cambiar de cuenta</a>${pendHtml}`;
+            } else {
+                e.style.color = '';
+                e.innerHTML = esc(nube.total === null ? '☁️ Proyectos sincronizados con la nube · ' + (user.email || '') : `☁️ ${nube.total} proyecto${nube.total === 1 ? '' : 's'} en la nube · ${user.email || ''}`) + pendHtml;
+            }
         } else {
             b.style.display = 'block';
-            e.style.display = '';
-            e.textContent = 'Sin sesión: solo se ven los proyectos guardados en este dispositivo.';
+            e.style.color = '';
+            e.innerHTML = 'Sin sesión: solo se ven los proyectos guardados en este dispositivo.' + pendHtml;
         }
     }
     window.pintarEstadoNube = pintarEstadoNube;
@@ -11900,7 +11986,16 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const rol = snap.exists() ? snap.data().rol : null;
                 const roles = Array.isArray(rol) ? rol : [rol];
                 window.esAdminCuaderno = roles.includes('admin');
-            } catch (e) { window.esAdminCuaderno = false; }
+                // Cuenta sin ficha en el Panel o dada de baja (activo:false): las reglas de Firestore rechazan TODO en silencio.
+                if (!snap.exists()) nube.bloqueo = `la cuenta ${user.email} no está registrada en el Panel`;
+                else if (snap.data().activo === false) nube.bloqueo = `la cuenta ${user.email} está dada de baja en el Panel`;
+                else nube.bloqueo = '';
+            } catch (e) {
+                window.esAdminCuaderno = false;
+                if (/permission-denied/.test((e && e.code) || '')) nube.bloqueo = `la cuenta ${user.email} no tiene acceso al Panel`;
+            }
+            pintarEstadoNube(user);
+            if (!nube.bloqueo) reintentarSyncPendientes();
         } else {
             window.esAdminCuaderno = false;
         }
