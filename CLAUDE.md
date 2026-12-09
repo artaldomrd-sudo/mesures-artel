@@ -1886,6 +1886,32 @@ hoja_principal, cor_interior, gal_install/sheetrock, pleg_*, cerr_*, penetracion
 1 columna PF (2 paños a tope) + faja → quitar la faja deja Paño Fijo p40 con panos/union; muro + corredera → borrar la corredera
 deja la fachada (muro no se convierte).
 
+## Adicionales dentro del relevo (2026-12-09, maqueta validada por Dylan; «botón pequeño, no se usa todos los días»)
+
+Caso: el relevo ya se validó y se envió; el cliente pide algo más. En vez de otra hoja, una **tanda** dentro del mismo relevo con su
+chip, su Nº para proveedor (sufijo `-A1`, decisión de Dylan) y sus propias salidas. Bloque «ADICIONALES» del script clásico (antes de
+`casaDeSeleccion`). Datos: `header.tandas = [{n, nombre, fecha, idProveedor, enviadoEl, destino}]`, `header.tandaActiva` (0 = original)
+y `state.tanda` por tarjeta (0/ausente = original); `refreshTandasUI` reconstruye la lista desde las tarjetas si la cabecera la perdió.
+- **Entrada**: enlace `#sb-adic` bajo «Seleccionar todas» en el bloque del proyecto, visible solo con alguna tarjeta validada o alguna
+  tanda creada: «➕ Adicional al relevo» (`crearAdicional`: crea «Adicional n» con fecha y la deja activa) / «➕ Agregando al Adicional 1 ·
+  volver al original» (`setTandaActiva(0)`) / «· seguir en Adicional 1». El título del catálogo dice «AGREGAR ÍTEM → casa C1 · Adicional 1»
+  (`refreshStatusBar`). `addItem` asigna `tanda = tandaActiva` a las tarjetas nuevas del catálogo (no a restauradas ni duplicadas).
+- **Vista**: chip naranja `.tanda-chip` «A1» en `.card-ref-row` (tocarlo = `moverTarjetaTanda`, también en el menú ⋯ «↕ Original /
+  adicional»); en `#item-list` (rejilla) `refreshTandasUI` inserta `.tanda-sep` «RELEVO ORIGINAL · n tarjetas · ud · PRY» antes de la
+  primera tarjeta original y una `.tanda-bar` (grid-column 1/-1) antes de la primera tarjeta de cada tanda (al final si está vacía:
+  «sin tarjetas todavía» + ✕ `quitarTanda`), con «creado · n tarjetas · ud», estado «por enviar» / «enviado a X el … · PRY-…-A1», «☐ Solo
+  este adicional» (`seleccionarTanda` = selección ☑ de la tanda, como «Solo esta casa») y ✎ (`renombrarTanda`). Barras y separador se
+  ocultan en `printing-sheets` y `readonly-view`; el arrastre y `getAppJSON` solo miran `.item-card`. Se refresca en `saveProgress` y
+  `selRefresh`.
+- **Salidas con la tanda seleccionada** (`tandaDeSeleccion()` = la selección es exactamente una tanda): `buildPdfTitle` «… (Adicional 1)»;
+  `idProyectoOperacion()` = `tandaIdProveedor(n)` = Nº del proyecto + `-A{n}` (lo guarda en la tanda); perfilería usa ese Nº; `enviarOrden`
+  manda `obra = «Obra · Adicional 1»` (pedido APARTE: la búsqueda de pedidos abiertos por cliente+obra no encuentra el original),
+  `idProyecto`/`header.idProveedor` = el `-A1`, `header.adicional = {n, nombre, fecha}`, y al terminar `marcarTandaEnviada(n, destino)`.
+- **Resumen del relevo**: fila «Original / adicionales» (`porTanda` en `relevoResumenCalc`) con tarjetas, ud y envío de cada tanda.
+- Sin tandas el cuaderno no cambia. Pendiente del área sistema: mostrar el pedido «· Adicional 1» enlazado al original en el Panel
+  (hoy Historial lo agrupa por `mismaObra`). Probado en navegador con Palmeras: crear, agregar OB + corredera (chips A1, barra antes de
+  la primera), «Solo este adicional» (2 ☑, título del PDF, Nº -A1), volver al original, marcar enviado, guardar/restaurar, print build.
+
 ## Casas / unidades de la obra: una pestaña por casa (2026-12-09, maqueta validada por Dylan)
 
 Obras con varias casas, villas o apartamentos (caso real: Gregory — Las Palmeras de coson, 9 casas, 133 unidades, que Dylan había
