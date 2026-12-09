@@ -1886,6 +1886,20 @@ hoja_principal, cor_interior, gal_install/sheetrock, pleg_*, cerr_*, penetracion
 1 columna PF (2 paños a tope) + faja → quitar la faja deja Paño Fijo p40 con panos/union; muro + corredera → borrar la corredera
 deja la fachada (muro no se convierte).
 
+## Hoja de campo de perfiles y accesorios (`hoja-campo.html`, 2026-12-09)
+
+Página suelta en la raíz (misma Pages que el cuaderno: `…/mesures-artel/hoja-campo.html`), sin Firebase ni dependencias, para que
+Dylan mida EN OBRA los componentes reales de cada tipo de ventana y cruzarlos con las fórmulas del proveedor
+(`artal-formulas-corte-correderas-proveedor`) antes de construir el cuadro de fórmulas y las hojas de corte (fábrica enero 2027).
+Se genera con `scratchpad/hoja-campo/build.mjs` (dibujos = `renderSVG` del cuaderno por tipo, incrustados). Flujo: obra → tocar
+el tipo (`TIPOS`: cor2, cor3, gal2_lat, gal2_cent, win_ob, win_abat, door_abat, fachada_din, win_proy, pleg, otro; cada uno con
+serie por defecto, nº de hojas posibles, perfiles y accesorios prellenados) → 1 marco A/H, nº hojas, cruce, hoja medida; 2 tabla de
+perfiles (nombre, ref. en la barra, ancho visible, largo de corte, ángulo 45/90, cantidad por unidad); 3 vidrio real; 4 mosquitera;
+5 accesorios (cantidad + ref.); 6 notas y nº de fotos. `calcs()` muestra en vivo la FÓRMULA observada («hoja ancho = A/2 −11 · hoja
+alto = H −70 · vidrio = hoja −89»; probado: con 1800×1200 y hoja 889×1130 salen exactamente las de E70 del proveedor). Autoguardado
+en `localStorage.artal_hoja_campo_v1` en cada tecla; «Otra igual» duplica el registro con medidas en blanco; salida: «Copiar texto»
+(`texto()`, legible para pegar en el chat), «⬇ JSON», «Compartir» (`navigator.share` con archivo) e imprimir. No toca `index.html`.
+
 ## Perfilería y accesorios — resumen para cotizar al proveedor (2026-11-01, primer paso de la fábrica propia)
 
 Dylan: la fábrica interna propia arranca a inicios de 2027 y ALUCUFEL pasa a secundario; el módulo de producción (barras,
