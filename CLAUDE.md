@@ -1981,6 +1981,10 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   `restoreData` **reconstruye la lista desde `state.casa` de las tarjetas** (orden natural) si `header.unidades` no viene, y el modal
   `#casas-modal` vive al final del `<body>` (junto a `#cotiz-cli-ov`), no dentro de `#sidebar`. Regla general: todo dato nuevo de cabecera
   debe poder derivarse de las tarjetas, porque un dispositivo con código viejo lo pierde al guardar.
+- **El resumen del PDF completo decía «Casa C1» (Dylan 2026-12-09, con captura)**: el autoguardado (cada 8 s) llama
+  `refreshRelevoResumen()` sin argumento y, con una casa abierta, reescribía la caja —ya dentro de las hojas— a mitad de un PDF largo.
+  `relevoResumenFijo` (= `idsOperacion()` mientras dura `exportPDF`, `null` en el `finally`) fija el alcance: toda llamada sin argumento
+  resume lo que va en ese PDF. Regla general: lo que pinta el autoguardado no puede depender de la casa abierta mientras hay hojas armadas.
 - **Casas v2: una sola regla para las salidas (Dylan 2026-12-09, maqueta v2 «créalo así y después te iré diciendo qué modificar»)**.
   Las salidas viven SOLO en «Salidas». Con casas y sin ☑ manual, cada salida pregunta el alcance con `alcanceSalida(tipo)` (overlay
   `.alc-ov`, Promise → `'casa'` | `'obra'` | `'porCasa'` | `null`): «Solo la casa abierta: Casa C4» (no sale en «Resumen de la obra»),

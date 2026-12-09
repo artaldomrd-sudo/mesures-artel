@@ -830,7 +830,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 19:06</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 19:18</div>
         </div>
     </div>
 
@@ -1336,6 +1336,7 @@
         if (!validateAllCards(idsOperacion())) { if (desmarcarCasa) selNinguno(); return false; }
         // Regenerar TODOS los resúmenes para que el PDF muestre siempre el resumen (no los menús)
         Object.keys(cardsState).forEach(id => { try { generateSummary(id); } catch (e) { } });
+        relevoResumenFijo = idsOperacion();
         try { refreshRelevoResumen(idsOperacion()); } catch (e) { }   // el resumen del PDF cubre exactamente lo que va en la hoja (toda la obra o las casas / ítems marcados)
         buildPrintSheets();
 
@@ -1520,6 +1521,7 @@
             drawingReplacements.forEach(({ svg, img }) => { img.remove(); svg.style.display = ''; });
             notasVacias.forEach(t => { t.style.display = ''; });
             teardownPrintSheets();
+            relevoResumenFijo = null;
             try { refreshRelevoResumen(); } catch (e) { }
             if (btn) { btn.disabled = false; btn.innerHTML = originalBtnHtml; }
             if (desmarcarCasa) selNinguno();
@@ -5650,10 +5652,15 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Sin argumento decide solo: con casas, el resumen es de la casa ABIERTA (o de las casas marcadas con ☑; en «Todas», la obra
     // entera). Con una lista de ids (PDF / envío) resume exactamente esos. Dylan 2026-12-09: «cuando se seleccione una villa el
     // resumen debe ser únicamente de la villa; si se seleccionan varias, aparecen varias».
+    // Mientras se genera un PDF, el resumen queda FIJADO al alcance de ese PDF: el autoguardado (cada 8 s) llama
+    // refreshRelevoResumen() sin argumento y, con una casa abierta, reescribía la caja —ya dentro de las hojas— con
+    // «Resumen · Casa C1» en mitad de un PDF de toda la obra (Dylan 2026-12-09, con captura).
+    let relevoResumenFijo = null;
     function refreshRelevoResumen(soloIds) {
         if (typeof document === 'undefined') return;
         const box = document.getElementById('relevo-resumen'), mat = document.getElementById('header-material');
         if (!box) return;
+        if (soloIds === undefined && relevoResumenFijo) soloIds = relevoResumenFijo;
         const rTodo = relevoResumenCalc(cardsState);
         if (mat) { const txt = rTodo.series.join(', '); if (mat.value !== txt) mat.value = txt; }
         const todosIds = Object.keys(cardsState);
