@@ -1968,6 +1968,9 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    detrás del panel en la segunda columna) y `abrirEditorFachada` coloca la tarjeta DEBAJO de la barra de estado + pestañas de casas
    (`colocar()`, repetido a 80 y 450 ms porque los demás dibujos se reajustan al ancho nuevo); un `ResizeObserver` sobre `#status-bar`
    mantiene `--st-h` cuando la barra se dobla en dos filas.
+   **Cuarta vuelta (video del iPad)**: las pestañas de casas (`#casas-bar`) ya NO son sticky: quedan en lo alto de la página y se van
+   con el contenido («cuando bajo es para ver el contenido; para cambiar de villa subo»); solo la barra de estado queda fija. Cada fila
+   del catálogo lleva un «+» (`.btn-cat::after`): no hay botón «Agregar ítem» aparte, el tipo ES el botón.
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
