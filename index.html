@@ -650,6 +650,11 @@
             body.printing-sheets .print-sheet.last { page-break-after: auto; break-after: auto; }
         }
         body.printing-sheets .print-head { margin-bottom: 6mm; }
+        /* PDF de una obra con casas: cada casa arranca en hoja nueva con su cabecera (Dylan 2026-12-09, cotización de Palmeras) */
+        body.printing-sheets .print-casa-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; border-left: 5px solid var(--primary-blue); background: #eef4f9; border-radius: 0 8px 8px 0; padding: 5px 12px; margin: 0 0 4mm; font-family: 'Arimo', sans-serif; }
+        body.printing-sheets .print-casa-head b { font-size: 16px; color: var(--primary-blue); }
+        body.printing-sheets .print-casa-head span { font-size: 10.5px; color: #4a5a68; }
+        body.printing-sheets .print-casa-head .pch-obra { margin-left: auto; font-size: 10px; color: #7f8c8d; }
         /* min-height del grid (NO del .print-sheet) para repartir las 2 filas en toda la
            página, con margen de seguridad amplio (~30-40mm) frente a los 297mm de la hoja:
            evita volver a acercarse al límite exacto que causaba el bug de páginas en blanco. */
@@ -766,7 +771,7 @@
             </div>
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 18:17</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 18:35</div>
         </div>
     </div>
 
@@ -1105,16 +1110,22 @@
         if (!mainCanvas || !itemList) return;
 
         const soloSel = selActiva();
-        const cards = Array.from(itemList.children).filter(c => c.classList.contains('item-card') && (!soloSel || selIds.has(c.id.replace('card-', ''))));
+        // obra/cliente se leen AHORA: el encabezado (con sus casillas) se mueve a #print-area antes de pegarse al body
+        printCasaMeta = { obra: (document.getElementById('header-obra') || {}).value || '', cli: (document.getElementById('header-cliente') || {}).value || '' };
+        let cards = Array.from(itemList.children).filter(c => c.classList.contains('item-card') && (!soloSel || selIds.has(c.id.replace('card-', ''))));
         printMoved = { mainCanvas, itemList, mainOrder: Array.from(mainCanvas.childNodes), listOrder: Array.from(itemList.childNodes) };
+        // Obra con casas y tarjetas de más de una casa: se agrupan por casa (orden de las pestañas) y cada casa
+        // arranca en hoja nueva con su cabecera. Con una sola casa en el PDF (☑ Solo esta casa) no cambia nada.
+        if (printCasaDe(cards).varias) { const ord = c => Math.max(0, unidadesObra.indexOf(casaDe(c.id.replace('card-', '')))); cards = cards.map((c, i) => [c, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map(x => x[0]); }
+        const casaPrint = printCasaDe(cards).de;
 
-        // Agrupar en hojas de 4 "slots" (una tarjeta panorámica ocupa 2)
+        // Agrupar en hojas de 4 "slots" (una tarjeta panorámica ocupa 2); una casa nueva corta la hoja
         const sheets = [];
-        let cur = [], slots = 0;
+        let cur = [], slots = 0, casaCur = null;
         cards.forEach(c => {
-            const w = c.classList.contains('panoramic') ? 2 : 1;
-            if (slots + w > 4 && cur.length) { sheets.push(cur); cur = []; slots = 0; }
-            cur.push(c); slots += w;
+            const w = c.classList.contains('panoramic') ? 2 : 1, cs = casaPrint(c);
+            if (((slots + w > 4) || (casaCur !== null && cs !== casaCur)) && cur.length) { sheets.push(cur); cur = []; slots = 0; }
+            cur.push(c); slots += w; casaCur = cs;
         });
         if (cur.length) sheets.push(cur);
         if (!sheets.length) sheets.push([]);
@@ -1131,6 +1142,8 @@
                 if (header) hd.appendChild(header);
                 sheet.appendChild(hd);
             }
+            const cs0 = group.length ? casaPrint(group[0]) : '';
+            if (cs0 && (idx === 0 || casaPrint(sheets[idx - 1][0]) !== cs0)) sheet.appendChild(printCasaHead(cs0, cards));
             const grid = document.createElement('div'); grid.className = 'sheet-grid';
             // Si la hoja tiene 1 o 2 ítems (no panorámicos), se agrandan y centran en vez de
             // quedar chicos y amontonados como si faltaran los otros del 2x2.
@@ -1151,6 +1164,21 @@
         document.body.appendChild(area);
         document.body.classList.add('printing-sheets');
     }
+    // Casa de cada tarjeta para el PDF: '' si la obra no tiene casas o todas las tarjetas del PDF son de la misma.
+    function printCasaDe(cards) {
+        let varias = false;
+        try { if (casasActivas()) { const set = new Set(cards.map(c => casaDe(c.id.replace('card-', '')))); varias = set.size > 1; } } catch (_) { }
+        return { varias, de: c => varias ? casaDe(c.id.replace('card-', '')) : '' };
+    }
+    let printCasaMeta = { obra: '', cli: '' };
+    function printCasaHead(casa, cards) {
+        const ids = cards.filter(c => casaDe(c.id.replace('card-', '')) === casa).map(c => c.id.replace('card-', ''));
+        const ud = ids.reduce((a, id) => a + (parseInt((cardsState[id] || {}).cantidad, 10) || 1), 0);
+        const obra = printCasaMeta.obra.trim(), cli = printCasaMeta.cli.trim();
+        const d = document.createElement('div'); d.className = 'print-casa-head'; d.dataset.casa = casa;
+        d.innerHTML = `<b>🏠 ${escHtmlCasa(typeof nombreCasa === 'function' ? nombreCasa(casa) : casa)}</b><span>${ids.length} tarjeta${ids.length === 1 ? '' : 's'} · ${ud} ud.</span><span class="pch-obra">${escHtmlCasa([obra, cli].filter(Boolean).join(' · '))}</span>`;
+        return d;
+    }
     // Paginación por ALTURA MEDIDA (auditoría 2026-10-29): 4 tarjetas por hoja era fijo, y como
     // exportPDF recorta la imagen a 297 mm (`Math.min(pageH, …)`), una hoja con resúmenes largos
     // (fachada compuesta, ducha con accesorios…) perdía el final de las tarjetas de abajo sin aviso.
@@ -1160,6 +1188,9 @@
         const area = document.getElementById('print-area'); if (!area) return;
         const cards = Array.from(area.querySelectorAll('.sheet-grid > .item-card'));
         const head = area.querySelector('.print-head');
+        const casaPrint = printCasaDe(cards).de;
+        const casaHeads = {}; area.querySelectorAll('.print-casa-head').forEach(h => { casaHeads[h.dataset.casa] = h; });
+        let casaPrev = null;
         const cola = ['#relevo-resumen', '#notas-proyecto-box', '.signature-section'].map(q => area.querySelector(q)).filter(Boolean);
         const limit = area.querySelector('.print-sheet').offsetWidth * 297 / 210 - 2;   // 297 mm en px de esta hoja
         const slots = c => c.classList.contains('panoramic') ? 2 : 1;
@@ -1178,9 +1209,12 @@
         while (i < cards.length || primera) {
             const sheet = document.createElement('div'); sheet.className = 'print-sheet';
             if (primera && head) sheet.appendChild(head);
+            const casaHoja = i < cards.length ? casaPrint(cards[i]) : '';
+            if (casaHoja && casaHoja !== casaPrev) sheet.appendChild(casaHeads[casaHoja] || (casaHeads[casaHoja] = printCasaHead(casaHoja, cards)));
+            casaPrev = casaHoja;
             const grid = document.createElement('div'); grid.className = 'sheet-grid'; sheet.appendChild(grid);
             area.appendChild(sheet);
-            let max = 0, sl = 0; while (i + max < cards.length && sl + slots(cards[i + max]) <= 4) { sl += slots(cards[i + max]); max++; }
+            let max = 0, sl = 0; while (i + max < cards.length && sl + slots(cards[i + max]) <= 4 && casaPrint(cards[i + max]) === casaHoja) { sl += slots(cards[i + max]); max++; }
             let puestas = 0;
             for (let n = max; n >= 1; n--) {
                 const ultima = i + n >= cards.length;
@@ -5641,8 +5675,10 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function casasActivas() { return unidadesObra.length >= 2; }
     function casaDe(id) { const st = cardsState[id] || {}; return st.casa || unidadesObra[0] || ''; }
     function cardsDeCasa(c) {
-        const list = document.getElementById('item-list'); if (!list) return [];
-        return Array.from(list.children).filter(el => el.classList && el.classList.contains('item-card')).map(el => el.id.replace('card-', '')).filter(id => cardsState[id] && casaDe(id) === c);
+        // Tarjetas en orden de pantalla; durante el PDF viven en #print-area (el nombre del archivo se calcula con las hojas armadas).
+        const ids = Array.from(document.querySelectorAll('#item-list .item-card, #print-area .item-card')).map(el => el.id.replace('card-', ''));
+        Object.keys(cardsState).forEach(id => { if (!ids.includes(id)) ids.push(id); });
+        return ids.filter(id => cardsState[id] && casaDe(id) === c);
     }
     function unidadesCasa(c) { return cardsDeCasa(c).reduce((a, id) => a + (parseInt(cardsState[id].cantidad, 10) || 1), 0); }
     // «C1-C9», «101-110», «Casa 1 a Casa 6», «Villa A, Villa B» → lista de nombres (sin repetidos).

@@ -1947,6 +1947,14 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   `restoreData` **reconstruye la lista desde `state.casa` de las tarjetas** (orden natural) si `header.unidades` no viene, y el modal
   `#casas-modal` vive al final del `<body>` (junto a `#cotiz-cli-ov`), no dentro de `#sidebar`. Regla general: todo dato nuevo de cabecera
   debe poder derivarse de las tarjetas, porque un dispositivo con código viejo lo pierde al guardar.
+- **PDF completo de una obra con casas (Dylan 2026-12-09: «el encabezado en la primera página y después un encabezado cada vez que
+  son las tarjetas de una casa nueva»)**: sin ☑ el PDF lleva TODAS las casas; `buildPrintSheets` ordena las tarjetas por casa (orden
+  de las pestañas), corta la hoja al cambiar de casa y pone `printCasaHead` («🏠 Casa C2 · 11 tarjetas · 16 ud. · obra · cliente»,
+  `.print-casa-head`) en la primera hoja de cada casa; `reflowPrintSheets` respeta el corte (`casaPrint`) y repone la cabecera
+  (`casaHeads`). `printCasaDe(cards)` devuelve `''` si el PDF solo tiene una casa (☑ Solo esta casa) → nada cambia. `printCasaMeta`
+  se lee ANTES de mover el encabezado a `#print-area` (dentro ya no existe por id). `cardsDeCasa` busca también en `#print-area`
+  (el nombre del archivo «(C3)» se calcula con las hojas armadas). Probado: Palmeras 86 tarjetas → 28 hojas, 9 cabeceras, ninguna
+  hoja desborda; «Solo esta casa» → 5 hojas sin cabecera.
 - **v2 tras el video del iPad (Dylan, misma noche: «la base está buena, hay que aportar muchas mejoras»)**: la barra tiene dos zonas,
   `.casas-tabs` (pestañas desplazables, la activa se trae a la vista) y `.casas-fijos` (+ Casa · Todas · ⚙︎ siempre visibles; en el iPad
   «Todas» y el ⚙︎ quedaban cortados); debajo la **cabecera de la casa abierta** `#casa-head` («🏠 Casa C4 · 6 tarjetas · 13 ud. · ✓ verificada
