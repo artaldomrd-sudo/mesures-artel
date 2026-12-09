@@ -1953,6 +1953,13 @@ restoreData, exportPDF, buildReadonlyView, injectChecklist, arrastre y selecció
    siendo el primer `.side-btn.pdf`, que `exportPDF` usa para su estado), «Enviar / Fábrica» (`toggleFabDestinos` despliega
    `#fab-destinos` con los dos botones de destino + instalación; `setDocType` cambia el texto `#sb-fab-txt`), Cotización cliente,
    Perfilería. El modal `#dedup-modal` salió del menú al final del body (junto a `#casas-modal`).
+   **Segunda vuelta (capturas de Dylan en Mac e iPad: «demasiadas informaciones, ese menú está muy mal construido»)**: el bloque del
+   proyecto queda en obra + cliente/Nº, «💾 Guardar proyecto», fila «📂 Abrir | 🧾 Nueva» (`toggleAbrir` despliega `#sb-abrir` con los
+   selects cliente/proyecto y «Abrir proyecto»; `loadProject` lo pliega), una línea `.sb-estado` con `#saved-status-badge` («✓ Guardado»,
+   sin la obra) y `#nube-estado` recortado a 2 líneas (toca para desplegar, `.abierto`), `#sel-hint` = enlace «☑ Seleccionar todas las
+   tarjetas», y «Más del proyecto» con el resto. El botón de plegar ya NO es fijo sobre el borde (`#sidebar-toggle` oculto; tapaba el
+   nombre de la obra): es «‹» (`.st-fold`) dentro de la barra de estado y «☰ Menú» cuando está plegado. La referencia de una tarjeta
+   validada se ve azul sin caja gris. Salidas nunca pisa el catálogo (`.sb-cat` se encoge y recorta; el menú hace scroll si no cabe).
 2. **Barra de estado** `#status-bar` (sticky arriba de `#main-canvas`; `--st-h` fija el `top` de `#casas-bar` para que no se pisen):
    «☰ Menú» (solo con `body.sidebar-cerrado`, sustituye a `#sidebar-toggle`), obra, Nº, guardado (punto verde/gris, copia del
    badge), `#st-tot` «133 ud. · 86 tarjetas · 9 casas» y el selector COTIZACIÓN/FABRICACIÓN (el `.doc-type-toggle` de siempre se
