@@ -1236,9 +1236,15 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   apilados y faja superior de chapa × lado × vista (RENDER OK: 466). Probado en navegador: pop-up, dibujo y resumen.
 - **EDITOR v2 «construir sobre el plano» (Dylan 2026-12-10, maqueta validada: «fase 1 validada, vista de afuera, las cinco
   plantillas, construye»; captura del iPad: «mira cómo está construido esto, no tiene sentido… un cliente que compre el cuaderno no lo
-  entenderá»)**. El pop-up lateral de siempre queda como **«⚙️ Modo avanzado»** (`abrirEditorFachada`, sin cambios); la vía normal
-  es el editor EN LA TARJETA, debajo del dibujo real (`#fed-${id}`, botón «✏️ Construir la fachada», clase `fed-btn-abrir`, oculto
-  mientras se edita). Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
+  entenderá»)**. El pop-up lateral de siempre queda como **«⚙️ Avanzado»** (`abrirEditorFachada`, botón en la cabecera del panel y
+  enlace «Más opciones» de cada parte, `fedAvanzado`); la vía normal es el editor v2, que vive en el MISMO panel de la derecha
+  (`#fachada-editor.fed-drawer`, cabecera azul con ref/ubicación, «⚙️ Avanzado», «Listo ✓», cuerpo `#fed-${id}`) mientras la tarjeta
+  con el dibujo real queda a la izquierda, a la vista (Dylan 2026-12-10, segunda vuelta: «donde están las casillas no se ve la fachada,
+  no se sabe qué se está haciendo; antes se abría al lado derecho, hagamos lo mismo» — la primera versión iba debajo del dibujo).
+  `drawerFachadaMontar(id, ov)` es el montaje común de los dos paneles (estrecha el lienzo, coloca la tarjeta arriba, bloquea el
+  scroll y, con menos de 1200 px, pliega el menú lateral mientras dura la edición: en el iPad la fachada quedaba en ~120 px); en
+  pantallas < 780 px el drawer v2 es una hoja inferior de 56 vh. `cerrarEditorFachada` cierra el v2 si es el que está abierto.
+  Botón de la tarjeta «✏️ Construir la fachada» (`fed-btn-abrir`, oculto mientras se edita). Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
   (`cols/rows/span+fus/fajaArriba/fajaAbajo/tubos`): nada de lo que consume la fachada cambia y lo guardado se abre igual.
   - **Capa táctil**: con `fedIs(uid)` (la tarjeta en edición, `FED_ON`), `renderFachadaGrid` agrega al final `<g class="fed-hits">`
     con rects invisibles: `data-k="cell"` (ci/ri ORIGINALES: con vista de adentro usa `gridOrigIdx`/`_ci`), `vdiv` (línea entre

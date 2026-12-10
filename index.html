@@ -311,8 +311,16 @@
         .item-card.grid-card.panoramic { grid-column: 1 / -1; width: 100%; }
         .item-card.grid-card .drawing-area { min-height: 300px; }
         /* Fachada compuesta v2: editor en la tarjeta, sobre el plano (2026-12-10) */
-        .fed { display: none; }
-        .fed.on { display: block; margin: 4px 0 10px; border: 1.5px solid #cfd9e3; border-radius: 12px; background: #f6f8fb; padding: 10px 12px; font-size: 13px; }
+        .fed-drawer { position: fixed; top: 0; right: 0; width: min(430px, 94vw); height: 100vh; background: #fff; box-shadow: -8px 0 30px -10px rgba(0,0,0,.35); z-index: 9998; display: flex; flex-direction: column; font-family: Arimo; }
+        .fed-dh { display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: var(--artal-blue); color: #fff; }
+        .fed-dh > div { flex: 1; }
+        .fed-dh b { font-size: 15px; }
+        .fed-dref { font-size: 12.5px; color: var(--artal-yellow); font-weight: bold; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fed-dadv { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; cursor: pointer; font-family: Arimo; white-space: nowrap; }
+        .fed-dlisto { background: var(--artal-yellow); color: #12314B; border: none; border-radius: 8px; padding: 8px 14px; font-weight: bold; cursor: pointer; font-family: Arimo; white-space: nowrap; }
+        .fed-db { padding: 12px 14px 30px; overflow: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+        @media (max-width: 779px) { .fed-drawer { top: auto; bottom: 0; width: 100vw; height: 56vh; box-shadow: 0 -8px 30px -10px rgba(0,0,0,.35); border-radius: 14px 14px 0 0; } }
+        .fed { display: block; font-size: 13px; }
         .fed-top { display: flex; flex-direction: column; gap: 6px; }
         .fed-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 3px 0; }
         .fed-row > b { font-size: 11.5px; color: #5c6b7a; font-weight: normal; margin-right: 2px; }
@@ -912,7 +920,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 14:48</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 15:14</div>
         </div>
     </div>
 
@@ -7074,7 +7082,6 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 <input type="text" placeholder="Ubicación (ej: Fachada frontal)" style="border:none; border-bottom:1px solid #eee; outline:none; font-size:13px; padding-bottom:4px; width:100%; color:var(--artal-blue);">
 
                 <div class="drawing-area" id="schematic-${id}">${renderSVG(id)}</div>
-                <div class="fed hide-on-lock" id="fed-${id}"></div>
 
                 <div class="summary-box show-on-lock" id="summary-${id}"></div>
 
@@ -11725,25 +11732,38 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         opts = opts || {};
         const st = cardsState[id]; if (!st || st.categoria !== 'fachada_grid') return;
         if (st.locked) { alert('La fachada está validada. Quita la validación para editarla.'); return; }
-        if (FED_ON !== null && !fedIs(id)) fedCerrar(FED_ON);
-        try { cerrarEditorFachada(); } catch (_) { }
+        try { cerrarEditorFachada(); } catch (_) { }   // cierra el v2 de otra tarjeta o el modo avanzado
         FED_ON = id; FED_SEL[id] = opts.plantillas ? { k: 'plantillas' } : null;
         const card = document.getElementById('card-' + id); if (card) card.classList.add('fed-editing');
+        const ov = document.createElement('div');
+        ov.id = 'fachada-editor'; ov.className = 'fed-drawer';
+        const ref = (() => { try { return czRefUbiTxt(id); } catch (_) { return ''; } })();
+        ov.innerHTML = `
+            <div class="fed-dh">
+                <div style="min-width:0;"><b>🧩 Fachada compuesta</b>${ref ? `<div class="fed-dref">${ref}</div>` : '<div class="fed-dref" style="color:#cbd5df;font-weight:normal;">sin referencia ni ubicación todavía</div>'}</div>
+                <button type="button" class="fed-dadv" onclick="fedAvanzado(${id})" title="El panel de siempre, con todas las opciones (esquina en L, tubos uno a uno, fajas por tramo…)">⚙️ Avanzado</button>
+                <button type="button" class="fed-dlisto" onclick="fedCerrar(${id})">Listo ✓</button>
+            </div>
+            <div class="fed-db"><div id="fed-${id}" class="fed on"></div></div>`;
+        drawerFachadaMontar(id, ov);
         fedRefresh(id);
         fedBind(id);
-        setTimeout(() => { try { const el = document.getElementById('schematic-' + id); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_) { } }, 60);
     }
     function fedCerrar(id) {
-        id = id || FED_ON; if (!id) return;
+        if (id === undefined || id === null) id = FED_ON; if (id === null || id === undefined) return;
         const st = cardsState[id];
         if (st) fedLimpiarNuevo(st);
         if (fedIs(id)) FED_ON = null; FED_SEL[id] = null;
         const card = document.getElementById('card-' + id); if (card) card.classList.remove('fed-editing');
-        const box = document.getElementById('fed-' + id); if (box) { box.innerHTML = ''; box.classList.remove('on'); }
-        gridDraw(id);
-        if (st && st.locked) generateSummary(id);
+        const o = document.getElementById('fachada-editor'); if (o && o.classList.contains('fed-drawer')) o.remove();
+        document.body.classList.remove('fachada-editor-open');
+        if (_drawerPlegoMenu) { _drawerPlegoMenu = false; toggleSidebar(false); }
+        const mc = document.getElementById('main-canvas'); if (mc) { mc.style.paddingRight = ''; mc.style.overflowY = ''; }
+        try { refreshStatusBar(); } catch (_) { }
+        if (st) { gridDraw(id); if (st.locked) generateSummary(id); }
         saveProgress();
     }
+    window.fedAvanzado = id => { fedCerrar(id); abrirEditorFachada(id); };
     function fedLimpiarNuevo(st) { (st.cols || []).forEach(c => (c.rows || []).forEach(r => { delete r._nuevo; })); ['fajaArriba', 'fajaAbajo'].forEach(k => { if (st[k]) delete st[k]._nuevo; }); }
     window.fedAbrir = fedAbrir; window.fedCerrar = fedCerrar;
     function fedTestOn(id) { FED_ON = id; }   // solo para verify.mjs (FED_ON es `let`, no se ve desde fuera del script)
@@ -11779,9 +11799,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             <div class="fed-row"><b>Hueco</b><input type="number" class="fed-in" value="${totalW}" onchange="fedHueco(${id}, this.value, null)" title="Ancho total del hueco (mm)"> × <input type="number" class="fed-in" value="${totalH}" onchange="fedHueco(${id}, null, this.value)" title="Alto total (mm)"> mm
                 ${fedChip(false, `fedSel(${id}, {k:'plantillas'})`, '⟲ Plantillas')}
                 ${fedChip(st.vistaGrid === 'adentro', `gridSetVista(${id}, '${st.vistaGrid === 'adentro' ? 'afuera' : 'adentro'}'); fedRefresh(${id})`, '👁 Vista: ' + (st.vistaGrid === 'adentro' ? 'de adentro' : 'de afuera'), 'El dibujo se espeja; los lados se describen siempre vistos de afuera')}
-                <span class="fed-sp"></span>
-                <button type="button" class="fed-chip" onclick="abrirEditorFachada(${id})" title="El panel lateral de siempre, con todas las opciones (esquina en L, tubos uno a uno, fajas por tramo…)">⚙️ Modo avanzado</button>
-                <button type="button" class="fed-listo" onclick="fedCerrar(${id})">✓ Listo</button></div>
+            </div>
             <div class="fed-row"><b>Vidrio</b>${[['templado|10mm', 'Templado 10'], ['templado|12mm', 'Templado 12'], ['laminado|4+4', 'Laminado 4+4'], ['laminado|5+5', 'Laminado 5+5']].map(([v, l]) => { const [vd, es] = v.split('|'); return fedChip(st.vidrio === vd && st.espesor === es, `fedGlobal(${id}, 'vidrio', '${v}')`, l); }).join('')}${fedChip(!st.vidrio, `fedGlobal(${id}, 'vidrio', '|')`, 'Sin definir')}
                 <b>Color</b>${[['blanco', 'Blanco'], ['negro', 'Negro'], ['natural', 'Natural'], ['grafito', 'Grafito'], ['madera', 'Madera']].map(([v, l]) => fedChip((st.color_perfil || 'natural') === v, `fedGlobal(${id}, 'color', '${v}')`, l)).join('')}${['blanco', 'negro', 'natural', 'grafito', 'madera'].includes(st.color_perfil || 'natural') ? '' : fedChip(true, '', esc(st.color_perfil))}
                 ${hayCor ? `<b>Serie correderas</b>${['P92', 'E70', 'E100', 'E200'].map(v => fedChip(serieDe(c => gridCorN(c) || gridGal(c)) === v, `fedGlobal(${id}, 'serieCor', '${v}')`, v)).join('')}` : ''}
@@ -11814,7 +11832,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             h += `<div class="fed-row"><b>Dividir</b><button type="button" class="fed-tile fed-tile-b" onclick="fedDividir(${id}, 'v')">⬌ A lo ancho<small>izquierda / derecha</small></button><button type="button" class="fed-tile fed-tile-b" onclick="fedDividir(${id}, 'h')">⬍ A lo alto<small>arriba / abajo</small></button>${puedeDer ? `<button type="button" class="fed-link" onclick="fedUnir(${id}, 'der')">Unir con la de la derecha</button>` : ''}${puedeAbajo ? `<button type="button" class="fed-link" onclick="fedUnir(${id}, 'abajo')">Unir con la de abajo</button>` : ''}</div>`;
             h += `<div class="fed-row"><b>Esto es…</b></div><div class="fed-tiles">${FED_FAMS.map(([f, l]) => `<div class="fed-tile ${fam === f ? 'on' : ''}" onclick="fedPonerEl(${id}, '${f}')">${fedPicto(f, col)}<span>${l}</span></div>`).join('')}</div>`;
             if (!r._nuevo) h += fedDetallesHtml(id, st, r, sel.ci, sel.ri, wMm, hMm);
-            h += `<div class="fed-row"><button type="button" class="fed-link" onclick="abrirEditorFachada(${id})">⋯ Más opciones de esta parte (modo avanzado)</button></div>`;
+            h += `<div class="fed-row"><button type="button" class="fed-link" onclick="fedAvanzado(${id})">⋯ Más opciones de esta parte (modo avanzado)</button></div>`;
             return h;
         }
         if (sel.k === 'vdiv') {
@@ -12015,8 +12033,16 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             <div style="padding:14px;overflow:auto;flex:1;">
                 <div id="grid-builder-${id}">${renderGridBuilder(id)}</div>
             </div>`;
+        drawerFachadaMontar(id, ov);
+    };
+    // Montaje común de los dos paneles de la fachada (v2 «construir sobre el plano» y modo avanzado): el drawer a la derecha,
+    // el lienzo se estrecha y la tarjeta editada se coloca arriba, a la vista, con el scroll bloqueado (Dylan 2026-12-10: «donde
+    // están las casillas para crear la fachada no se ve la fachada, entonces no se sabe qué se está haciendo»).
+    let _drawerPlegoMenu = false;
+    function drawerFachadaMontar(id, ov) {
         document.body.appendChild(ov);
         document.body.classList.add('fachada-editor-open');
+        if (window.innerWidth < 1200 && !document.body.classList.contains('sidebar-cerrado')) { toggleSidebar(true); _drawerPlegoMenu = true; }   // iPad: sin plegar el menú la fachada quedaba en ~120 px
         // Estrecha el lienzo el ancho real del drawer (+ un aire) para que la tarjeta no quede
         // tapada — solo en pantallas anchas; en un móvil el drawer ocupa casi todo y no tiene sentido.
         const mc = document.getElementById('main-canvas');
@@ -12040,10 +12066,12 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         // página suba/baje mientras se trabaja, lo que confundía). Se restaura al cerrar el pop-up.
         setTimeout(colocar, 80);
         setTimeout(() => { colocar(); if (mc) mc.style.overflowY = 'hidden'; }, 450);
-    };
+    }
     window.cerrarEditorFachada = function () {
+        if (typeof FED_ON !== 'undefined' && FED_ON !== null) { fedCerrar(FED_ON); return; }   // el panel abierto es el v2
         const o = document.getElementById('fachada-editor'); if (o) o.remove();
         document.body.classList.remove('fachada-editor-open');
+        if (_drawerPlegoMenu) { _drawerPlegoMenu = false; toggleSidebar(false); }
         const mc = document.getElementById('main-canvas'); if (mc) { mc.style.paddingRight = ''; mc.style.overflowY = ''; }
         try { refreshStatusBar(); } catch (_) { }
     };
