@@ -1505,7 +1505,7 @@ bloque «Baranda v2» junto a `despieceTramo` + `renderBaranda2D` + `renderBaran
 nuevos = pared en los extremos, esquina vidrio a vidrio, sin pasamanos, escalera al 50 %.
 - **Modelo** (todo opcional sobre el `state` de siempre): `extIni`/`extFin` `'pared'|'libre'|'poste'` (`BAR_EXTREMOS`), por tramo
   `esquina` `'vidrio'|'poste'|'vuelta'` (`BAR_ESQUINAS`, solo cuenta si el tramo tiene `giro`) y `desnivel` (mm, escalera; vacío =
-  50 % del largo, compat), `pasamanos` `'sin'|'u'|'tubo50'|'tubo40'` (`BAR_PASAMANOS`), `forma` suma `'libre'` (giro y ángulo a mano
+  50 % del largo, compat), `pasamanos` `'sin'|'u'|'tubo50'|'conector'` (`BAR_PASAMANOS`: Moldura U · Tubo redondo Ø 50 · Conector entre vidrios Ø 25 (`BAR_CONECTOR_MM`, uno por junta y por esquina vidrio a vidrio); el tubo 40×40 se quitó el mismo día: «no es opción»), `forma` suma `'libre'` (giro y ángulo a mano
   por tramo); la forma «Escalera» de la UI es `pose:'escalera'` (`barFormaUI`). `BASE_U_VIDRIO_MAX_MM = 2500` (supuesto propio) y
   `BAR_POSTE_MM = 50`.
 - **Despiece para TODOS los sistemas** (antes solo prensas/conectores): `barTramoDesc(st, i)` da el descuento de cada borde (pared 20 ·
@@ -1519,12 +1519,14 @@ nuevos = pared en los extremos, esquina vidrio a vidrio, sin pasamanos, escalera
   rótulo en dos líneas (`ESQUINA 90°` + tipo), cota por tramo con «Tramo A» y total, alto a la derecha, escalera con peldaños
   (175 mm) y texto «↗ desnivel · ángulo · vidrio en pendiente», y debajo la **planta** (`plan-view-layer`, solo con giros y sin
   escalera). `adaptDrawingToContent` adapta el alto de la tarjeta (tope 340) como la fachada. Prensas y conectores como antes.
-- **Constructor** (`renderBarandaBuilder`, seis secciones): 1 Forma (Recta · En L · En U · Escalera · Libre, `barandaSetForma`);
-  2 **medidas sobre la planta** (`barandaPlantaEditor`: SVG + `<input class="bar-pin">` sobre cada lado y botones `.bar-tag` en
+- **Constructor**: el paso **1 · Fijación** vive APARTE, pegado al dibujo y antes del menú (`#bar-fij-id`, `barandaFijHtml`; Dylan: «por lo
+  usual ya sabemos qué fijación usaremos… que sea lo primero y al elegir se oculte»): abierto en una baranda nueva (`fijElegida:false`),
+  al elegir se pliega a una línea compacta «Fijación · Prensa de suelo · cambiar» (`barandaSetFij`, `barFijAbierta`, `barandaAbrirFij`);
+  las guardadas de antes (sin el campo) arrancan plegadas. Luego `renderBarandaBuilder`: 2 Forma (Recta · En L · En U · Escalera · Libre, `barandaSetForma`);
+  3 **medidas sobre la planta** (`barandaPlantaEditor`: SVG + `<input class="bar-pin">` sobre cada lado y botones `.bar-tag` en
   extremos (`barandaCycleExt`: pared → libre → poste) y esquinas (`barandaCycleEsq`: vidrio → poste → vuelta); en escalera filas
-  largo/desnivel/descansillo) + lista de tramos (giro/ángulo en Libre, ajuste manual vidrios/puntos, ✕, «+ Tramo»); 3 fijación y
-  4 pasamanos como tarjetas con dibujito (`barandaSetFij`/`barandaSetPas` regeneran el menú: acabado si base U / U de remate /
-  tubo 40, herraje inox si prensas / conectores / tubo Ø 50); 5 altura (chips 1000/1100/1200 + input, `barandaSetAlto`) y cantidad
+  largo/desnivel/descansillo) + lista de tramos (giro/ángulo en Libre, ajuste manual vidrios/puntos, ✕, «+ Tramo»); 4 remate superior / pasamanos como tarjetas con dibujito (`barandaSetPas` y `barandaSetFij` regeneran el menú: acabado si base U / moldura U,
+  herraje inox si prensas / conectores laterales / tubo Ø 50 / conector entre vidrios); 5 altura (chips 1000/1100/1200 + input, `barandaSetAlto`) y cantidad
   (la fila «H Total» de la plantilla se quitó); 6 `barandaDespieceHtml` (tabla V1…Vn + materiales: perfil U, pasamanos, postes,
   prensas/conectores, resina, tornillos) que se repinta entera (`refreshBarandaConsumiblesTxt`); los inputs de admin siguen. El menú
   de la tarjeta ya no tiene Pose ni Fijación. `espesorTxt` (global) reemplaza al `espesorLabel` local del resumen.

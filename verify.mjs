@@ -353,7 +353,7 @@ try {
 {
   const B = { type: 'baranda_bal', categoria: 'baranda', cantidad: 1, vidrio: 'templado', espesor: '12mm', color_vidrio: 'natural', color_perfil: 'negro', herraje_color: 'negro', alto: 1100 };
   const formas = { recto: [{ L: 3200 }], L: [{ L: 3200 }, { L: 1400, giro: 'der', angulo: 90 }], U: [{ L: 1200 }, { L: 3000, giro: 'der', angulo: 90, esquina: 'poste' }, { L: 1200, giro: 'der', angulo: 90, esquina: 'vuelta' }], libre: [{ L: 2000 }, { L: 1500, giro: 'izq', angulo: 135 }, { L: 2000, giro: 'der', angulo: 90 }] };
-  for (const [forma, tramos] of Object.entries(formas)) for (const fij of ['base_u', 'prensa_suelo', 'conector_redondo', 'conector_cuadrado', 'conector_doble']) for (const pas of ['sin', 'u', 'tubo50', 'tubo40']) {
+  for (const [forma, tramos] of Object.entries(formas)) for (const fij of ['base_u', 'prensa_suelo', 'conector_redondo', 'conector_cuadrado', 'conector_doble']) for (const pas of ['sin', 'u', 'tubo50', 'conector']) {
     try { const svg = ctx.__render('card1', { ...B, forma, fijacion: fij, pasamanos: pas, extIni: pas === 'u' ? 'poste' : 'pared', extFin: pas === 'sin' ? 'pared' : 'libre', tramos: JSON.parse(JSON.stringify(tramos)) }); if (!/V1/.test(svg)) throw new Error('sin V1'); ok++; }
     catch (e) { fail++; console.error('  baranda', forma, fij, pas, e.message); }
   }
