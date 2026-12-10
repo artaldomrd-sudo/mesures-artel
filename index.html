@@ -183,6 +183,16 @@
         .status-bar .st-save { font-weight: bold; color: #27ae60; display: flex; align-items: center; gap: 6px; }
         .status-bar .st-save::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #27ae60; }
         .status-bar .st-save.unsaved { color: #8a949d; } .status-bar .st-save.unsaved::before { background: #c9d2db; }
+        .status-bar .st-save.warn { color: #b26a00; } .status-bar .st-save.warn::before { background: #f6b93b; }
+        .saved-status-badge.warn { background: rgba(246,185,59,0.16); color: #ffd166; white-space: normal !important; }
+        /* Sincronización fase 1 (Dylan 2026-12-10): aviso grande cuando el relevo no puede salir de este dispositivo, y avisos breves de la nube */
+        #nube-banner { display: none; position: sticky; top: 0; z-index: 60; margin: 8px 12px 0; padding: 10px 14px; border-radius: 10px; background: #fde8e6; border: 1.5px solid #e8a79f; color: #8f2d22; font-size: 13.5px; font-weight: bold; line-height: 1.35; align-items: center; gap: 12px; flex-wrap: wrap; }
+        #nube-banner.on { display: flex; } #nube-banner button { flex: none; background: #0A3D62; color: #fff; border: none; border-radius: 8px; padding: 9px 14px; font-weight: bold; font-size: 13px; cursor: pointer; font-family: Arimo; }
+        body.printing-sheets #nube-banner, body.readonly-view #nube-banner { display: none !important; }
+        #nube-toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99990; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+        .nube-toast { pointer-events: auto; background: #12314B; color: #fff; border-radius: 10px; padding: 11px 16px; font-size: 13.5px; line-height: 1.35; box-shadow: 0 6px 22px rgba(0,0,0,.28); display: flex; gap: 12px; align-items: center; max-width: min(560px, 92vw); font-family: Arimo; }
+        .nube-toast button { flex: none; background: #f6b93b; color: #12314B; border: none; border-radius: 7px; padding: 7px 12px; font-weight: bold; font-size: 13px; cursor: pointer; font-family: Arimo; }
+        .nube-toast .nt-x { flex: none; background: none; color: #9fb3c8; padding: 0 2px; font-size: 16px; }
         .status-bar .st-nube { color: #5a6a78; font-size: 12px; }
         .status-bar .st-tot { color: #5a6a78; }
         .status-bar .st-doc { margin-left: auto; }
@@ -868,7 +878,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 12:38</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 12:46</div>
         </div>
     </div>
 
@@ -2167,7 +2177,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const projects = getProjects();
         const cliente = selC ? selC.value : '';
         const obras = (cliente && projects[cliente]) ? Object.keys(projects[cliente]).sort((a, b) => a.localeCompare(b)) : [];
-        selO.innerHTML = '<option value="">-- Proyecto --</option>' + obras.map(o => { const n = idProyDe(cliente, o); return `<option value="${escAttr(o)}">${escHtml(o)}${n ? ' · ' + escHtml(n) : ''}</option>`; }).join('');
+        selO.innerHTML = '<option value="">-- Proyecto --</option>' + obras.map(o => { const n = idProyDe(cliente, o); const ts = ((projects[cliente][o] || {}).header || {})._syncUpdatedAt || 0; const rec = ts && (Date.now() - ts) < 3 * 86400000 ? ' · ' + haceTxt(ts) : ''; return `<option value="${escAttr(o)}">${escHtml(o)}${n ? ' · ' + escHtml(n) : ''}${rec}</option>`; }).join('');
     }
 
     // Llamado por el listener de Firestore (script módulo, ver startFsProjectsListener) cuando
@@ -2189,6 +2199,19 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             const localTs = (local && local.header && local.header._syncUpdatedAt) || 0;
             const incomingTs = (jsonData.header && jsonData.header._syncUpdatedAt) || 0;
             if (incomingTs > localTs) {
+                // Fase 1 (2026-12-10): si esta pantalla no editó nada después de la versión que llega, se aplica SOLA con un aviso
+                // breve; si la persona está escribiendo, se espera; solo con cambios propios más nuevos (conflicto real) se pregunta.
+                const ae = document.activeElement;
+                const editando = !!(ae && ae !== document.body && ae.closest && ae.closest('.item-card, .project-header, #fachada-editor, #sidebar'));
+                if (_lastChangeTs <= incomingTs) {
+                    if (editando) { setTimeout(() => { try { mergeCloudProject(cliente, obra, jsonData); } catch (e) { console.error(e); } }, 6000); return; }
+                    projects[cliKey][obraKey] = jsonData;
+                    try { localStorage.setItem('artal_projects', JSON.stringify(projects)); } catch (e) { console.error('mergeCloudProject local', e); }
+                    restoreData(jsonData);
+                    saveProgress(); updateSavedStatusBadge();
+                    nubeToast(`🔄 <b>${escHtml(obraKey)}</b> se actualizó desde otro dispositivo (${haceTxt(incomingTs)}). Ya ves la versión nueva.`);
+                    return;
+                }
                 // Solo llega aquí cuando OTRO dispositivo hizo un cambio REAL (ver saveProgress). Se
                 // ofrece cargarlo; lo que hay en pantalla se guarda antes como versión en la nube.
                 const cargar = confirm(`"${obraKey}" (${cliKey}) se actualizó en OTRO dispositivo mientras lo tienes abierto aquí.\n\nAceptar = cargar esa versión ahora (lo que hay en esta pantalla queda guardado en "Versiones anteriores").\nCancelar = seguir con lo de esta pantalla (tu próximo cambio pasará a ser la versión más nueva; la del otro dispositivo queda en "Versiones anteriores").`);
@@ -2305,7 +2328,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (e('st-pry')) e('st-pry').textContent = idProyectoProveedor || '';
         if (e('st-cli')) e('st-cli').textContent = cli;
         const badge = e('saved-status-badge'), st = e('st-save');
-        if (st && badge) { st.textContent = String(badge.textContent || '').replace(/^[✓○⚠]\s*/, '').replace(/^Guardado: .*/, 'Guardado'); st.classList.toggle('unsaved', badge.classList.contains('unsaved')); }
+        if (st && badge) { st.textContent = String(badge.textContent || '').replace(/^[✓○⚠⏳]\s*/, '').replace(/^Guardado: .*/, 'Guardado'); st.classList.toggle('unsaved', badge.classList.contains('unsaved')); st.classList.toggle('warn', badge.classList.contains('warn')); }
         const n = Object.keys(cardsState).length, ud = Object.values(cardsState).reduce((a, x) => a + (parseInt(x.cantidad, 10) || 1), 0);
         let casasTxt = '', catCasa = '';
         try { if (casasActivas()) { casasTxt = ` · ${unidadesObra.length} casas`; catCasa = `casa ${unidadActiva}`; } } catch (_) { }
@@ -2394,7 +2417,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function mergeCloudProjects(items) {
         if (!items || !items.length) return;
         const projects = getProjects();
-        let changed = 0; const abiertos = [];
+        let changed = 0; const abiertos = [], nuevos = [];
         items.forEach(it => {
             const { cliente, obra, jsonData } = it || {};
             if (!cliente || !obra || !jsonData) return;
@@ -2406,7 +2429,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             const existingTs = (existing && existing.header && existing.header._syncUpdatedAt) || 0;
             const incomingTs = (jsonData.header && jsonData.header._syncUpdatedAt) || 0;
             if (existing && incomingTs <= existingTs) return;
-            projects[cliKey][obraKey] = jsonData; changed++;
+            projects[cliKey][obraKey] = jsonData; changed++; nuevos.push({ cliKey, obraKey, ts: incomingTs, nuevo: !existing });
         });
         if (changed) {
             const str = JSON.stringify(projects);
@@ -2418,6 +2441,11 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 return;
             }
             updateClientList();
+            // Aviso de lo que llegó (hasta 3; un lote grande es la carga inicial y solo se cuenta).
+            try {
+                if (nuevos.length <= 3) nuevos.forEach(x => nubeToast(`☁️ ${x.nuevo ? 'Llegó' : 'Se actualizó'} <b>${escHtml(x.obraKey)}</b> · ${escHtml(x.cliKey)} desde otro dispositivo (${haceTxt(x.ts)})`, { accion: 'Abrir', onAccion: () => abrirProyectoDesdeNube(x.cliKey, x.obraKey) }));
+                else nubeToast(`☁️ Llegaron ${nuevos.length} proyectos de la nube. Están en «Abrir».`);
+            } catch (e) { console.error(e); }
         }
         abiertos.forEach(it => mergeCloudProject(it.cliente, it.obra, it.jsonData));
     }
@@ -2442,13 +2470,46 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             try { refreshStatusBar(); } catch (_) { }
             return;
         }
-        badge.textContent = openedProjectObra ? '✓ Guardado' : '✓ Guardado (sin proyecto)';
-        badge.classList.add('saved'); badge.classList.remove('unsaved');
+        const n = Object.keys(cardsState).length;
+        let txt, cls = 'saved', sinSalida = false;
+        if (!openedProjectObra) {
+            if (!n) { txt = '○ Hoja vacía'; cls = 'unsaved'; }
+            else if (_autoCrearEstado === 'existe') { txt = '⚠ Ya existe un proyecto con este nombre: ábrelo, o cambia el nombre'; cls = 'warn'; sinSalida = true; }
+            else if (_autoCrearEstado === 'parecido') { txt = '⚠ Nombre parecido a otro proyecto: pulsa «Guardar proyecto» para decidir'; cls = 'warn'; sinSalida = true; }
+            else { txt = '⚠ Solo en este dispositivo: escribe cliente y obra para que suba a la nube'; cls = 'warn'; sinSalida = true; }
+        } else {
+            const key = openedProjectCli + '|' + openedProjectObra;
+            let pend = {}; try { pend = JSON.parse(localStorage.getItem('artal_sync_pendientes') || '{}') || {}; } catch (_) { }
+            const subida = (window._nubeSubidas || {})[key];
+            if (!window.hayNube) { txt = '⚠ Guardado aquí · SIN sesión: no sube a la nube'; cls = 'warn'; sinSalida = true; }
+            else if (window.nubeBloqueoTxt) { txt = '⚠ Guardado aquí · la cuenta no puede escribir en la nube'; cls = 'warn'; sinSalida = true; }
+            else if (pend[key]) { txt = '⏳ Guardado aquí · sin subir a la nube todavía (' + (pend[key].motivo || 'reintentando') + ')'; cls = 'warn'; }
+            else if (subida) { txt = '✓ En la nube · ' + haceTxt(subida); }
+            else { let ts = 0; try { const pj = getProjects(); ts = (((pj[openedProjectCli] || {})[openedProjectObra] || {}).header || {})._syncUpdatedAt || 0; } catch (_) { } txt = '✓ En la nube' + (ts ? ' · último cambio ' + haceTxt(ts) : ''); }
+        }
+        badge.textContent = txt;
+        badge.classList.remove('saved', 'unsaved', 'warn'); badge.classList.add(cls);
+        // Aviso rojo grande sobre el lienzo cuando hay tarjetas y el relevo no puede salir de este dispositivo.
+        try {
+            let bn = document.getElementById('nube-banner');
+            if (!bn && document.getElementById('casas-bar')) { bn = document.createElement('div'); bn.id = 'nube-banner'; bn.className = 'no-print'; document.getElementById('casas-bar').parentNode.insertBefore(bn, document.getElementById('casas-bar')); }
+            if (bn) {
+                const mostrar = n > 0 && sinSalida && !document.body.classList.contains('readonly-view');
+                bn.classList.toggle('on', mostrar);
+                if (mostrar) {
+                    if (!openedProjectObra) bn.innerHTML = `<span>⚠️ Este relevo está SOLO en este dispositivo. ${_autoCrearEstado === 'existe' ? 'Ya existe un proyecto con ese nombre: ábrelo desde «Abrir» o cambia el nombre.' : _autoCrearEstado === 'parecido' ? 'El nombre se parece a otro proyecto: pulsa «Guardar proyecto» para decidir si es el mismo.' : 'Escribe el cliente y el nombre de la obra arriba y se guardará solo en la nube.'}</span>`;
+                    else bn.innerHTML = `<span>⚠️ Este relevo está SOLO en este dispositivo: ${window.nubeBloqueoTxt ? escHtml(window.nubeBloqueoTxt) : 'no hay sesión en la nube'}. Nadie más lo verá hasta que suba.</span>${window.nubeBloqueoTxt ? '' : '<button type="button" onclick="window.entrarParaNube && window.entrarParaNube()">☁️ Iniciar sesión</button>'}`;
+                }
+            }
+        } catch (_) { }
         try { refreshStatusBar(); } catch (_) { }
     }
+    window.updateSavedStatusBadge = updateSavedStatusBadge;
     document.getElementById('header-cliente').addEventListener('input', updateSavedStatusBadge);
     document.getElementById('header-cliente').addEventListener('input', fillHeaderObraSel);
     document.getElementById('header-obra').addEventListener('input', updateSavedStatusBadge);
+    document.getElementById('header-cliente').addEventListener('input', autoCrearProyectoCheck);
+    document.getElementById('header-obra').addEventListener('input', autoCrearProyectoCheck);
 
     // Historial de versiones en la nube (proyectosGuardados/{id}/versiones): lista las últimas
     // versiones guardadas de un proyecto y permite restaurar una. Red de seguridad para cuando
@@ -4902,6 +4963,76 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // su copia VIEJA a la nube cada 8 s con una hora NUEVA — y ganaba por "más reciente" contra
     // las ediciones reales hechas en otro dispositivo. Ahora: solo se escribe (local y nube) cuando
     // el contenido cambió de verdad; el reloj solo avanza con un cambio real.
+    // ===== SINCRONIZACIÓN FASE 1 (Dylan 2026-12-10: «en el iPad tomamos medidas y en la computadora de Anny no aparecen») =====
+    // Antes el relevo solo subía a la nube si alguien pulsaba «Guardar proyecto»; mientras tanto el menú decía «✓ Guardado» en verde.
+    // Ahora: (1) el relevo NACE en la nube: con cliente, obra y una tarjeta, el proyecto se crea solo (`autoCrearProyecto`) y desde ahí el
+    // autoguardado de siempre sube cada cambio; (2) la pantalla que recibe se actualiza sola si no tiene cambios propios
+    // (`mergeCloudProject`) y avisa con un toast cuando llega un proyecto que no está abierto; (3) el estado del menú dice la verdad:
+    // «En la nube · hace 5 s» / «sin subir» / «Solo en este dispositivo» con un aviso rojo grande si no hay sesión (`updateSavedStatusBadge`).
+    function haceTxt(ts) {
+        if (!ts) return '';
+        const d = Math.max(0, Date.now() - ts), m = Math.round(d / 60000);
+        if (d < 45000) return 'hace ' + Math.max(1, Math.round(d / 1000)) + ' s';
+        if (m < 60) return 'hace ' + m + ' min';
+        if (m < 60 * 36) return 'hace ' + Math.round(m / 60) + ' h';
+        return 'hace ' + Math.round(m / 1440) + ' d';
+    }
+    function nubeToast(html, opts) {
+        if (typeof document === 'undefined') return;
+        opts = opts || {};
+        let box = document.getElementById('nube-toasts');
+        if (!box) { box = document.createElement('div'); box.id = 'nube-toasts'; document.body.appendChild(box); }
+        const t = document.createElement('div'); t.className = 'nube-toast';
+        t.innerHTML = `<span>${html}</span>${opts.accion ? `<button type="button">${escHtml(opts.accion)}</button>` : ''}<button type="button" class="nt-x" title="Cerrar">✕</button>`;
+        const quitar = () => { if (t.parentNode) t.parentNode.removeChild(t); };
+        if (opts.accion) t.querySelector('button').onclick = () => { quitar(); try { opts.onAccion && opts.onAccion(); } catch (e) { console.error(e); } };
+        t.querySelector('.nt-x').onclick = quitar;
+        box.appendChild(t);
+        setTimeout(quitar, opts.ms || (opts.accion ? 25000 : 8000));
+    }
+    let _autoCrearTimer = null, _autoCrearEstado = '';   // '' | 'falta_cabecera' | 'existe' | 'parecido'
+    function autoCrearProyectoCheck() { if (typeof setTimeout === 'undefined') return; clearTimeout(_autoCrearTimer); _autoCrearTimer = setTimeout(() => { try { autoCrearProyecto(); } catch (e) { console.error('autoCrearProyecto', e); } }, 4000); }
+    function autoCrearProyecto() {
+        _autoCrearEstado = '';
+        if (openedProjectCli && openedProjectObra) return;
+        if (typeof document === 'undefined' || document.body.classList.contains('readonly-view') || /[?&]orderId=/.test(location.search)) return;
+        if (!Object.keys(cardsState).length) return;
+        const cliente = ((document.getElementById('header-cliente') || {}).value || '').trim(), obra = ((document.getElementById('header-obra') || {}).value || '').trim();
+        if (!cliente || !obra) { _autoCrearEstado = 'falta_cabecera'; updateSavedStatusBadge(); return; }
+        const ae = document.activeElement;
+        if (ae && (ae.id === 'header-cliente' || ae.id === 'header-obra')) { autoCrearProyectoCheck(); return; }   // todavía está escribiendo el nombre
+        const projects = getProjects();
+        const cliKey = Object.keys(projects).find(c => normNombreKey(c) === normNombreKey(cliente)) || cliente;
+        const obras = projects[cliKey] || {};
+        const obraKey = Object.keys(obras).find(o => normNombreKey(o) === normNombreKey(obra)) || obra;
+        // Nunca se pisa solo un proyecto que ya existe ni se crea uno con un nombre parecido (duplicados): ahí decide la persona con «Guardar».
+        if (obras[obraKey] !== undefined) { _autoCrearEstado = 'existe'; updateSavedStatusBadge(); return; }
+        if (Object.keys(obras).some(o => sonSospechosos(o, obra)) || (!projects[cliKey] && Object.keys(projects).some(c => sonSospechosos(c, cliente)))) { _autoCrearEstado = 'parecido'; updateSavedStatusBadge(); return; }
+        if (!projects[cliKey]) projects[cliKey] = {};
+        asegurarIdProyecto();
+        const jsonData = getAppJSON();
+        projects[cliKey][obraKey] = jsonData;
+        try { localStorage.setItem('artal_projects', JSON.stringify(projects)); } catch (e) { console.error('autoCrearProyecto (local)', e); return; }
+        openedProjectKey = (cliKey + '|' + obraKey).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obraKey;
+        _lastContentSig = contentSigOf(jsonData); _lastChangeTs = jsonData.header._syncUpdatedAt || Date.now();
+        if (window.syncClienteObra) window.syncClienteObra(cliKey, obraKey);
+        if (window.syncProjectToCloud) window.syncProjectToCloud(cliKey, obraKey, jsonData, { motivoVersion: 'creado automáticamente', forzarVersion: true });
+        updateClientList(); saveProgress(); updateSavedStatusBadge();
+        nubeToast(`☁️ Proyecto creado: <b>${escHtml(obraKey)}</b> · ${escHtml(cliKey)}. Desde ahora cada cambio se guarda solo en la nube.`);
+    }
+    // Abrir desde el toast un proyecto que acaba de llegar de otro dispositivo.
+    function abrirProyectoDesdeNube(cliente, obra) {
+        const projects = getProjects();
+        const cliKey = Object.keys(projects).find(c => normNombreKey(c) === normNombreKey(cliente)); if (!cliKey) return;
+        const obraKey = Object.keys(projects[cliKey]).find(o => normNombreKey(o) === normNombreKey(obra)); if (!obraKey) return;
+        if (!openedProjectCli && Object.keys(cardsState).length && !confirm('La hoja actual no está guardada como proyecto. Si abres el que llegó se reemplazará lo que hay en pantalla.\n\n¿Abrir de todos modos?')) return;
+        restoreData(projects[cliKey][obraKey]);
+        openedProjectKey = (cliKey + '|' + obraKey).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obraKey;
+        saveProgress(); updateSavedStatusBadge();
+        try { document.getElementById('main-canvas').scrollTo({ top: 0 }); } catch (_) { }
+    }
+    window.abrirProyectoDesdeNube = abrirProyectoDesdeNube;
+
     function saveProgress() {
         let json;
         try { refreshRelevoResumen(); } catch (e) { console.error('refreshRelevoResumen', e); }
@@ -4917,6 +5048,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             _lastChangeTs = Date.now(); json.header._syncUpdatedAt = _lastChangeTs;
         }
         actualizarPerfilUTotal();
+        if (!openedProjectCli && Object.keys(cardsState).length) autoCrearProyectoCheck();   // fase 1: el relevo nace en la nube
         const h = json.header || {};
         const openedNow = (h._openedCli || '') + '|' + (h._openedObra || '');
         // Memoria POR PESTAÑA (sessionStorage no se comparte entre pestañas, a diferencia de localStorage):
@@ -13693,6 +13825,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             finally { clearTimeout(timer); }
             syncPendienteQuitar(cliente, obra);
             nube.ultimoError = '';
+            (window._nubeSubidas = window._nubeSubidas || {})[cliente + '|' + obra] = Date.now();
+            try { window.updateSavedStatusBadge && window.updateSavedStatusBadge(); } catch (_) { }
             saveProjectVersionToCloud(cliente, obra, jsonData, opts.motivoVersion || 'autoguardado', !!opts.forzarVersion);   // historial (con límite de frecuencia)
             return { ok: true };
         } catch (e) {
@@ -13701,6 +13835,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             nube.ultimoError = motivo;
             if (/permission-denied/.test((e && e.code) || '')) nube.bloqueo = motivo;
             syncPendienteSet(cliente, obra, motivo);
+            try { window.updateSavedStatusBadge && window.updateSavedStatusBadge(); } catch (_) { }
             return { ok: false, pendiente: true, motivo };
         }
     }
@@ -13891,6 +14026,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         nube.huerfanos = []; pintarEstadoNube(auth.currentUser);
     };
     function pintarEstadoNube(user) {
+        window.nubeBloqueoTxt = nube.bloqueo || '';
+        try { window.updateSavedStatusBadge && window.updateSavedStatusBadge(); } catch (_) { }
         const b = document.getElementById('btn-nube-sesion'), e = document.getElementById('nube-estado');
         if (!b || !e) return;
         const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -13929,6 +14066,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             alert('No se pudo iniciar sesión con Google: ' + (e && e.message || e));
         }
     }
+    window.entrarParaNube = entrarParaNube;
     if (document.getElementById('btn-nube-sesion')) document.getElementById('btn-nube-sesion').onclick = entrarParaNube;
     // Fotos anotadas del relevo: el JPEG reducido sube a Storage (relevos/<cliente>__<obra>/<clave>.jpg) y el proyecto guarda el enlace.
     window.subirFotoRelevo = async function (dataURL, path) {
@@ -13940,8 +14078,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     };
     window.addEventListener('online', () => { try { if (window.fotoSubirPendientes) window.fotoSubirPendientes(); } catch (_) { } });
     onAuthStateChanged(auth, async (user) => {
-        pintarEstadoNube(user);
         window.hayNube = !!user;
+        pintarEstadoNube(user);
         try { if (window.fotoSubirPendientes) setTimeout(() => window.fotoSubirPendientes(), 1200); } catch (_) { }
         if (user) {
             bulkSyncClientesUnaVez();

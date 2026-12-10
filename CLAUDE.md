@@ -2543,6 +2543,30 @@ cuaderno de relevo y solo agregamos precio; al final transporte, instalación y 
     el proyecto recién guardado sin esperar al tick de 8 s. Probado con dos pestañas reales
     (cada una vuelve a su proyecto tras recargar). Hoja en blanco sin proyecto abierto sigue
     dependiendo solo del estado en vivo compartido (no hay nada por pestaña que restaurar).
+- **SINCRONIZACIÓN FASE 1: el relevo nace en la nube (Dylan 2026-12-10, «en el iPad tomamos medidas y días después Anny no las ve en
+  el cuaderno de su computadora; no es sostenible»)**. Auditoría: el relevo solo subía a la nube si alguien pulsaba «Guardar proyecto»
+  (`scheduleProjectAutosave` exige `openedProjectCli`), mientras el menú decía «✓ Guardado (sin proyecto)» en verde; en la computadora la
+  versión nueva entraba en localStorage sin aviso y, con el proyecto abierto, salía un `confirm` que al cancelarse hacía que el próximo
+  cambio pisara la del iPad. Bloque «SINCRONIZACIÓN FASE 1» del script clásico (antes de `saveProgress`): (1) **`autoCrearProyecto`**:
+  con cliente + obra + ≥ 1 tarjeta y sin proyecto abierto, 4 s después del último cambio (sin foco en las casillas de cliente/obra) crea
+  el proyecto bajo la clave normalizada, lo abre y lo sube (`motivoVersion 'creado automáticamente'`); NUNCA pisa uno que ya existe con
+  ese nombre (`_autoCrearEstado 'existe'`) ni crea uno con nombre parecido (`sonSospechosos` → `'parecido'`: ahí decide la persona con
+  «Guardar»); se dispara desde `saveProgress` y desde el `input` de cliente/obra; no corre en `readonly-view` ni con `?orderId=`.
+  (2) **Recepción automática** (`mergeCloudProject`, proyecto abierto): si `_lastChangeTs <= incomingTs` (esta pantalla no editó después
+  de la versión que llega) se aplica sola con `nubeToast` «🔄 … se actualizó desde otro dispositivo»; si la persona está escribiendo
+  (`activeElement` dentro de una tarjeta, el encabezado, el editor de fachada o el menú) se reintenta a los 6 s; solo con cambios propios
+  más nuevos queda el `confirm` de siempre. `mergeCloudProjects` (proyecto NO abierto) avisa con toast «☁️ Llegó / Se actualizó X · Cliente»
+  y botón «Abrir» (`abrirProyectoDesdeNube`; hasta 3 por lote, más = «Llegaron N proyectos»); la lista «Abrir» muestra «· hace 2 h» en
+  los proyectos tocados en los últimos 3 días. (3) **Estado honesto** (`updateSavedStatusBadge`, expuesta en `window`): «○ Hoja vacía» /
+  «⚠ Solo en este dispositivo: escribe cliente y obra…» / «⚠ Ya existe…» / «⚠ Nombre parecido…» / «⚠ Guardado aquí · SIN sesión» /
+  «⏳ … sin subir a la nube todavía (motivo)» (cola `artal_sync_pendientes`) / «✓ En la nube · hace 5 s» (`window._nubeSubidas` lo escribe
+  el módulo en cada subida OK, o el `_syncUpdatedAt` del guardado); clase `.warn` ámbar en el menú y en `#st-save`. Con tarjetas y sin
+  salida a la nube aparece `#nube-banner` (rojo, sticky arriba de `#main-canvas`, se crea antes de `#casas-bar`) con el motivo y el botón
+  «☁️ Iniciar sesión» (`window.entrarParaNube`); oculto en `printing-sheets` y `readonly-view`. `haceTxt(ts)` y `nubeToast(html, {accion,
+  onAccion})` son helpers nuevos. `verify.mjs` no cubre esto (todo depende del DOM); probado en navegador con la nube simulada: creación
+  automática, «existe» sin pisar, «parecido», llegada aplicada sola sin confirm, conflicto real con confirm, toast «Abrir», badge «En la
+  nube · hace 9 s», banner visible al desplazarse. Fase 2 (fusión por tarjeta) DESCARTADA por Dylan («nunca trabajan dos a la vez»);
+  fase 3 («Relevos en curso» en el Panel leyendo `proyectosGuardados`) aprobada, área sistema.
 - **`backupAllProjects()` en iPad: "copia creada" pero no aparece en ningún lado.** Caso real
   reportado por el usuario. Causa: un `<a download>` con un `data:` URI (todo el JSON de todos
   los proyectos codificado como texto en la URL) es poco confiable en iOS/iPadOS Safari para
