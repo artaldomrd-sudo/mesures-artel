@@ -536,6 +536,19 @@ estilo. Regla firme: **el color del acabado se ve siempre, en los tres**. Memori
   plano (≈ 3× más grueso que en pantalla, donde el dibujo mide ≈ 3,1 px por unidad): marcos negros gordos y cotas con bolitas
   (capturas de Dylan). Ahora `stroke-width:Npx` del estilo (regla general, flechas, halos) se convierte a `N × 0.32` unidades; los
   `stroke-width` en atributo ya son unidades y no se tocan. `verify.mjs` lo cubre como 8º check del guardrail.
+- **Marco MACIZO del color del acabado (Dylan 2026-12-09, maqueta 4 variante B validada: «el marco es una doble línea y el
+  centro es blanco; se tiene que apreciar que es negro»)**: `extrudedPanel` dibuja el perfil como BANDA rellena (`marcoBanda`,
+  path evenodd con placeholder `#0A3D62` + contorno `#0d3f5f`) de ≈ 50 mm reales (`marcoT(w, h)`: `PANEL_KMM` = unidades por
+  mm, que fijan `renderSVGBase` (antes del switch), `gridCell` (por celda), `buildPanoFragment` y `renderCADProportional`; piso
+  1.0, techo 13 % del lado menor); `extrudedPanelSides` (PF con 3 lados) y `hojaPaneles` (puerta con paneles) igual. Montante
+  central de 2 hojas = `montanteBanda` y cada HOJA lleva su propio marco más fino en el tono CLARO del acabado (`hojasBandas`,
+  placeholder `#1c5a85`, `hojaT = 0.7·t`; `MARCO_HOJAS` lo apaga) en abisagradas, OB, proyectada y soufflet, tanto en la suelta
+  (capa de vidrio de `renderSVGBase`) como en las celdas `puerta`/`ventana`/`osci`/`proy` de la fachada. **Las líneas de
+  apertura van SOLO dentro del vidrio** (`zonasVidrio` → `chevDer`/`chevIzq`/`triAbatir`/`chevProy`; `zona(n)` en la suelta,
+  `zonaC`/`zonaO` en la fachada; semi-fijos: chevrones y triángulo de la OB metidos `t` dentro de cada hoja); con marco macizo
+  la `<line>` del montante del switch ya no se dibuja. Louvers/tubos y vidrio sin marco siguen como antes (zona = rect entero).
+  Correderas, galandajes, plegables y semi-fijos heredan el perímetro macizo sin cambiar de regla. Probado en navegador (9 casos
+  + réplica de la rasterización del PDF); `verify.mjs` en verde (RENDER OK: 377).
 - `verify.mjs`: blueprint y arquitecto sobre 7 fixtures (corredera, OB, puerta con paño, galandaje, paño fijo, fachada compuesta,
   ducha: fondo/cotas/tinta presentes, sin degradado de render) y un render (degradado, chevrón con halo, etiqueta, sin
   `flood-color="url"`): RENDER OK: 377. Probado en navegador: 5 tarjetas en los tres temas, fachada compuesta + ducha + paño

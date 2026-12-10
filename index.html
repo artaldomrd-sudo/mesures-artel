@@ -832,7 +832,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 21:23</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 21:41</div>
         </div>
     </div>
 
@@ -7315,6 +7315,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     }
     if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('DOMContentLoaded', () => { if (PLANO_TEMA === 'blueprint' && document.body) document.body.classList.add('plano-bp'); });
     if (typeof window !== 'undefined') { window.setPlanoTema = setPlanoTema; window.planoTema = planoTema; window.PLANO_TEMAS = PLANO_TEMAS; }
+    if (typeof window !== 'undefined') window.setMarcoHojas = v => { MARCO_HOJAS = !!v; };
 
     const BP_BG = '#0A3D62', BP_LINEA = '#dff1ff', BP_TXT = '#eaf3fa', BP_SUAVE = '#bcd7ec', ARQ_INK = '#12314B';
     // Colores «neutros» del motor (negro de flechas y herrajes, grises de textos y etiquetas, pared) → equivalente por tema.
@@ -7495,15 +7496,58 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Panel 2D PLANO (plano técnico, sin efecto 3D): vidrio con su degradado/tinte + reflejo, y un
     // MARCO de línea (doble, estilo planilla) que es lo único que toma el color de la carpintería
     // (placeholders #0A3D62/#1c5a85 que reemplaza applyFinish). Sin espesor ni sombra.
+    // MARCO MACIZO (Dylan 2026-12-09: «el marco es una doble línea y el centro es blanco; se tiene que apreciar que es negro»):
+    // el perfil se dibuja como una BANDA rellena del color del acabado (placeholder #0A3D62 → applyFinish) con contorno fino
+    // oscuro, de ≈ 50 mm reales cuando se conoce la escala (`PANEL_KMM`, unidades por mm, lo fija cada renderer antes de
+    // dibujar sus paneles) y con piso/techo para que nunca desaparezca ni se coma el vidrio.
+    let PANEL_KMM = 0;
+    let MARCO_HOJAS = true;   // además del marco perimetral, el marco propio de cada HOJA (abisagradas, OB, proyectada, soufflet)
+    function marcoT(w, h, kmm) {
+        kmm = kmm || PANEL_KMM; const lim = Math.min(w, h) * 0.13;
+        return kmm ? Math.max(1.0, Math.min(50 * kmm, lim)) : Math.max(1.0, Math.min(Math.min(w, h) * 0.055, lim));
+    }
+    function marcoBanda(x, y, w, h, t, extra, fill) {
+        const f = n => (+n).toFixed(2); t = Math.min(t, Math.min(w, h) / 2.2);
+        return `<path d="M${f(x)} ${f(y)}h${f(w)}v${f(h)}h${f(-w)}z M${f(x + t)} ${f(y + t)}h${f(w - 2 * t)}v${f(h - 2 * t)}h${f(-(w - 2 * t))}z" fill="${fill || '#0A3D62'}" fill-rule="evenodd" stroke="#0d3f5f" stroke-width="0.4" stroke-dasharray="none"${extra || ''}/>`;
+    }
+    // Grosor del marco de HOJA (más fino que el marco) y zona de VIDRIO de cada hoja: dentro del marco `t` y de la hoja.
+    // Las líneas de sentido de apertura (chevrones, triángulo de abatir) se dibujan SOLO en esa zona, sin pisar el marco
+    // (Dylan 2026-12-09, maqueta 4 variante B).
+    function hojaT(t) { return MARCO_HOJAS ? Math.max(0.8, t * 0.7) : 0; }
+    function zonasVidrio(x, y, w, h, n, t) {
+        const ts = hojaT(t), ix = x + t, iy = y + t, iw = w - 2 * t, ih = h - 2 * t;
+        if (n < 2) return [[ix + ts, iy + ts, iw - 2 * ts, ih - 2 * ts]];
+        const hw = (iw - t) / 2;   // dos hojas con el montante de ancho t en medio
+        return [[ix + ts, iy + ts, hw - 2 * ts, ih - 2 * ts], [ix + hw + t + ts, iy + ts, hw - 2 * ts, ih - 2 * ts]];
+    }
+    // Símbolos de apertura dentro de una zona z = [x, y, w, h]: chevrón con vértice a la derecha / izquierda, triángulo
+    // de abatir (vértice arriba), proyectada (vértice abajo) y soufflet (vértice arriba, bisagra abajo).
+    const F2 = n => (+n).toFixed(2);
+    function chevDer(z) { return `M${F2(z[0])} ${F2(z[1])}l${F2(z[2])} ${F2(z[3] / 2)}l${F2(-z[2])} ${F2(z[3] / 2)}`; }
+    function chevIzq(z) { return `M${F2(z[0] + z[2])} ${F2(z[1])}l${F2(-z[2])} ${F2(z[3] / 2)}l${F2(z[2])} ${F2(z[3] / 2)}`; }
+    function triAbatir(z) { return `M${F2(z[0])} ${F2(z[1] + z[3])}l${F2(z[2] / 2)} ${F2(-z[3])}l${F2(z[2] / 2)} ${F2(z[3])}`; }
+    function chevProy(z) { return `M${F2(z[0])} ${F2(z[1])}l${F2(z[2] / 2)} ${F2(z[3])}l${F2(z[2] / 2)} ${F2(-z[3])}`; }
+    // Montante central macizo (2 hojas) y marcos de hoja (variante MARCO_HOJAS): `n` hojas repartidas a lo ancho del hueco
+    // interior del marco [x,y,w,h] (ya descontado el marco perimetral `t`).
+    function montanteBanda(x, y, w, h, t) {
+        const f = n => (+n).toFixed(2);
+        return `<rect x="${f(x + w / 2 - t / 2)}" y="${f(y)}" width="${f(t)}" height="${f(h)}" fill="#0A3D62" stroke="#0d3f5f" stroke-width="0.4" stroke-dasharray="none"/>`;
+    }
+    function hojasBandas(x, y, w, h, n, t) {
+        if (!MARCO_HOJAS) return '';
+        const ts = hojaT(t), ix = x + t, iy = y + t, iw = w - 2 * t, ih = h - 2 * t;
+        if (iw <= 0 || ih <= 0) return '';
+        const HOJA = '#1c5a85';   // tono CLARO del acabado (applyFinish → light): la hoja se distingue del marco
+        if (n < 2) return marcoBanda(ix, iy, iw, ih, ts, '', HOJA);
+        const hw = (iw - t) / 2;   // dos hojas, montante de ancho t en medio
+        return marcoBanda(ix, iy, hw, ih, ts, '', HOJA) + marcoBanda(ix + hw + t, iy, hw, ih, ts, '', HOJA);
+    }
     function extrudedPanel(uid, x, y, w, h) {
+        const t = marcoT(w, h);
         let s = '';
-        // vidrio (mantiene el efecto visual del vidrio) — sin sombra 3D
         s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#glass-${uid})" stroke="none"/>`;
-        s += glassReflection(x, y, w, h);
-        // marco: doble línea en color de carpintería (perfil visto de frente)
-        s += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="none" stroke="#0A3D62" stroke-width="1.4"/>`;
-        const p = 1.7;
-        s += `<rect x="${(x + p).toFixed(2)}" y="${(y + p).toFixed(2)}" width="${(w - 2 * p).toFixed(2)}" height="${(h - 2 * p).toFixed(2)}" fill="none" stroke="#1c5a85" stroke-width="0.7"/>`;
+        s += glassReflection(x + t, y + t, Math.max(0, w - 2 * t), Math.max(0, h - 2 * t));
+        s += marcoBanda(x, y, w, h, t);
         return s;
     }
 
@@ -7513,16 +7557,13 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function extrudedPanelSides(uid, x, y, w, h, sides) {
         let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#glass-${uid})" stroke="none"/>` + glassReflection(x, y, w, h);
         const p = 1.7, f = n => n.toFixed(2);
-        const seg = (x1, y1, x2, y2, on) => on
-            ? `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="#0A3D62" stroke-width="1.4"/>`
-            : `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="#86a8c4" stroke-width="1" stroke-opacity="0.75"/>`;
-        s += seg(x, y, x + w, y, sides.t) + seg(x, y + h, x + w, y + h, sides.b) + seg(x, y, x, y + h, sides.l) + seg(x + w, y, x + w, y + h, sides.r);
-        const inner = (x1, y1, x2, y2) => `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="#1c5a85" stroke-width="0.7"/>`;
-        const ix = x + p, iy = y + p, ix2 = x + w - p, iy2 = y + h - p;
-        if (sides.t) s += inner(sides.l ? ix : x, iy, sides.r ? ix2 : x + w, iy);
-        if (sides.b) s += inner(sides.l ? ix : x, iy2, sides.r ? ix2 : x + w, iy2);
-        if (sides.l) s += inner(ix, sides.t ? iy : y, ix, sides.b ? iy2 : y + h);
-        if (sides.r) s += inner(ix2, sides.t ? iy : y, ix2, sides.b ? iy2 : y + h);
+        const t = marcoT(w, h);
+        const canto = (x1, y1, x2, y2) => `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="#86a8c4" stroke-width="1" stroke-opacity="0.75"/>`;
+        const banda = (bx, by, bw, bh) => `<rect x="${f(bx)}" y="${f(by)}" width="${f(bw)}" height="${f(bh)}" fill="#0A3D62" stroke="#0d3f5f" stroke-width="0.4" stroke-dasharray="none"/>`;
+        if (sides.t) s += banda(x, y, w, t); else s += canto(x, y, x + w, y);
+        if (sides.b) s += banda(x, y + h - t, w, t); else s += canto(x, y + h, x + w, y + h);
+        if (sides.l) s += banda(x, y, t, h); else s += canto(x, y, x, y + h);
+        if (sides.r) s += banda(x + w - t, y, t, h); else s += canto(x + w, y, x + w, y + h);
         return s;
     }
 
@@ -8042,6 +8083,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const puid = `${uid}${side}`;
         const glassOnly = pano.fijacion === 'sin_marco';
         const panelFn = panelFnFor(pano.vidrio, glassOnly);
+        PANEL_KMM = (parseInt(pano.anchoBaseMm) || 0) > 0 ? bw / parseInt(pano.anchoBaseMm) : PANEL_KMM;   // misma escala que el ítem base
         let frag = glassDefs(puid, pano.color_vidrio);
         frag += `<style>path, rect, line, circle, polyline, polygon { vector-effect: non-scaling-stroke; stroke-width: 1.5px; }</style>`;
         // El panel de vidrio (borde de espesor + reflejos) se voltea igual que el ítem base
@@ -9403,7 +9445,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // triángulo de abatir (bisagra abajo, vértice arriba) sobre la hoja OB de un conjunto OB + semi-fijo
     function obSemifijoSymbol(x, y, w, h, obIzq, frac, dash, kmm) {
         const f = n => (+n).toFixed(1), ow = w * frac, xo = obIzq ? x : x + w - ow;
-        return semifijoSymbol(x, y, w, h, frac, obIzq, dash, kmm) + `<path d="M${f(xo)} ${f(y + h)}L${f(xo + ow / 2)} ${f(y)}L${f(xo + ow)} ${f(y + h)}" fill="none"${dash ? ' stroke-dasharray="3 2"' : ''}/>`;
+        const t = kmm ? Math.max(1.2, Math.min(50 * kmm, h * 0.07)) : Math.max(1.2, Math.min(w, h) * 0.05);   // mismo grosor que semifijoSymbol
+        return semifijoSymbol(x, y, w, h, frac, obIzq, dash, kmm) + `<path d="M${f(xo + t)} ${f(y + h - t)}L${f(xo + ow / 2)} ${f(y + t)}L${f(xo + ow - t)} ${f(y + h - t)}" fill="none"${dash ? ' stroke-dasharray="3 2"' : ''}/>`;
     }
     function semifijoFrac(cfg, totalMm) {
         const sf = parseInt(cfg && cfg.semifijo_ancho) || 0, t = parseInt(totalMm) || 0;
@@ -9422,8 +9465,10 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const xp = puertaIzq ? x : mx, xs = puertaIzq ? mx : x;   // x de la puerta y del semi-fijo
         let o = band(xp, y, dw, h) + band(xs, y, w - dw, h);
         // chevrones: vértice en la unión, bisagra de la puerta en una jamba y la del semi-fijo en la opuesta
-        if (puertaIzq) o += `<path d="M${f(x)} ${f(y)}L${f(mx)} ${f(y + h / 2)}L${f(x)} ${f(y + h)} M${f(x + w)} ${f(y)}L${f(mx)} ${f(y + h / 2)}L${f(x + w)} ${f(y + h)}" fill="none"${d}/>`;
-        else o += `<path d="M${f(x + w)} ${f(y)}L${f(mx)} ${f(y + h / 2)}L${f(x + w)} ${f(y + h)} M${f(x)} ${f(y)}L${f(mx)} ${f(y + h / 2)}L${f(x)} ${f(y + h)}" fill="none"${d}/>`;
+        // (solo dentro del vidrio de cada hoja, sin pisar las bandas del marco: Dylan 2026-12-09)
+        const yT = y + t, yB = y + h - t, xL = x + t, xR = x + w - t;
+        if (puertaIzq) o += `<path d="M${f(xL)} ${f(yT)}L${f(mx - t)} ${f(y + h / 2)}L${f(xL)} ${f(yB)} M${f(xR)} ${f(yT)}L${f(mx + t)} ${f(y + h / 2)}L${f(xR)} ${f(yB)}" fill="none"${d}/>`;
+        else o += `<path d="M${f(xR)} ${f(yT)}L${f(mx + t)} ${f(y + h / 2)}L${f(xR)} ${f(yB)} M${f(xL)} ${f(yT)}L${f(mx - t)} ${f(y + h / 2)}L${f(xL)} ${f(yB)}" fill="none"${d}/>`;
         // manija en la puerta, pegada al montante de la unión (sobre el vidrio, junto al marco)
         const mw = Math.max(1.1, Math.min(w, h) * 0.035), mh = Math.min(h * 0.16, 9), gap = t + Math.min(w * 0.03, 1.5);
         const manX = puertaIzq ? mx - gap - mw : mx + gap;
@@ -9641,9 +9686,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             x += cw;
         });
         s += bands;
-        s += `<rect x="${f(bx)}" y="${f(by)}" width="${f(bw)}" height="${f(bh)}" fill="none" stroke="#0A3D62" stroke-width="1.4"/>`;
-        const p = 1.7;
-        s += `<rect x="${f(bx + p)}" y="${f(by + p)}" width="${f(bw - 2 * p)}" height="${f(bh - 2 * p)}" fill="none" stroke="#1c5a85" stroke-width="0.7"/>`;
+        s += marcoBanda(bx, by, bw, bh, t);   // marco perimetral MACIZO del color del acabado (2026-12-09)
         return s + handles;
     }
     // Todas las hojas de la puerta (1, 2, o puerta + semi-fijo) con el layout. `r` = rect del conjunto [x, y, w, h].
@@ -9838,6 +9881,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         // Vidrio efectivo: el de la celda si lo definió (cfg.vidrio), si no el global de la fachada (gv).
         // Así se puede tener, por ej., la puerta en Láminas de Louver y la faja en vidrio.
         const cv = cfg.vidrio || gv;
+        PANEL_KMM = (parseInt(cfg.w) || 0) > 0 ? w / parseInt(cfg.w) : 0;   // escala real de la celda para el grosor del marco
         if (celda === 'louvers') return louverPanel(uid, x, y, w, h);
         if (celda === 'fus') return '';   // hueco de una fusión: lo dibuja el módulo maestro (span) a lo ancho
         let s = cv === 'louvers' ? louverPanel(uid, x, y, w, h) : cv === 'tubos2040' ? tubosPanel(uid, x, y, w, h, parseInt(cfg.h) || 0) : extrudedPanel(uid, x, y, w, h);   // vidrio/louver/tubos + marco 2D (tubos a escala real con el alto en mm)
@@ -9920,9 +9964,13 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             const dash = ap.startsWith('adentro') ? ' stroke-dasharray="3 2"' : '';
             const ix = x + 1, iy = y + 1, iw = w - 2, ih = h - 2;   // pequeño margen para no pisar el marco
             const kmmP = (parseInt(cfg.w) || 0) > 0 ? iw / parseInt(cfg.w) : 0, tirP = celda === 'puerta' ? (cfg.tirador || '') : '';
+            const conMarcoC = !esNoVidrio(cv) && !tieneSemifijo(cfg), tm = conMarcoC ? marcoT(w, h) : 0;
+            const zonaC = (n) => conMarcoC ? zonasVidrio(x, y, w, h, n, tm) : (n < 2 ? [[ix, iy, iw, ih]] : [[ix, iy, iw / 2, ih], [ix + iw / 2, iy, iw / 2, ih]]);
+            if (conMarcoC) { if (ap.includes('2')) s += montanteBanda(x + tm, y + tm, w - 2 * tm, h - 2 * tm, tm); s += hojasBandas(x, y, w, h, ap.includes('2') ? 2 : 1, tm); }
             if (ap.includes('2')) {
-                s += `<line x1="${(ix + iw / 2).toFixed(1)}" y1="${iy.toFixed(1)}" x2="${(ix + iw / 2).toFixed(1)}" y2="${(iy + ih).toFixed(1)}" stroke="#0A3D62" stroke-width="1"/>`;
-                s += `<path d="M${ix.toFixed(1)} ${iy.toFixed(1)}l${(iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)}l${(-iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)} M${(ix + iw).toFixed(1)} ${iy.toFixed(1)}l${(-iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)}l${(iw / 2).toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
+                const z2 = zonaC(2);
+                if (!conMarcoC) s += `<line x1="${(ix + iw / 2).toFixed(1)}" y1="${iy.toFixed(1)}" x2="${(ix + iw / 2).toFixed(1)}" y2="${(iy + ih).toFixed(1)}" stroke="#0A3D62" stroke-width="1"/>`;
+                s += `<path d="${chevDer(z2[0])} ${chevIzq(z2[1])}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
                 if (tirP && tirP !== 'manija') { const der = (cfg.hoja_principal || 'der') === 'der'; s += tiradorHoja(der ? ix + iw / 2 : ix, iy, iw / 2, ih, !der, tirP, kmmP); }
                 else s += manijaPrincipal(ix, iy, iw, ih, (cfg.hoja_principal || 'der') === 'der', false);   // manija en la hoja principal
             } else if (celda === 'puerta' && tieneSemifijo(cfg)) {
@@ -9930,11 +9978,11 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 s += `<g stroke="${marca}" stroke-width="1">${semifijoSymbol(ix, iy, iw, ih, semifijoFrac(cfg, cfg.w), cfg.lado !== 'izq', ap.startsWith('adentro'), kmmP, tirP)}</g>`;
             } else if (cfg.lado === 'izq') {
                 // 1 hoja, vértice a la IZQUIERDA (abre a la izquierda)
-                s += `<path d="M${(ix + iw).toFixed(1)} ${iy.toFixed(1)}l${(-iw).toFixed(1)} ${(ih / 2).toFixed(1)}l${iw.toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
+                s += `<path d="${chevIzq(zonaC(1)[0])}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
                 if (tirP) s += tiradorHoja(ix, iy, iw, ih, false, tirP, kmmP);   // bisagra a la derecha → tirador en el borde izquierdo
             } else {
                 // 1 hoja, vértice a la DERECHA (abre a la derecha, por defecto)
-                s += `<path d="M${ix.toFixed(1)} ${iy.toFixed(1)}l${iw.toFixed(1)} ${(ih / 2).toFixed(1)}l${(-iw).toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
+                s += `<path d="${chevDer(zonaC(1)[0])}" fill="none" stroke="${marca}" stroke-width="1"${dash}/>`;
                 if (tirP) s += tiradorHoja(ix, iy, iw, ih, true, tirP, kmmP);
             }
         } else if (celda === 'osci') {
@@ -9948,24 +9996,26 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 s += `<g stroke="${marca}" stroke-width="1">${obSemifijoSymbol(ix, iy, iw, ih, obIzq, fr, false, (parseInt(cfg.w) || 0) > 0 ? iw / parseInt(cfg.w) : 0)}</g>`;
                 return s;
             }
-            if ((cfg.apertura || '').includes('2')) {
+            const conMarcoO = !esNoVidrio(cv), tmo = conMarcoO ? marcoT(w, h) : 0, dos2 = (cfg.apertura || '').includes('2');
+            const zonaO = (n) => conMarcoO ? zonasVidrio(x, y, w, h, n, tmo) : (n < 2 ? [[ix, iy, iw, ih]] : [[ix, iy, iw / 2, ih], [ix + iw / 2, iy, iw / 2, ih]]);
+            if (conMarcoO) { if (dos2) s += montanteBanda(x + tmo, y + tmo, w - 2 * tmo, h - 2 * tmo, tmo); s += hojasBandas(x, y, w, h, dos2 ? 2 : 1, tmo); }
+            if (dos2) {
                 // 2 hojas (siempre hacia adentro): montante + chevron y abatir por hoja + manija en la principal
-                const hw = iw / 2, mx = ix + hw;
-                s += `<line x1="${mx.toFixed(1)}" y1="${iy.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${(iy + ih).toFixed(1)}" stroke="#0A3D62" stroke-width="1"/>`;
-                s += `<path d="M${ix.toFixed(1)} ${iy.toFixed(1)}l${hw.toFixed(1)} ${(ih / 2).toFixed(1)}l${(-hw).toFixed(1)} ${(ih / 2).toFixed(1)}M${(ix + iw).toFixed(1)} ${iy.toFixed(1)}l${(-hw).toFixed(1)} ${(ih / 2).toFixed(1)}l${hw.toFixed(1)} ${(ih / 2).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"/>`;
-                s += `<path d="M${ix.toFixed(1)} ${(iy + ih).toFixed(1)}l${(hw / 2).toFixed(1)} ${(-ih).toFixed(1)}l${(hw / 2).toFixed(1)} ${ih.toFixed(1)}M${mx.toFixed(1)} ${(iy + ih).toFixed(1)}l${(hw / 2).toFixed(1)} ${(-ih).toFixed(1)}l${(hw / 2).toFixed(1)} ${ih.toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"/>`;
+                const mx = ix + iw / 2, z2 = zonaO(2);
+                if (!conMarcoO) s += `<line x1="${mx.toFixed(1)}" y1="${iy.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${(iy + ih).toFixed(1)}" stroke="#0A3D62" stroke-width="1"/>`;
+                s += `<path d="${chevDer(z2[0])}${chevIzq(z2[1])}" fill="none" stroke="${marca}" stroke-width="1"/>`;
+                s += `<path d="${triAbatir(z2[0])}${triAbatir(z2[1])}" fill="none" stroke="${marca}" stroke-width="1"/>`;
                 s += manijaPrincipal(ix, iy, iw, ih, (cfg.hoja_principal || 'der') === 'der', true);   // hoja principal vista de adentro → espejada en la vista exterior
                 return s;
             }
             // `lado` se define VISTO DESDE ADENTRO (la OB siempre se mira de adentro, usuario 2026-10-16); la fachada
             // es vista exterior → se espeja: "abre a la derecha" (de adentro) = vértice a la IZQUIERDA aquí.
-            const chev = cfg.lado === 'izq'
-                ? `M${ix.toFixed(1)} ${iy.toFixed(1)}l${iw.toFixed(1)} ${(ih / 2).toFixed(1)}l${(-iw).toFixed(1)} ${(ih / 2).toFixed(1)}`
-                : `M${(ix + iw).toFixed(1)} ${iy.toFixed(1)}l${(-iw).toFixed(1)} ${(ih / 2).toFixed(1)}l${iw.toFixed(1)} ${(ih / 2).toFixed(1)}`;
-            s += `<path d="${chev}M${ix.toFixed(1)} ${(iy + ih).toFixed(1)}l${(iw / 2).toFixed(1)} ${(-ih).toFixed(1)}l${(iw / 2).toFixed(1)} ${ih.toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"/>`;
+            const z1o = zonaO(1)[0];
+            s += `<path d="${cfg.lado === 'izq' ? chevDer(z1o) : chevIzq(z1o)}${triAbatir(z1o)}" fill="none" stroke="${marca}" stroke-width="1"/>`;
         } else if (celda === 'proy') {
             // proyectada: bisagra arriba, abre afuera abajo → vértice ABAJO (chevron apex inferior)
-            s += `<polyline points="${(x + pad).toFixed(1)},${(y + pad).toFixed(1)} ${cx.toFixed(1)},${(y + h - pad).toFixed(1)} ${(x + w - pad).toFixed(1)},${(y + pad).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"/>`;
+            if (!esNoVidrio(cv)) { const tp = marcoT(w, h); s += hojasBandas(x, y, w, h, 1, tp); const zp = zonasVidrio(x, y, w, h, 1, tp)[0]; s += `<path d="${chevProy(zp)}" fill="none" stroke="${marca}" stroke-width="1"/>`; }
+            else s += `<polyline points="${(x + pad).toFixed(1)},${(y + pad).toFixed(1)} ${cx.toFixed(1)},${(y + h - pad).toFixed(1)} ${(x + w - pad).toFixed(1)},${(y + pad).toFixed(1)}" fill="none" stroke="${marca}" stroke-width="1"/>`;
         } else if (celda === 'pf') {
             // Paño Fijo con DIVISIONES (usuario 2026-09-17: "un solo paño fijo con divisiones" en vez de 3
             // columnas de 2000): misma función que el Paño Fijo dinámico — `panos` paños iguales, unión "T"
@@ -11802,6 +11852,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         H = Math.max(16, Math.min(600, H));
         const glassOnly = (state.categoria === 'mampara' || state.categoria === 'puerta_vidrio');
         const panelFn = panelFnFor(state.vidrio, glassOnly);
+        PANEL_KMM = (parseInt(state.ancho) || 0) > 0 ? W / parseInt(state.ancho) : 0;
         const tk = glassOnly ? 1.8 : 2.5;
         const herrajeCol = state.herraje_color === 'negro' ? '#111111' : '#8d99a4';
 
@@ -12343,6 +12394,12 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         else if (PROP_BOX[state.type]) { [bx, by, bw, bh] = fitPropRect(state); }
         else if (state.categoria === 'mampara' || state.categoria === 'puerta_vidrio') { bx = 30; by = 5; bw = 40; bh = 50; }
 
+        // Marco macizo: escala real (unidades por mm) para el grosor del perfil, y zonas de vidrio de 1 / 2 hojas donde van
+        // las líneas de apertura (dentro del marco y del marco de hoja; sin marco de perfil → el rect entero, como antes).
+        { const pr0 = (getPanelRects(state) || [])[0], anchoMm = parseInt(state.ancho) || 0; PANEL_KMM = (pr0 && anchoMm > 0) ? pr0[2] / anchoMm : 0; }
+        const conMarco = ['win_abat', 'win_ob', 'door_abat', 'win_proy', 'win_souf'].includes(state.type) && !esNoVidrio(state.vidrio);
+        const mT = conMarco ? marcoT(bw, bh) : 0;
+        const zona = (n) => conMarco ? zonasVidrio(bx, by, bw, bh, n, mT) : (n < 2 ? [[bx, by, bw, bh]] : [[bx, by, bw / 2, bh], [bx + bw / 2, by, bw / 2, bh]]);
         const hasPlan = ['win_abat', 'door_abat', 'win_ob'].includes(state.type);
         // En modo CAD el viewBox se ajusta al panel de vidrio (llenando el módulo) para que los
         // módulos se unan vidrio-con-vidrio al pegarse (imán, fachada compuesta sin huecos).
@@ -12436,20 +12493,21 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             }
 
             case 'win_proy':
-                drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><path d="M${bx} ${by}l${bw / 2} ${bh}l${bw / 2} ${-bh}"/>`;
+                drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><path d="${chevProy(zona(1)[0])}"/>`;
                 break;
             case 'win_souf':
-                drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><path d="M${bx} ${by + bh}l${bw / 2} ${-bh}l${bw / 2} ${bh}"/>`;
+                drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><path d="${triAbatir(zona(1)[0])}"/>`;
                 break;
 
             case 'win_abat':
                 drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/>`;
                 if (state.apertura && state.apertura.includes('2')) {
-                    drawing += `<line x1="${bx + bw / 2}" y1="${by}" x2="${bx + bw / 2}" y2="${by + bh}"/>`;
-                    drawing += `<path d="M${bx} ${by}l${bw / 2} ${bh / 2}l${-bw / 2} ${bh / 2} M${bx + bw} ${by}l${-bw / 2} ${bh / 2}l${bw / 2} ${bh / 2}"/>`;
+                    const z2 = zona(2);
+                    if (!conMarco) drawing += `<line x1="${bx + bw / 2}" y1="${by}" x2="${bx + bw / 2}" y2="${by + bh}"/>`;   // con marco macizo el montante es la banda
+                    drawing += `<path d="${chevDer(z2[0])} ${chevIzq(z2[1])}"/>`;
                     drawing += manijaPrincipal(bx, by, bw, bh, (state.hoja_principal || 'der') === 'der', isD);
                 } else {
-                    drawing += `<path d="M${bx} ${by}l${bw} ${bh / 2}l${-bw} ${bh / 2}"/>`;
+                    drawing += `<path d="${chevDer(zona(1)[0])}"/>`;
                 }
                 drawing += `<g class="plan-view-layer">${drawPlanView(state.type, state, bx, bw)}</g>`;
                 break;
@@ -12457,8 +12515,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const kmmD = (parseInt(state.ancho) || 0) > 0 ? bw / parseInt(state.ancho) : 0;
                 drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/>`;
                 if (state.apertura && state.apertura.includes('2')) {
-                    drawing += `<line x1="${bx + bw / 2}" y1="${by}" x2="${bx + bw / 2}" y2="${by + bh}"/>`;
-                    drawing += `<path d="M${bx} ${by}l${bw / 2} ${bh / 2}l${-bw / 2} ${bh / 2} M${bx + bw} ${by}l${-bw / 2} ${bh / 2}l${bw / 2} ${bh / 2}"/>`;
+                    const z2 = zona(2);
+                    if (!conMarco) drawing += `<line x1="${bx + bw / 2}" y1="${by}" x2="${bx + bw / 2}" y2="${by + bh}"/>`;
+                    drawing += `<path d="${chevDer(z2[0])} ${chevIzq(z2[1])}"/>`;
                     // tirador distinto de la manija: barra / pomo en la hoja principal, junto al montante (compensa el espejo 'D')
                     if (state.tirador && state.tirador !== 'manija') { const der = ((state.hoja_principal || 'der') === 'der') !== isD; drawing += tiradorHoja(der ? bx + bw / 2 : bx, by, bw / 2, bh, !der, state.tirador, kmmD); }
                     else drawing += manijaPrincipal(bx, by, bw, bh, (state.hoja_principal || 'der') === 'der', isD);   // hoja principal = la de la manija
@@ -12467,7 +12526,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     const fr = semifijoFrac(state, state.ancho);
                     drawing += semifijoSymbol(bx, by, bw, bh, fr, true, false, kmmD, state.tirador);
                 } else {
-                    drawing += `<path d="M${bx} ${by}l${bw} ${bh / 2}l${-bw} ${bh / 2}"/>`;
+                    drawing += `<path d="${chevDer(zona(1)[0])}"/>`;
                     if (state.tirador) drawing += tiradorHoja(bx, by, bw, bh, true, state.tirador, kmmD);   // bisagra a la izquierda en la base → tirador en el borde libre (derecha)
                 }
                 drawing += `<g class="plan-view-layer">${tieneSemifijo(state) ? drawPlanView(state.type, { ...state, apertura: (state.apertura || 'adentro_1').replace('_1', '_2') }, bx, bw, semifijoFrac(state, state.ancho)) : drawPlanView(state.type, state, bx, bw)}</g>`;
@@ -12486,13 +12545,14 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 }
                 if ((state.apertura || '').includes('2')) {
                     // 2 hojas (hacia adentro): montante central + chevron y triángulo de abatir por hoja + manija en la principal
-                    const hw = bw / 2, mx = bx + hw;
-                    drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><line x1="${mx}" y1="${by}" x2="${mx}" y2="${by + bh}"/>`;
-                    drawing += `<path d="M${bx} ${by}l${hw} ${bh / 2}l${-hw} ${bh / 2}M${bx + bw} ${by}l${-hw} ${bh / 2}l${hw} ${bh / 2}"/>`;
-                    drawing += `<path d="M${bx} ${by + bh}l${hw / 2} ${-bh}l${hw / 2} ${bh}M${mx} ${by + bh}l${hw / 2} ${-bh}l${hw / 2} ${bh}"/>`;
+                    const mx = bx + bw / 2, z2 = zona(2);
+                    drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/>` + (conMarco ? '' : `<line x1="${mx}" y1="${by}" x2="${mx}" y2="${by + bh}"/>`);
+                    drawing += `<path d="${chevDer(z2[0])}${chevIzq(z2[1])}"/>`;
+                    drawing += `<path d="${triAbatir(z2[0])}${triAbatir(z2[1])}"/>`;
                     drawing += manijaPrincipal(bx, by, bw, bh, (state.hoja_principal || 'der') === 'der', isD);
                 } else {
-                    drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><path d="M${bx} ${by}l${bw} ${bh / 2}l${-bw} ${bh / 2}M${bx} ${by + bh}l${bw / 2} ${-bh}l${bw / 2} ${bh}"/>`;
+                    const z1 = zona(1)[0];
+                    drawing += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}"/><path d="${chevDer(z1)}${triAbatir(z1)}"/>`;
                 }
                 drawing += `<g class="plan-view-layer">${drawPlanView(state.type, state, bx, bw)}</g>`;
                 break;
@@ -12618,6 +12678,17 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const panelFn = panelFnFor(state.vidrio, glassOnly);
         if (state.type === 'door_abat' && doorLayoutActivo(state)) glassLayer += doorHojasSVG(uid, state, getPanelRects(state)[0], { handles: !isCAD, espejo: isD });   // puerta con paneles / travesaños / montante (2026-12-05); el espejo 'D' invierte las columnas para que la franja quede del lado elegido EN PANTALLA
         else if (state.categoria !== 'plegable') getPanelRects(state).forEach(r => { glassLayer += panelFn(uid, r[0], r[1], r[2], r[3], parseInt(state.alto) || 0); });   // el plegable dibuja sus hojas una por una (plegElev); el alto en mm es para los tubos a escala
+        // Marco macizo: montante central (2 hojas) y marcos de hoja en abisagradas / OB / proyectada / soufflet. Los casos con
+        // semi-fijo ya dibujan su propia banda por hoja (semifijoSymbol / obSemifijoSymbol) y la puerta con paneles la suya.
+        if (!glassOnly && !esNoVidrio(state.vidrio) && ['win_abat', 'win_ob', 'door_abat', 'win_proy', 'win_souf'].includes(state.type)
+            && !(state.type === 'door_abat' && (doorLayoutActivo(state) || tieneSemifijo(state))) && !(state.type === 'win_ob' && obSemifijo(state))) {
+            const pr = getPanelRects(state)[0];
+            if (pr) {
+                const t = marcoT(pr[2], pr[3]), dos = (state.apertura || '').includes('2');
+                if (dos) glassLayer += montanteBanda(pr[0] + t, pr[1] + t, pr[2] - 2 * t, pr[3] - 2 * t, t);
+                glassLayer += hojasBandas(pr[0], pr[1], pr[2], pr[3], dos ? 2 : 1, t);
+            }
+        }
         if (galWallsBehind) glassLayer = galWallsBehind + glassLayer;
 
         const isFlipped = ['win_abat', 'win_ob', 'win_souf', 'door_abat'].includes(state.type) && isD;
