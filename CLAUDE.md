@@ -498,6 +498,50 @@ un sandbox sin `window`/`setInterval`/`Date.now`: todo llamado top-level a esas 
     lo refresca a mano cuando cambia `mosquitera` (ese texto se genera una sola vez al crear
     la tarjeta en `addItem`, no se regenera solo con el resto del dibujo).
 
+## Tema del plano: render / blueprint / arquitecto (Dylan 2026-12-09, maquetas v2 y v3 validadas)
+
+Dylan: «los planos no están saliendo bien en PDF; quiero modernizarlo, que sea más impactante». Tres maquetas (la primera no le
+mostró diferencias reales; la segunda, cuatro lenguajes visuales dibujados a mano; la tercera, el elegido en todos los tipos +
+acabados). Decisión: **#1 render de producto para el cuaderno y los PDF (cliente y demás)**, **#3 blueprint para las hojas de
+fabricación** (él imagina el taller con pantallas frente a cada puesto: plano completo y luego la hoja de corte de perfiles,
+continuidad del calculador de materiales, por hacer), **#2 plano de arquitecto guardado** para que un tercero del SaaS elija su
+estilo. Regla firme: **el color del acabado se ve siempre, en los tres**. Memoria `artal-planos-estilos-decision`.
+- **Bloque «TEMA DEL PLANO» del script clásico (antes de `FINISHES`)**: `PLANO_TEMAS`, `PLANO_TEMA` (`'render'` default;
+  override `localStorage.artal_plano_tema`), `setPlanoTema(t, {sinRedibujar})` (pone `body.plano-bp`, vacía `THUMB_CACHE`,
+  `redibujarTodo()`), `aplicarTemaPlano(svg, state)`. **`renderSVG(id)` = `aplicarTemaPlano(renderSVGBase(id), state)`**: el motor
+  de siempre pasó a llamarse `renderSVGBase`; geometría, medidas y planta no cambian, solo cómo se pinta. Expuesto en `window`
+  (`setPlanoTema`, `planoTema`). La ficha `?orderId=&checklist=fabrica` arranca en blueprint (módulo, antes de `restoreData`);
+  `exportPDF` fuerza `render` (`temaPrevPDF`) y lo restaura en el `finally`: **el PDF va siempre en render**.
+- **render**: `applyFinish` reemplaza el placeholder principal `#0A3D62` por un **degradado satinado** `url(#finN)`
+  (`linearGradient` `userSpaceOnUse` sobre el alto del viewBox: `light` → `main` → `dark` de `FINISHES`; inyectado tras la
+  etiqueta `<svg>` o al principio de un fragmento; `flood-color`/`stop-color` reciben el hex porque no admiten `url()`); los
+  cantos `#1c5a85`/`#0d3f5f` siguen planos. **Cotas en etiqueta blanca** (`dimEstilo` / `dimPill` / `dimPillW` / `dimTextAttrs` /
+  `dimLabel`, usados por `dimLineH`, `dimLineV` y `dimSegH` — en la segmentada solo si el tramo es más ancho que la etiqueta).
+  **Chevrones y símbolos de apertura** (paths sin trazo propio del switch grande y del semi-fijo, `RX_CHEVRON`: solo `d`,
+  `fill="none"`, dasharray o width) pasan a carbón `#1b2730` con **halo blanco** detrás (`style="stroke-width:4.6px"`); las
+  flechas de corrido (grupos `style="stroke:#111…"` de correderas, mosquiteras, cortinas y `gridArrow`) reciben una copia blanca
+  más gruesa detrás. Antes esos chevrones heredaban el color del acabado del `style` del root (en una ventana blanca casi no se
+  veían).
+- **blueprint**: fondo `#0A3D62` + retícula (`bpgrid`, rect del tamaño del viewBox: NO más grande, porque `adaptDrawingToContent`
+  y el PDF recortan por `getBBox`), `TEMA_MAPA.blueprint` convierte los neutros del motor (negros de flechas/herrajes, grises de
+  textos, pared `#eceef1`/`#c2cad1`, canto `#86a8c4`) a claros; los acabados NO están en el mapa. El marco conserva su color con
+  **halo claro** detrás: elementos con `stroke="<main del acabado>"` y los rect/line «desnudos» del switch (`RX_DESNUDO`, solo
+  coordenadas). Cotas amarillas `#f6b93b` en mayúsculas; `glassFillStops` devuelve vidrio translúcido claro. CSS
+  `body.plano-bp .drawing-area { background:#0A3D62 }` para el espacio de «meet».
+- **arquitecto**: `TEMA_MAPA.arquitecto` lleva los neutros a tinta `#12314B`, vidrio plano muy claro (`glassFillStops`), cotas en
+  mayúsculas espaciadas y texto fino; el marco sigue con el color del acabado (plano). Sin UI para elegirlo todavía (solo
+  `localStorage`), pensado para el selector de estilo del SaaS.
+- **Arreglo del PDF (era un error, no un gusto)**: todos los renderers inyectan `<style>… stroke-width: 1.5px</style>` con
+  `non-scaling-stroke`; `exportPDF` quitaba el `vector-effect` pero dejaba el `1.5px`, que al rasterizar pasa a 1,5 UNIDADES del
+  plano (≈ 3× más grueso que en pantalla, donde el dibujo mide ≈ 3,1 px por unidad): marcos negros gordos y cotas con bolitas
+  (capturas de Dylan). Ahora `stroke-width:Npx` del estilo (regla general, flechas, halos) se convierte a `N × 0.32` unidades; los
+  `stroke-width` en atributo ya son unidades y no se tocan. `verify.mjs` lo cubre como 8º check del guardrail.
+- `verify.mjs`: blueprint y arquitecto sobre 7 fixtures (corredera, OB, puerta con paño, galandaje, paño fijo, fachada compuesta,
+  ducha: fondo/cotas/tinta presentes, sin degradado de render) y un render (degradado, chevrón con halo, etiqueta, sin
+  `flood-color="url"`): RENDER OK: 377. Probado en navegador: 5 tarjetas en los tres temas, fachada compuesta + ducha + paño
+  adosado, réplica de la rasterización del PDF (grosor igual al de pantalla), miniaturas del catálogo tras cambiar de tema.
+  **Pendiente**: ver la ficha de fábrica real con sesión; tubos/louvers y baranda en blueprint solo pasaron por `verify.mjs`.
+
 ## CAD (dibujo libre) — importante
 
 - El módulo del lienzo tiene proporción real: `item.w = ancho*0.06`, `item.h = alto*0.06`.

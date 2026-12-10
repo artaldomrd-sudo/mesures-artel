@@ -323,6 +323,8 @@
         
         .drawing-area { height: 260px; border: 1px solid #eee; position: relative; background: #fcfcfc; display: flex; align-items: center; justify-content: center; width: 100%; overflow: hidden; }
         .drawing-canvas { cursor: crosshair; touch-action: none; background: white; width: 100%; height: 100%; }
+        /* Tema «blueprint» (hojas de fabricación en pantalla): la caja del dibujo es azul ARTAL como el fondo del plano */
+        body.plano-bp .drawing-area { background: #0A3D62; border-color: #0A3D62; border-radius: 10px; }
         /* ---- Foto anotada (2026-12-09) ---- */
         .item-card.foto-card .drawing-area { height: auto; min-height: 120px; background: #15191d; justify-content: center; align-items: center; }
         .foto-wrap { position: relative; display: inline-block; line-height: 0; max-width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -830,7 +832,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 19:18</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 21:23</div>
         </div>
     </div>
 
@@ -1338,6 +1340,8 @@
         Object.keys(cardsState).forEach(id => { try { generateSummary(id); } catch (e) { } });
         relevoResumenFijo = idsOperacion();
         try { refreshRelevoResumen(idsOperacion()); } catch (e) { }   // el resumen del PDF cubre exactamente lo que va en la hoja (toda la obra o las casas / ítems marcados)
+        const temaPrevPDF = PLANO_TEMA;   // el PDF (cliente y demás) va SIEMPRE en «render»; el blueprint del taller es para pantalla
+        if (temaPrevPDF !== 'render') setPlanoTema('render');
         buildPrintSheets();
 
         const btn = document.querySelector('.side-btn.pdf');
@@ -1446,6 +1450,11 @@
                 .replace(/\s*filter="url\(#shadow-[^"]*\)"/g, '')
                 .replace(/\s*vector-effect="non-scaling-stroke"/g, '')
                 .replace(/vector-effect:\s*non-scaling-stroke;?/g, '')
+                // Sin non-scaling-stroke, «stroke-width: 1.5px» pasa a valer 1.5 UNIDADES del plano (≈ 3× más grueso que en
+                // pantalla, donde el dibujo mide ≈ 3.1 px por unidad): los marcos salían negros y gordos y las cotas con
+                // bolitas (Dylan 2026-12-09, con capturas). Los px del estilo (regla general, flechas, halos) se convierten a
+                // unidades con esa misma escala; los stroke-width en atributo ya están en unidades y no se tocan.
+                .replace(/stroke-width:\s*([\d.]+)px/g, (mm, n) => 'stroke-width:' + (parseFloat(n) * 0.32).toFixed(2))
                 .replace(/<svg\b([^>]*)>/, (mm, attrs) => `<svg${attrs.replace(/\s(width|height|viewBox)="[^"]*"/g, '')} width="${w}" height="${h}" viewBox="${vb.map(v => +v.toFixed(2)).join(' ')}"><style>text{font-family:Arimo,Helvetica,Arial,sans-serif}</style>`);
             const svgDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
             const loader = new Image();
@@ -1521,6 +1530,7 @@
             drawingReplacements.forEach(({ svg, img }) => { img.remove(); svg.style.display = ''; });
             notasVacias.forEach(t => { t.style.display = ''; });
             teardownPrintSheets();
+            if (temaPrevPDF !== 'render') setPlanoTema(temaPrevPDF);
             relevoResumenFijo = null;
             try { refreshRelevoResumen(); } catch (e) { }
             if (btn) { btn.disabled = false; btn.innerHTML = originalBtnHtml; }
@@ -7271,6 +7281,93 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function oblPt(px, h, pz) { return [ px + pz * OBL_C, -h - pz * OBL_S ]; }
 
     // Acabado del perfil/contorno — recolorea todo el contorno azul ARTAL al color elegido
+    // =====================================================================================================
+    // TEMA DEL PLANO (Dylan 2026-12-09, maquetas v2/v3 validadas): cómo se PINTA el dibujo; geometría, medidas y
+    // reglas de planta no cambian.
+    //   render     → cuaderno en pantalla y PDF (cliente y demás): marco satinado del acabado (degradado), vidrio con
+    //                reflejos, cotas en etiquetas blancas, chevrones carbón con halo blanco.
+    //   blueprint  → hojas de fabricación (pantalla del taller; hoy la ficha ?orderId=&checklist=fabrica): fondo azul
+    //                ARTAL con retícula, líneas claras, cotas amarillas; el marco conserva el color del acabado con
+    //                contorno claro para leerse sobre el fondo oscuro.
+    //   arquitecto → reservado para la versión de venta a terceros (elegir el estilo): solo línea azul tinta, cotas en
+    //                mayúsculas; el marco sigue con el color del acabado.
+    // El color del acabado se ve SIEMPRE en los tres (regla de Dylan). El PDF se genera siempre en «render».
+    // Override (pruebas / terceros): localStorage.artal_plano_tema = 'render' | 'blueprint' | 'arquitecto'.
+    const PLANO_TEMAS = { render: 'Render de producto', blueprint: 'Blueprint ARTAL', arquitecto: 'Plano de arquitecto' };
+    let PLANO_TEMA = 'render';
+    try { const t0 = (typeof localStorage !== 'undefined') ? localStorage.getItem('artal_plano_tema') : null; if (t0 && PLANO_TEMAS[t0]) PLANO_TEMA = t0; } catch (e) { }
+    function planoTema() { return PLANO_TEMA; }
+    function setPlanoTema(t, opts) {
+        if (!PLANO_TEMAS[t] || t === PLANO_TEMA) return false;
+        PLANO_TEMA = t;
+        if (typeof document !== 'undefined' && document.body && document.body.classList) document.body.classList.toggle('plano-bp', t === 'blueprint');
+        if (typeof THUMB_CACHE !== 'undefined') Object.keys(THUMB_CACHE).forEach(k => { delete THUMB_CACHE[k]; });
+        if (!(opts && opts.sinRedibujar)) redibujarTodo();
+        return true;
+    }
+    function redibujarTodo() {
+        if (typeof document === 'undefined' || typeof cardsState === 'undefined') return;
+        Object.keys(cardsState).forEach(id => {
+            const st = cardsState[id]; if (!st || st.type === 'draw' || st.categoria === 'foto') return;
+            const sc = document.getElementById('schematic-' + id); if (!sc) return;
+            try { sc.innerHTML = renderSVG(id); if (typeof adaptDrawingToContent === 'function') adaptDrawingToContent(id); } catch (e) { }
+        });
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('DOMContentLoaded', () => { if (PLANO_TEMA === 'blueprint' && document.body) document.body.classList.add('plano-bp'); });
+    if (typeof window !== 'undefined') { window.setPlanoTema = setPlanoTema; window.planoTema = planoTema; window.PLANO_TEMAS = PLANO_TEMAS; }
+
+    const BP_BG = '#0A3D62', BP_LINEA = '#dff1ff', BP_TXT = '#eaf3fa', BP_SUAVE = '#bcd7ec', ARQ_INK = '#12314B';
+    // Colores «neutros» del motor (negro de flechas y herrajes, grises de textos y etiquetas, pared) → equivalente por tema.
+    // Los colores de los acabados (FINISHES) NO están aquí a propósito: el acabado se ve tal cual.
+    const TEMA_MAPA = {
+        blueprint: [['#111111', '#ffffff'], ['#000000', '#ffffff'], ['#0b1116', '#ffffff'], ['#1b2730', '#ffffff'], ['#111', '#ffffff'], ['#000', '#ffffff'],
+            ['#2c3742', BP_TXT], ['#1f2d3a', BP_TXT], ['#2b333b', BP_TXT], ['#333a40', BP_TXT], ['#334155', BP_TXT], ['#4a5560', BP_TXT], ['#333', BP_TXT],
+            ['#5a6672', BP_SUAVE], ['#5a6772', BP_SUAVE], ['#5f6b76', BP_SUAVE], ['#6f7984', BP_SUAVE], ['#7a828a', BP_SUAVE], ['#8b95a0', BP_SUAVE], ['#9aa6b2', BP_SUAVE], ['#555', BP_SUAVE],
+            ['#bdc3c7', '#5f8fb5'], ['#eceef1', '#0f4a78'], ['#c2cad1', '#6fa3cc'], ['#86a8c4', '#9fd3ff']],
+        arquitecto: [['#111111', ARQ_INK], ['#000000', ARQ_INK], ['#0b1116', ARQ_INK], ['#1b2730', ARQ_INK], ['#111', ARQ_INK], ['#000', ARQ_INK],
+            ['#2c3742', ARQ_INK], ['#1f2d3a', ARQ_INK], ['#2b333b', ARQ_INK], ['#333a40', ARQ_INK], ['#334155', ARQ_INK], ['#4a5560', ARQ_INK], ['#333', ARQ_INK],
+            ['#5a6672', ARQ_INK], ['#5a6772', ARQ_INK], ['#5f6b76', ARQ_INK], ['#6f7984', ARQ_INK], ['#7a828a', '#6f8194'], ['#8b95a0', ARQ_INK], ['#9aa6b2', '#8a9bab'], ['#555', ARQ_INK],
+            ['#bdc3c7', '#8fa3b5'], ['#eceef1', '#ffffff'], ['#c2cad1', ARQ_INK], ['#86a8c4', ARQ_INK]],
+    };
+    // Chevrones / símbolos de apertura del switch grande y del semi-fijo: paths SIN trazo propio (heredaban el color del
+    // acabado del root). Se reconocen por tener solo d / fill="none" / dasharray / width.
+    const RX_CHEVRON = /<path d="([^"]*)"((?:\s+(?:fill="none"|stroke-dasharray="[^"]*"|stroke-width="[^"]*"))*)\s*\/>/g;
+    // Marco y montantes «desnudos» del switch grande (solo coordenadas): en blueprint llevan halo claro detrás.
+    const RX_DESNUDO = /<(rect|line)((?:\s+(?:x|y|x1|y1|x2|y2|width|height)="[^"]*")+)\s*\/>/g;
+    let bpSeq = 0;
+    function aplicarTemaPlano(svg, state) {
+        if (typeof svg !== 'string' || svg.indexOf('<svg') === -1) return svg;
+        if (state && state.categoria === 'foto') return svg;
+        const t = PLANO_TEMA;
+        if (t === 'render') {
+            svg = svg.replace(RX_CHEVRON, (m, d, rest) => `<path d="${d}" fill="none" stroke="#ffffff" stroke-opacity="0.85" style="stroke-width:4.6px"/><path d="${d}" stroke="#1b2730"${rest}/>`);
+            // flechas de corrido (grupos negros de correderas, mosquiteras, cortinas y fachada) → copia blanca más gruesa detrás
+            svg = svg.replace(/<g style="stroke:#111(?:111)?;stroke-width:[^"]*"([^>]*)>([\s\S]*?)<\/g>/g, (m, rest, inner) =>
+                `<g style="stroke:#ffffff;stroke-opacity:.85;fill:none"${rest}>${inner.replace(/<(line|polyline|path)\b/g, '<$1 style="stroke-width:5px"')}</g>` + m);
+            return svg;
+        }
+        const ink = t === 'blueprint' ? '#ffffff' : ARQ_INK;
+        svg = svg.replace(RX_CHEVRON, (m, d, rest) => `<path d="${d}" stroke="${ink}"${rest}/>`);
+        for (const [de, a] of TEMA_MAPA[t]) svg = svg.split(de + '"').join(a + '"').split(de + ';').join(a + ';');
+        if (t === 'blueprint') {
+            const f = finishColors((state && state.color_perfil) || 'natural', state && state.color_ral);
+            if (f) {
+                const rx = new RegExp(`<(rect|line|path|polyline|polygon)\\b([^>]*?)stroke="${f.main}"([^>]*?)\\/>`, 'g');
+                const limpia = a => a.replace(/\s(fill|stroke-dasharray|style|stroke-opacity)="[^"]*"/g, '');
+                svg = svg.replace(rx, (m, tag, a, b) => `<${tag}${limpia(a)} fill="none" stroke="${BP_LINEA}" stroke-opacity="0.9" style="stroke-width:3.6px"${limpia(b)}/>` + m);
+            }
+            svg = svg.replace(RX_DESNUDO, (m, tag, attrs) => `<${tag}${attrs} fill="none" stroke="${BP_LINEA}" stroke-opacity="0.9" style="stroke-width:3.6px"/>` + m);
+            const vbm = svg.match(/<svg\b[^>]*\bviewBox="([^"]+)"/);
+            const vb = vbm ? vbm[1].trim().split(/[\s,]+/).map(Number) : null;
+            if (vb && vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) {
+                const [x, y, w, h] = vb, g = (w / 16).toFixed(2), gid = 'bpgrid' + (++bpSeq);
+                svg = svg.replace(/<svg\b[^>]*>/, m => m + `<defs><pattern id="${gid}" width="${g}" height="${g}" patternUnits="userSpaceOnUse"><path d="M${g} 0H0V${g}" fill="none" stroke="#ffffff" stroke-opacity="0.07" style="stroke-width:1px"/></pattern></defs>`
+                    + `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${BP_BG}" stroke="none"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${gid})" stroke="none"/>`);
+            }
+        }
+        return svg;
+    }
+
     const FINISHES = {
         natural: { main: '#7c858c', light: '#9aa2a9', dark: '#626a70' }, // plata / aluminio (gris)
         negro:   { main: '#1a1a1a', light: '#3a3a3a', dark: '#000000' }, // negro mate
@@ -7314,10 +7411,25 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (key === 'ral') { const h = ralHex(ral); return { main: h, light: shade(h, 12), dark: shade(h, -22) }; }
         return FINISHES[key];
     }
+    let finSeq = 0;
     function applyFinish(svg, key, ral) {
         key = key || 'natural';
         const f = finishColors(key, ral);
         if (!f) return svg;
+        if (PLANO_TEMA === 'render') {
+            // Tema «render»: el color PRINCIPAL del acabado va como degradado satinado (claro arriba → tono → oscuro
+            // abajo) en userSpaceOnUse sobre todo el alto del viewBox — así vale también como `stroke` de líneas
+            // horizontales (un degradado por caja de objeto no se pinta en una línea de alto 0). Los tonos claro/oscuro
+            // de los cantos siguen planos. flood-color/stop-color no admiten url(): van con el hex.
+            const gid = 'fin' + (++finSeq);
+            let y1 = 0, y2 = 100;
+            const vbm = svg.match(/<svg\b[^>]*\bviewBox="([^"]+)"/);
+            if (vbm) { const vb = vbm[1].trim().split(/[\s,]+/).map(Number); if (vb.length === 4 && vb.every(Number.isFinite) && vb[3] > 0) { y1 = vb[1]; y2 = vb[1] + vb[3]; } }
+            const grad = `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="${y1}" x2="0" y2="${y2}"><stop offset="0" stop-color="${f.light}"/><stop offset="0.5" stop-color="${f.main}"/><stop offset="1" stop-color="${f.dark}"/></linearGradient></defs>`;
+            svg = svg.replace(/(flood-color|stop-color|lighting-color)="#0A3D62"/g, `$1="${f.main}"`).split('#0A3D62').join(`url(#${gid})`);
+            svg = /<svg\b[^>]*>/.test(svg) ? svg.replace(/<svg\b[^>]*>/, m => m + grad) : grad + svg;
+            return svg.split('#1c5a85').join(f.light).split('#0d3f5f').join(f.dark).split('#072c46').join(f.dark);
+        }
         return svg.split('#0A3D62').join(f.main)
                   .split('#1c5a85').join(f.light)
                   .split('#0d3f5f').join(f.dark)
@@ -7343,6 +7455,19 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Paradas del degradado según el color/tipo de vidrio (tiñe el vidrio, no el borde)
     function glassFillStops(color) {
         if (color === 'acido') color = 'esmerilado';   // «Ácido / esmerilado (opaco)» es una sola opción (Dylan 2026-12-05)
+        if (PLANO_TEMA === 'blueprint') {   // sobre fondo azul: vidrio translúcido claro (el tinte se nota, el fondo se ve)
+            switch (color) {
+                case 'negro': return [['0%', '#7b828a', '0.5'], ['50%', '#4a5057', '0.55'], ['100%', '#2b3036', '0.6']];
+                case 'azul': return [['0%', '#cfe9fb', '0.30'], ['50%', '#86bdea', '0.32'], ['100%', '#4f93d1', '0.40']];
+                case 'esmerilado': return [['0%', '#eceff1', '0.55'], ['50%', '#e0e5e9', '0.5'], ['100%', '#d3dadf', '0.55']];
+                case 'reflectivo': return [['0%', '#dde9ef', '0.5'], ['50%', '#a9c4d2', '0.5'], ['100%', '#7ea0b4', '0.55']];
+                default: return [['0%', '#eaf4fb', '0.20'], ['50%', '#c6dcec', '0.16'], ['100%', '#9dbfdb', '0.26']];
+            }
+        }
+        if (PLANO_TEMA === 'arquitecto') {   // plano de línea: vidrio plano muy claro, sin degradado marcado
+            const flat = { negro: '#c7cdd3', azul: '#d9e8f3', esmerilado: '#eceff1', reflectivo: '#dbe6ec' }[color] || '#eef4f8';
+            return [['0%', flat, '1'], ['100%', flat, '1']];
+        }
         switch (color) {
             case 'negro': // negro / transparente (vidrio ahumado)
                 return [['0%', '#7b828a', '0.62'], ['50%', '#4a5057', '0.6'], ['100%', '#2b3036', '0.64']];
@@ -7502,8 +7627,23 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // en vez de solo un texto flotante para que quede claro a qué tramo corresponde cada medida
     // (línea de un extremo al otro), sobre todo cuando hay más de una medida junta (paños).
     const DIM_COLOR = '#5a6772';
+    // Estilo de las cotas según el tema del plano: render = gris pizarra + etiqueta blanca redondeada detrás del
+    // valor; blueprint = amarillo ARTAL en mayúsculas; arquitecto = azul tinta, mayúsculas espaciadas, texto fino.
+    function dimEstilo() {
+        if (PLANO_TEMA === 'blueprint') return { linea: '#f6b93b', texto: '#f6b93b', pill: false, upper: true, ls: 0.35, fw: 'bold' };
+        if (PLANO_TEMA === 'arquitecto') return { linea: ARQ_INK, texto: ARQ_INK, pill: false, upper: true, ls: 0.5, fw: 'normal' };
+        return { linea: '#6b7a88', texto: '#1f2d3a', pill: true, upper: false, ls: 0, fw: 'bold' };
+    }
+    function dimTextAttrs(e, fs) { return `font-family="Arimo, Helvetica, Arial, sans-serif" font-size="${fs}" font-weight="${e.fw}" fill="${e.texto}"${e.ls ? ` letter-spacing="${e.ls}"` : ''}`; }
+    function dimLabel(e, label) { label = String(label); return (e.upper && label.indexOf('<') === -1) ? label.toUpperCase() : label; }
+    function dimPillW(label, fs) { return String(label).replace(/<[^>]*>/g, '').length * fs * 0.56 + fs * 1.0; }
+    function dimPill(cx, cy, label, fs) {
+        const w = dimPillW(label, fs), h = fs * 1.36;
+        return `<rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="#ffffff" fill-opacity="0.94" stroke="#c9d6e2" style="stroke-width:1px"/>`;
+    }
     function dimLineH(x1, x2, y, edgeY, label, fontSize, textGap) {
         fontSize = fontSize || 6;
+        const e = dimEstilo();
         // El texto se dibuja en su línea de base (sin dominant-baseline), así que los glifos
         // crecen HACIA ARRIBA desde `textY` — con el texto arriba de la línea (dir=-1, el uso de
         // siempre en toda la app) eso ayuda a alejarlo de la línea; con el texto ABAJO (dir=+1,
@@ -7514,7 +7654,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const over = 1.3, tick = 1.4;
         textGap = textGap === undefined ? 2.6 : textGap;
         const yFar = y + dir * over;
-        let s = `<g stroke="${DIM_COLOR}" stroke-width="0.4" fill="none">`;
+        let s = `<g stroke="${e.linea}" stroke-width="0.4" fill="none">`;
         s += `<line x1="${x1.toFixed(1)}" y1="${edgeY.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${yFar.toFixed(1)}"/>`;
         s += `<line x1="${x2.toFixed(1)}" y1="${edgeY.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${yFar.toFixed(1)}"/>`;
         s += `<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
@@ -7526,7 +7666,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         // dominant-baseline="hanging" para que cuelguen hacia abajo y queden separados de la línea.
         const textY = y + dir * (dir > 0 ? Math.max(textGap, 1.5) : textGap);
         const baseAttr = dir > 0 ? ' dominant-baseline="hanging"' : '';
-        s += `<text x="${((x1 + x2) / 2).toFixed(1)}" y="${textY.toFixed(1)}" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="bold" fill="#2c3742" text-anchor="middle"${baseAttr} stroke="none">${label}</text>`;
+        const cxT = (x1 + x2) / 2;
+        if (e.pill) s += dimPill(cxT, dir > 0 ? textY + fontSize * 0.5 : textY - fontSize * 0.36, label, fontSize);
+        s += `<text x="${cxT.toFixed(1)}" y="${textY.toFixed(1)}" ${dimTextAttrs(e, fontSize)} text-anchor="middle"${baseAttr} stroke="none">${dimLabel(e, label)}</text>`;
         return s;
     }
     // Línea de cota SEGMENTADA (estilo plano de arquitecto): una sola línea con marcas en cada
@@ -7535,21 +7677,27 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // la línea (hacia el dibujo).
     function dimSegH(xs, mms, y, edgeY, fontSize) {
         fontSize = fontSize || 3.6;
+        const e = dimEstilo();
         const dir = Math.sign(y - edgeY) || 1, over = 1.3, tick = 1.4;
-        let s = `<g stroke="${DIM_COLOR}" stroke-width="0.4" fill="none">`;
+        let s = `<g stroke="${e.linea}" stroke-width="0.4" fill="none">`;
         xs.forEach(x => { s += `<line x1="${x.toFixed(1)}" y1="${edgeY.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y + dir * over).toFixed(1)}"/>`; });   // testigos
         s += `<line x1="${xs[0].toFixed(1)}" y1="${y.toFixed(1)}" x2="${xs[xs.length - 1].toFixed(1)}" y2="${y.toFixed(1)}"/>`;                        // línea principal
         xs.forEach(x => { s += `<line x1="${(x - tick / 2).toFixed(1)}" y1="${(y + tick / 2).toFixed(1)}" x2="${(x + tick / 2).toFixed(1)}" y2="${(y - tick / 2).toFixed(1)}"/>`; });   // marcas 45°
         s += `</g>`;
-        for (let i = 0; i < mms.length; i++) { const cxm = (xs[i] + xs[i + 1]) / 2; s += `<text x="${cxm.toFixed(1)}" y="${(y - 1.3).toFixed(1)}" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="bold" fill="#2c3742" text-anchor="middle" stroke="none">${mms[i]}</text>`; }
+        for (let i = 0; i < mms.length; i++) {
+            const cxm = (xs[i] + xs[i + 1]) / 2;
+            if (e.pill && Math.abs(xs[i + 1] - xs[i]) > dimPillW(mms[i], fontSize) * 1.15) s += dimPill(cxm, y - 1.3 - fontSize * 0.36, mms[i], fontSize);
+            s += `<text x="${cxm.toFixed(1)}" y="${(y - 1.3).toFixed(1)}" ${dimTextAttrs(e, fontSize)} text-anchor="middle" stroke="none">${dimLabel(e, mms[i])}</text>`;
+        }
         return s;
     }
     function dimLineV(y1, y2, x, edgeX, label, fontSize) {
         fontSize = fontSize || 6;
+        const e = dimEstilo();
         const dir = Math.sign(x - edgeX) || 1;
         const over = 1.3, tick = 1.4, textGap = 2.2;
         const xFar = x + dir * over;
-        let s = `<g stroke="${DIM_COLOR}" stroke-width="0.4" fill="none">`;
+        let s = `<g stroke="${e.linea}" stroke-width="0.4" fill="none">`;
         s += `<line x1="${edgeX.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${xFar.toFixed(1)}" y2="${y1.toFixed(1)}"/>`;
         s += `<line x1="${edgeX.toFixed(1)}" y1="${y2.toFixed(1)}" x2="${xFar.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
         s += `<line x1="${x.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
@@ -7558,7 +7706,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         s += `</g>`;
         const textX = x + dir * textGap;
         const midY = (y1 + y2) / 2;
-        s += `<text x="${textX.toFixed(1)}" y="${midY.toFixed(1)}" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="bold" fill="#2c3742" text-anchor="${dir > 0 ? 'start' : 'end'}" dominant-baseline="middle" stroke="none">${label}</text>`;
+        if (e.pill) { const tw = dimPillW(label, fontSize) - fontSize; s += dimPill(textX + dir * tw / 2, midY, label, fontSize); }
+        s += `<text x="${textX.toFixed(1)}" y="${midY.toFixed(1)}" ${dimTextAttrs(e, fontSize)} text-anchor="${dir > 0 ? 'start' : 'end'}" dominant-baseline="middle" stroke="none">${dimLabel(e, label)}</text>`;
         return s;
     }
 
@@ -12170,7 +12319,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         return svg;
     }
 
-    function renderSVG(id) {
+    // Punto de entrada: dibuja con el motor de siempre y aplica el tema del plano (render / blueprint / arquitecto) encima.
+    function renderSVG(id) { return aplicarTemaPlano(renderSVGBase(id), cardsState[id]); }
+    function renderSVGBase(id) {
         const state = cardsState[id];
         if (state.categoria === 'foto') return renderFoto(state, id);
         if (state.categoria === 'baranda') return applyFinish(renderBaranda(state, id), state.color_perfil, state.color_ral);
@@ -14169,6 +14320,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     const snap = await getDoc(doc(db, 'orders', orderIdParam));
                     if (!snap.exists()) { alert('No se encontró ese pedido.'); return; }
                     const orderData = snap.data();
+                    // Hoja de fabricación en pantalla (fábrica / taller): tema «blueprint» (Dylan 2026-12-09). El PDF sigue en render.
+                    if (checklistRole === 'fabrica' && window.setPlanoTema) window.setPlanoTema('blueprint', { sinRedibujar: true });
                     restoreData(orderData.appJSON);
                     buildReadonlyView(checklistRole, orderData);
                     if (checklistRole === 'chofer' || checklistRole === 'instalador' || checklistRole === 'fabrica') {

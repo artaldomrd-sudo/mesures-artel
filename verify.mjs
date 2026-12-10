@@ -39,6 +39,7 @@ console.log('SYNTAX OK');
   // (ej. el comentario que dice "nunca usar requestAnimationFrame" contiene la palabra prohibida).
   const codeOnly = body.split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n');
   const checks = [
+    ['stroke-width en px → unidades al rasterizar (líneas gordas en el PDF, 2026-12-09)', codeOnly.includes("stroke-width:' + (parseFloat(n) * 0.32)")],
     ['rasteriza el SVG a PNG vía <canvas> (drawImage)', /ctx2d\.drawImage\(/.test(codeOnly)],
     ['quita el filter de sombra antes de rasterizar (si no, Safari no pinta el vidrio)', /replace\(\/\\s\*filter="url\\\(#shadow-/.test(codeOnly)],
     ['calcula width\\/height explícitos en vez de depender de object-fit', /fitScale\s*=\s*Math\.min/.test(codeOnly)],
@@ -63,7 +64,7 @@ const ctx = { document, console, setTimeout, clearTimeout, Date, Math, JSON, par
 ctx.addEventListener = () => {}; ctx.matchMedia = () => ({ matches: false, addListener() {} });
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.relevoResumenCalc=relevoResumenCalc;globalThis.parseUnidades=parseUnidades;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
+vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.relevoResumenCalc=relevoResumenCalc;globalThis.parseUnidades=parseUnidades;globalThis.__setTema=setPlanoTema;globalThis.__tema=planoTema;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
 
 const types = ['cor2', 'cor3', 'cor4_cent', 'cor4_lat', 'cor6_cent', 'cor6_lat',
   'gal1', 'gal2_cent', 'gal2_lat', 'gal3_3v', 'gal4_2v', 'gal4_4v', 'gal6_3v',
@@ -390,5 +391,36 @@ try {
   if (!/otro dispositivo/.test(c)) throw new Error('sin aviso de foto en otro dispositivo');
   ok += 3;
 } catch (e) { fail++; console.error('  foto anotada:', e.message); }
+// Temas del plano (2026-12-09): todo lo de arriba corrió en «render» (default). Blueprint y arquitecto sobre una
+// muestra de tipos + fachada compuesta + paño adosado; se comprueba que el tema deje su huella y que el acabado siga.
+for (const tema of ['blueprint', 'arquitecto']) {
+  ctx.__setTema(tema, { sinRedibujar: true });
+  const muestra = [
+    ['cor2', { type: 'cor2', categoria: 'corredera', ancho: 2000, alto: 1200, orientacion: 'I', color_perfil: 'negro', mosquitera: 'con', vidrio: 'templado', espesor: '10mm', color_vidrio: 'azul', tipo_aluminio: 'E100' }],
+    ['win_ob', { type: 'win_ob', categoria: 'ventana', ancho: 1400, alto: 1200, apertura: 'adentro_2', orientacion: 'I', color_perfil: 'blanco', vidrio: 'templado', espesor: '10mm', vista: 'adentro' }],
+    ['door_abat', { type: 'door_abat', categoria: 'ventana', ancho: 900, alto: 2130, apertura: 'adentro_1', orientacion: 'D', color_perfil: 'madera', tirador: 'manija', vidrio: 'laminado', espesor: '4+4', panoArriba: { alto: 400, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', fijacion: 'p40', color_perfil: 'madera' } }],
+    ['gal2_lat', { type: 'gal2_lat', categoria: 'galandaje', ancho: 1335, alto: 1100, anchoMarco: 2070, orientacion: 'I', color_perfil: 'negro', gal_tubo: 'lat', gal_install: 'dentro', gal_sheetrock: 'si', vista: 'afuera', vidrio: 'templado', espesor: '10mm' }],
+    ['fachada_din', { type: 'fachada_din', categoria: 'fachada', ancho: 3395, alto: 2505, panos: 3, union: 'tope', fijacion: 'p40_puerta', color_perfil: 'grafito', vidrio: 'templado', espesor: '10mm' }],
+    ['fachada_grid', { type: 'fachada_grid', categoria: 'fachada_grid', color_perfil: 'ral', color_ral: '7039', cols: [{ w: 1400, rows: [{ h: 1200, celda: 'osci', alu: 'p40_ventana', apertura: 'adentro_2', hoja_principal: 'der' }] }, { w: 2000, rows: [{ h: 1200, celda: 'cor2', alu: 'E100', cor_interior: 'I' }] }], verPlanta: true, tubos: {} }],
+    ['ducha', { type: 'ducha_facade', categoria: 'cerramiento', alto: 2000, color_perfil: 'natural', paneles: [{ tipo: 'fijo', ancho: 800, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', herraje_color: 'negro', fijacion: 'conectores', orientacion: 'I' }, { tipo: 'deslizante', ancho: 700, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', herraje_color: 'negro', fijacion: 'conectores', orientacion: 'D' }] }],
+  ];
+  for (const [n, st] of muestra) {
+    try {
+      const out = ctx.__render('t_' + n, st);
+      if (tema === 'blueprint' && !/bpgrid/.test(out)) throw new Error('sin fondo blueprint');
+      if (tema === 'blueprint' && !/#f6b93b/.test(out) && n !== 'ducha') throw new Error('sin cotas amarillas');
+      if (tema === 'arquitecto' && !/#12314B/.test(out)) throw new Error('sin tinta de arquitecto');
+      if (/url\(#fin\d+\)/.test(out)) throw new Error('degradado de render dentro de otro tema');
+      ok++;
+    } catch (e) { fail++; console.error(`  tema ${tema} ${n}:`, e.message); }
+  }
+}
+ctx.__setTema('render', { sinRedibujar: true });
+try {
+  const r = ctx.__render('t_r', { type: 'win_abat', categoria: 'ventana', ancho: 1000, alto: 1200, apertura: 'adentro_1', orientacion: 'I', color_perfil: 'negro', vidrio: 'templado', espesor: '10mm' });
+  if (!/url\(#fin\d+\)/.test(r) || !/stroke="#1b2730"/.test(r) || !/rx="[\d.]+" fill="#ffffff" fill-opacity="0.94"/.test(r)) throw new Error('render sin degradado / chevrón con halo / etiqueta de cota');
+  if (/flood-color="url/.test(r)) throw new Error('flood-color con url()');
+  ok++;
+} catch (e) { fail++; console.error('  tema render:', e.message); }
 console.log(`RENDER OK: ${ok} FAIL: ${fail}`);
 process.exit(fail ? 1 : 0);
