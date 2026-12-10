@@ -357,6 +357,8 @@ try {
     try { const svg = ctx.__render('card1', { ...B, forma, fijacion: fij, pasamanos: pas, extIni: pas === 'u' ? 'poste' : 'pared', extFin: pas === 'sin' ? 'pared' : 'libre', tramos: JSON.parse(JSON.stringify(tramos)) }); if (!/V1/.test(svg)) throw new Error('sin V1'); ok++; }
     catch (e) { fail++; console.error('  baranda', forma, fij, pas, e.message); }
   }
+  try { const svg = ctx.__render('card1', { ...B, locked: true, fijacion: 'base_u', pasamanos: 'u', tramos: JSON.parse(JSON.stringify(formas.L)) }); if (!/plan-view-layer/.test(svg) || !/VISTA 3D/.test(svg)) throw new Error('sin planta al validar'); ok++; } catch (e) { fail++; console.error('  baranda validada', e.message); }
+  try { const r = ctx.relevoResumenCalc({ a: { ...B, locked: true, fijacion: 'prensa_suelo', pasamanos: 'tubo50', tramos: formas.L, cantidad: 2 }, b: { ...B, locked: true, fijacion: 'base_u', pasamanos: 'u', tramos: [{ L: 3200 }] } }); if (!r.barandas || r.barandas.n !== 3 || r.barandas.vidrios !== 8 || !r.barandas.perfilU || !r.barandas.remateU || !r.barandas.prensas) throw new Error(JSON.stringify(r.barandas)); ok++; } catch (e) { fail++; console.error('  barandas totales', e.message); }
   for (const d of [null, 2100]) try { ctx.__render('card1', { ...B, pose: 'escalera', fijacion: 'conector_cuadrado', pasamanos: 'tubo50', tramos: [{ L: 3360, desnivel: d }, { L: 1200, plataforma: true }] }); ok++; } catch (e) { fail++; console.error('  baranda escalera', d, e.message); }
   try {
     // despiece: base U recta pared/pared 3200 → 2 vidrios de 1570 (3200 − 20 − 20 − 20) / 2; L vidrio a vidrio: A termina a 0, B arranca con el espesor (12)

@@ -1514,7 +1514,14 @@ nuevos = pared en los extremos, esquina vidrio a vidrio, sin pasamanos, escalera
   siempre (mismos números que antes); `barandaDespiece(st)` numera V1…Vn de corrido (letra de tramo A, B, C…). `pasamanosBaranda`
   (ml, barras de U con `planSecuencialPerfilU`, codos en esquinas sin poste, tapas en extremos que no son pared), `postesBaranda`,
   `barPlantaPuntos` (recorrido en planta: giro der = horario visto desde arriba).
-- **Dibujo** (`renderBaranda2D`): base U (90 mm) y U de remate / tubo 40 macizos con placeholder del acabado, tubo Ø 50 en color del
+- **Dibujo = VISTA 3D (`renderBaranda3D`, Dylan 2026-12-09 segunda vuelta: «arriba toda la parte técnica y debajo se va construyendo la
+  vista 3D; cuando se valida queda la 3D, la planta y debajo el descriptivo»)**: proyección oblicua (X = eje x de la planta, Z = eje y
+  hacia el que mira, Y = alto; `s` = unidades por mm, 100 unidades de ancho proyectado), tramos pintados de atrás hacia adelante
+  (orden por Z medio); por tramo: losa con canto (rampa con peldaños en escalera), pared en los extremos, base U (cara exterior + cara
+  superior con placeholders del acabado), vidrios V1…Vn con etiqueta y ancho, prensas / conectores / conector entre vidrios, moldura U o
+  tubo Ø 50, postes, cápsula «A · 3200 mm» bajo la losa y el alto en el tramo más cercano. **Con el candado cerrado** agrega la planta
+  (`barandaPlantaSVG`, `plan-view-layer`) debajo (`toggleLock` redibuja la baranda). `renderBaranda2D` (elevación desarrollada) queda
+  en el código, sin uso, reservada para la hoja de fabricación. Detalle de la elevación 2D que sigue valiendo para la 3D: base U (90 mm) y U de remate macizos con placeholder del acabado, tubo Ø 50 en color del
   herraje, vidrios V1…Vn con su ancho y las juntas visibles, pared rayada / poste / nada en los extremos, esquina con línea roja y
   rótulo en dos líneas (`ESQUINA 90°` + tipo), cota por tramo con «Tramo A» y total, alto a la derecha, escalera con peldaños
   (175 mm) y texto «↗ desnivel · ángulo · vidrio en pendiente», y debajo la **planta** (`plan-view-layer`, solo con giros y sin
@@ -1523,9 +1530,11 @@ nuevos = pared en los extremos, esquina vidrio a vidrio, sin pasamanos, escalera
   usual ya sabemos qué fijación usaremos… que sea lo primero y al elegir se oculte»): abierto en una baranda nueva (`fijElegida:false`),
   al elegir se pliega a una línea compacta «Fijación · Prensa de suelo · cambiar» (`barandaSetFij`, `barFijAbierta`, `barandaAbrirFij`);
   las guardadas de antes (sin el campo) arrancan plegadas. Luego `renderBarandaBuilder`: 2 Forma (Recta · En L · En U · Escalera · Libre, `barandaSetForma`);
-  3 **medidas sobre la planta** (`barandaPlantaEditor`: SVG + `<input class="bar-pin">` sobre cada lado y botones `.bar-tag` en
-  extremos (`barandaCycleExt`: pared → libre → poste) y esquinas (`barandaCycleEsq`: vidrio → poste → vuelta); en escalera filas
-  largo/desnivel/descansillo) + lista de tramos (giro/ángulo en Libre, ajuste manual vidrios/puntos, ✕, «+ Tramo»); 4 remate superior / pasamanos como tarjetas con dibujito (`barandaSetPas` y `barandaSetFij` regeneran el menú: acabado si base U / moldura U,
+  3 **medidas SOLO sobre la planta** (Dylan: «nada mejor que trabajar directo sobre el plano»; `barandaPlantaEditor`: SVG + `<input
+  class="bar-pin">` sobre cada lado y botones `.bar-tag` en extremos (`barandaCycleExt`: pared → libre → poste) y esquinas (hacia
+  ADENTRO de la L; `barandaCycleEsq`: vidrio → poste → vuelta); debajo solo lo que la planta no puede decir: en escalera filas
+  largo/desnivel/descansillo y en Libre giro/ángulo por tramo, ✕ y «+ Tramo»); el ajuste manual de vidrios/puntos vive plegado en la
+  sección 6 («Ajustar el despiece a mano», `onchange` porque esa sección se repinta entera); 4 remate superior / pasamanos como tarjetas con dibujito (`barandaSetPas` y `barandaSetFij` regeneran el menú: acabado si base U / moldura U,
   herraje inox si prensas / conectores laterales / tubo Ø 50 / conector entre vidrios); 5 altura (chips 1000/1100/1200 + input, `barandaSetAlto`) y cantidad
   (la fila «H Total» de la plantilla se quitó); 6 `barandaDespieceHtml` (tabla V1…Vn + materiales: perfil U, pasamanos, postes,
   prensas/conectores, resina, tornillos) que se repinta entera (`refreshBarandaConsumiblesTxt`); los inputs de admin siguen. El menú
@@ -1534,8 +1543,11 @@ nuevos = pared en los extremos, esquina vidrio a vidrio, sin pasamanos, escalera
   prensas/conectores · Instalación · Fijación/Acabado/Herraje · Vidrio. **Perfilería** (`perfElemento` rama `baranda`, ya no «no
   incluido»): perfil U base, pasamanos, vidrios reales, prensas/conectores/postes/tapas/resina/tornillos (÷ cantidad porque la
   perfilería multiplica). **Partes de fábrica**: «Pasamanos» solo si lo lleva (**pendiente `ops/partes.js`, área sistema**).
-  Cotización cliente agrega «Pasamanos …». `verify.mjs`: 4 formas × 5 fijaciones × 4 pasamanos + escalera + `BARANDA OK` (despiece,
-  compat, hipotenusa, pasamanos, perfilería). **Pendiente**: la isométrica para el PDF del cliente (en la maqueta era opcional).
+  Cotización cliente agrega «Pasamanos …». **Resumen del relevo**: fila «Barandas» (`barandasTotales(states)` dentro de `relevoResumenCalc`:
+  barandas y ml, vidrios, perfil U y moldura U en barras optimizadas, tubo Ø 50 en ml, conectores entre vidrios, prensas, conectores
+  laterales, postes, resina, tornillos / barras roscadas) = el «conteo total» que pidió Dylan, con las mismas reglas que cada tarjeta.
+  `verify.mjs`: 4 formas × 5 fijaciones × 4 pasamanos + escalera + `BARANDA OK` (despiece,
+  compat, hipotenusa, pasamanos, perfilería). La vista 3D de la tarjeta (y del PDF) cubre la isométrica de la maqueta.
 
 ## Baranda: consumibles de instalación (resina y tornillos, 2026-09-07)
 

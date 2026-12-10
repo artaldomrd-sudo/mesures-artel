@@ -468,6 +468,8 @@
         .bar-desp table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
         .bar-desp th { text-align: left; color: var(--artal-blue); font-size: 10.5px; padding: 3px 4px; border-bottom: 1px solid #dde3ea; }
         .bar-desp td { padding: 3px 4px; border-bottom: 1px solid #eef2f6; }
+        .bar-ajuste { margin: 4px 0 6px; font-size: 11px; }
+        .bar-ajuste summary { cursor: pointer; color: #5f8fb5; font-weight: 700; }
         .bar-fij { margin: 6px 0 4px; }
         .bar-fij-compacta { display: flex; align-items: center; gap: 8px; border: 1.5px solid #c9d6e2; border-radius: 10px; padding: 4px 10px; background: #fff; cursor: pointer; font-size: 12.5px; color: #1f2d3a; }
         .bar-fij-compacta svg { width: 40px; height: 30px; }
@@ -866,7 +868,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 22:25</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 22:38</div>
         </div>
     </div>
 
@@ -3684,6 +3686,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             if (btn) { btn.textContent = '✓ Validar'; btn.classList.remove('on'); btn.title = 'Validar: cierra la tarjeta y genera el resumen'; }
         }
         if (willLock && cardsState[id].copiaDe) delete cardsState[id].copiaDe;   // candado cerrado = tarjeta verificada en esta casa
+        // Baranda: con el candado cerrado el dibujo agrega la planta debajo de la vista 3D (Dylan 2026-12-09); al abrir vuelve solo la 3D.
+        if (cardsState[id].categoria === 'baranda') { const sc = document.getElementById('schematic-' + id); if (sc) { sc.innerHTML = renderSVG(id); adaptDrawingToContent(id); } }
         if (casasActivas()) refreshCasasUI();
         saveProgress();
     }
@@ -5795,8 +5799,26 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         });
         const porTanda = {}; let hayTandas = false;
         ids.forEach(id => { const st = states[id] || {}; if (st.categoria === 'foto') return; const n = parseInt(st.tanda, 10) || 0; if (n) hayTandas = true; const q = Math.max(1, parseInt(st.cantidad, 10) || 1); porTanda[n] = porTanda[n] || { items: 0, unidades: 0 }; porTanda[n].items++; porTanda[n].unidades += q; });
-        return { items, unidades, locked, todosValidados: items > 0 && locked === items, series, sinSerie, tipologias: tipOrden.map(n => tip[n]),
+        return { items, unidades, locked, todosValidados: items > 0 && locked === items, series, sinSerie, tipologias: tipOrden.map(n => tip[n]), barandas: barandasTotales(states),
             porCasa: hayCasas ? porCasa : null, grupos: hayCasas ? gOrden.map(k => grupos[k]).sort((a, b) => b.n - a.n) : null, porTanda: hayTandas ? porTanda : null };
+    }
+    // Totales de TODAS las barandas del alcance (Dylan 2026-12-09: «al final, igual que con las ventanas, un resumen completo con conteo
+    // total»): ml, vidrios, perfil U, remates, herrajes y consumibles, con las mismas reglas que el resumen de cada tarjeta.
+    function barandasTotales(states) {
+        const t = { n: 0, ml: 0, vidrios: 0, piezasU: [], piezasRem: [], tuboMl: 0, conVid: 0, prensas: 0, conLat: 0, postes: 0, resina: 0, tornillos: 0, barras: 0, pend: 0 };
+        Object.values(states || {}).forEach(st => {
+            if (!st || st.categoria !== 'baranda' || typeof barandaDespiece !== 'function') return;
+            const cant = Math.max(1, parseInt(st.cantidad) || 1);
+            t.n += cant; t.ml += barandaMl(st); t.vidrios += barandaDespiece(st).vidrios.length * cant;
+            const pu = perfilUDeBaranda(st); if (pu) for (let k = 0; k < cant; k++) t.piezasU = t.piezasU.concat(pu.piezas);
+            const pm = pasamanosBaranda(st); if (pm) { if (pm.tipo === 'u') { for (let k = 0; k < cant; k++) t.piezasRem = t.piezasRem.concat(pm.piezas || []); } else if (pm.tipo === 'tubo50') t.tuboMl += pm.ml; else t.conVid += pm.piezas; }
+            const pr = prensasBaranda(st), cn = conectoresBaranda(st); if (pr) t.prensas += pr.prensas; if (cn) t.conLat += cn.piezas;
+            t.postes += postesBaranda(st); t.resina += resinaBarandaGal(st);
+            const tor = tornillosBaranda(st); if (tor == null) t.pend++; else if (pr || cn) t.barras += tor; else t.tornillos += tor;
+        });
+        if (!t.n) return null;
+        t.perfilU = t.piezasU.length ? optimizarPerfilesU(t.piezasU) : 0; t.remateU = t.piezasRem.length ? optimizarPerfilesU(t.piezasRem) : 0;
+        return t;
     }
     function relevoResumenHTML(r, titulo = '') {
         const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -5814,6 +5836,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             ${porTanda}${porCasa}
             ${r.grupos ? '' : `<div class="rr-row"><span class="rr-lbl">Tipologías</span><span>${chips}</span></div>`}
             ${grupos}
+            ${r.barandas ? `<div class="rr-row"><span class="rr-lbl">Barandas</span><span>${[`<b>${r.barandas.n}</b> baranda${r.barandas.n > 1 ? 's' : ''} · ${r.barandas.ml.toFixed(1)} ml`, `<b>${r.barandas.vidrios}</b> vidrio${r.barandas.vidrios !== 1 ? 's' : ''}`, r.barandas.perfilU ? `Perfil U base: <b>${r.barandas.perfilU}</b> barra${r.barandas.perfilU > 1 ? 's' : ''}` : '', r.barandas.remateU ? `Moldura U: <b>${r.barandas.remateU}</b> barra${r.barandas.remateU > 1 ? 's' : ''}` : '', r.barandas.tuboMl ? `Tubo Ø 50: <b>${r.barandas.tuboMl.toFixed(2)}</b> ml` : '', r.barandas.conVid ? `Conectores entre vidrios: <b>${r.barandas.conVid}</b>` : '', r.barandas.prensas ? `Prensas de suelo: <b>${r.barandas.prensas}</b>` : '', r.barandas.conLat ? `Conectores laterales: <b>${r.barandas.conLat}</b>` : '', r.barandas.postes ? `Postes: <b>${r.barandas.postes}</b>` : '', r.barandas.resina ? `Resina: <b>${galTxt(r.barandas.resina)}</b>` : '', r.barandas.tornillos ? `Tornillos: <b>${r.barandas.tornillos}</b>` : '', r.barandas.barras ? `Barras roscadas: <b>${r.barandas.barras}</b>` : '', r.barandas.pend ? `<span style="color:#c0392b;">${r.barandas.pend} sin anclaje definido</span>` : ''].filter(Boolean).map(x => `<span class="rr-chip">${x}</span>`).join('')}</span></div>` : ''}
             <div class="rr-total">Total: ${r.unidades} unidad${r.unidades !== 1 ? 'es' : ''}${variasCasas ? ` · ${casasOrden.length} casas` : ''}</div>`;
     }
     // Sin argumento decide solo: con casas, el resumen es de la casa ABIERTA (o de las casas marcadas con ☑; en «Todas», la obra
@@ -9441,27 +9464,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         cotas += dimLineV(pl.fy1 - bottomOff - Hs, pl.fy1 - bottomOff, DW + 6, DW, `${H} mm`, 5);
         const topMost = -bottomOff - pasH - 9;
         if (fij === 'base_u' && baseHU > 2.5) cotas += `<text x="-5" y="${(yBottom - baseHU / 2 + 1).toFixed(1)}" font-family="${F}" font-size="2.4" fill="#8a97a4" text-anchor="end" stroke="none">U ${BASE_U_MM}</text>`;
-        // planta (L / U / libre con giros): recorrido a escala con letra y largo de cada lado, extremos y esquinas
+        // planta (L / U / libre con giros) debajo de las cotas
         let planta = '';
-        if (!esc && !THUMB_MODE && des.tramos.some(b => b.giro)) {
-            const pts = barPlantaPuntos(stv);
-            const PW = 64, PHmax = 34, sw = Math.max(1, pts.maxX - pts.minX), sh = Math.max(1, pts.maxY - pts.minY);
-            const k = Math.min(PW / sw, PHmax / sh);
-            const ox = 4 - pts.minX * k, oy = yEnd + 12 - pts.minY * k;
-            const P = (X, Y) => [ox + X * k, oy + Y * k];
-            planta += `<g class="plan-view-layer"><text x="0" y="${(yEnd + 5).toFixed(1)}" font-family="${F}" font-size="3" fill="#9aa6b2" stroke="none">PLANTA</text>`;
-            pts.segs.forEach(sg => {
-                const [x0, y0] = P(sg.x0, sg.y0), [x1, y1] = P(sg.x1, sg.y1);
-                planta += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#0A3D62" stroke-width="1.8"/><line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#9fd3ff" stroke-width="0.5"/>`;
-                const nx = sg.dy, ny = -sg.dx;
-                planta += `<text x="${((x0 + x1) / 2 + nx * 4.2).toFixed(1)}" y="${((y0 + y1) / 2 + ny * 4.2 + 1).toFixed(1)}" font-family="${F}" font-size="2.8" font-weight="bold" fill="#0A3D62" text-anchor="middle" stroke="none">${barLetra(sg.i)} ${sg.L}</text>`;
-                if (barTieneGiro(tramos, sg.i)) { const q = barEsquina(tramos[sg.i]); planta += q === 'poste' ? `<rect x="${(x0 - 1.4).toFixed(1)}" y="${(y0 - 1.4).toFixed(1)}" width="2.8" height="2.8" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>` : `<circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="2.2" fill="none" stroke="#c0392b" stroke-width="0.5" stroke-dasharray="1 0.8"/>`; }
-            });
-            const extMark = (X, Y, ddx, ddy, e) => { const [cx, cy] = P(X, Y); if (e === 'pared') return wallBlock(uid + 'pw' + ddx + ddy, cx - 1.6 + ddx * 1.6, cy - 1.6 + ddy * 1.6, 3.2, 3.2); if (e === 'poste') return `<rect x="${(cx - 1.4).toFixed(1)}" y="${(cy - 1.4).toFixed(1)}" width="2.8" height="2.8" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>`; return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="1.4" fill="#ffffff" stroke="#c0392b" stroke-width="0.6"/>`; };
-            const f0 = pts.segs[0], fN = pts.segs[pts.segs.length - 1];
-            planta += extMark(f0.x0, f0.y0, -f0.dx, -f0.dy, barExt(state, 'ini')) + extMark(fN.x1, fN.y1, fN.dx, fN.dy, barExt(state, 'fin')) + `</g>`;
-            yEnd += 12 + sh * k + 6;
-        }
+        if (!esc && !THUMB_MODE && des.tramos.some(b => b.giro)) { const pl = barandaPlantaSVG(state, stv, uid, 0, yEnd); planta = pl.svg; yEnd += pl.h; }
         const titulo = esc ? 'ELEVACIÓN (escalera)' : (multi ? 'ELEVACIÓN DESARROLLADA' : 'ELEVACIÓN');
         const vbY = topMost - 7;
         let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 ${vbY.toFixed(1)} ${DW + 50} ${(yEnd + 4 - vbY).toFixed(1)}" preserveAspectRatio="xMidYMid meet" width="100%" height="100%">`;
@@ -9471,8 +9476,132 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         return svg;   // renderSVG envuelve renderBaranda con applyFinish (color de carpintería)
     }
 
+    // Planta estática (recorrido a escala con letra y largo de cada lado, extremos y esquinas) en un <g class="plan-view-layer">
+    // apoyado en (x0, yTop). Devuelve el svg y el alto ocupado.
+    function barandaPlantaSVG(state, stv, uid, x0, yTop) {
+        const F = 'Arimo, Helvetica, Arial, sans-serif', tramos = stv.tramos || [];
+        const herrajeCol = state.herraje_color === 'negro' ? '#111111' : '#8d99a4', stk = herrajeCol === '#111111' ? '#000' : '#5f6b75';
+        const pts = barPlantaPuntos(stv);
+        const PW = 64, PHmax = 34, sw = Math.max(1, pts.maxX - pts.minX), sh = Math.max(1, pts.maxY - pts.minY);
+        const k = Math.min(PW / sw, PHmax / sh);
+        const ox = x0 + 4 - pts.minX * k, oy = yTop + 12 - pts.minY * k;
+        const P = (X, Y) => [ox + X * k, oy + Y * k];
+        let planta = `<g class="plan-view-layer"><text x="${x0}" y="${(yTop + 5).toFixed(1)}" font-family="${F}" font-size="3" fill="#9aa6b2" stroke="none">PLANTA</text>`;
+        pts.segs.forEach(sg => {
+            const [xa, ya] = P(sg.x0, sg.y0), [xb, yb] = P(sg.x1, sg.y1);
+            planta += `<line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="#0A3D62" stroke-width="1.8"/><line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="#9fd3ff" stroke-width="0.5"/>`;
+            const nx = sg.dy, ny = -sg.dx;
+            planta += `<text x="${((xa + xb) / 2 + nx * 4.2).toFixed(1)}" y="${((ya + yb) / 2 + ny * 4.2 + 1).toFixed(1)}" font-family="${F}" font-size="2.8" font-weight="bold" fill="#0A3D62" text-anchor="middle" stroke="none">${barLetra(sg.i)} ${sg.L}</text>`;
+            if (barTieneGiro(tramos, sg.i)) { const qe = barEsquina(tramos[sg.i]); planta += qe === 'poste' ? `<rect x="${(xa - 1.4).toFixed(1)}" y="${(ya - 1.4).toFixed(1)}" width="2.8" height="2.8" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>` : `<circle cx="${xa.toFixed(1)}" cy="${ya.toFixed(1)}" r="2.2" fill="none" stroke="#c0392b" stroke-width="0.5" stroke-dasharray="1 0.8"/>`; }
+        });
+        const extMark = (X, Y, ddx, ddy, e) => { const [cx, cy] = P(X, Y); if (e === 'pared') return wallBlock(uid + 'pw' + ddx + ddy, cx - 1.6 + ddx * 1.6, cy - 1.6 + ddy * 1.6, 3.2, 3.2); if (e === 'poste') return `<rect x="${(cx - 1.4).toFixed(1)}" y="${(cy - 1.4).toFixed(1)}" width="2.8" height="2.8" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>`; return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="1.4" fill="#ffffff" stroke="#c0392b" stroke-width="0.6"/>`; };
+        const f0 = pts.segs[0], fN = pts.segs[pts.segs.length - 1];
+        if (f0) planta += extMark(f0.x0, f0.y0, -f0.dx, -f0.dy, barExt(state, 'ini')) + extMark(fN.x1, fN.y1, fN.dx, fN.dy, barExt(state, 'fin'));
+        planta += `</g>`;
+        return { svg: planta, h: 12 + sh * k + 6 };
+    }
+    // Vista 3D de la baranda (Dylan 2026-12-09: «arriba toda la parte técnica y debajo se va construyendo la vista 3D; cuando se valida
+    // queda la vista 3D y la vista en planta»). Proyección oblicua: X = eje x de la planta, Z = eje y de la planta (hacia el que mira),
+    // Y = alto. Losa, pared o poste en los extremos, base U o herrajes, vidrios V1…Vn con su ancho, remate superior, letra y largo
+    // de cada tramo y el alto. Con el candado cerrado agrega la planta debajo.
+    function renderBaranda3D(state, id) {
+        const uid = id;
+        const H = state.alto > 0 ? state.alto : 1200;
+        const tramos = (state.tramos && state.tramos.length) ? state.tramos : [{ L: 2000 }];
+        const stv = Object.assign({}, state, { tramos, categoria: 'baranda', alto: H });
+        const fij = state.fijacion || 'base_u', pas = barPasamanos(state);
+        const herrajeCol = state.herraje_color === 'negro' ? '#111111' : '#8d99a4', stk = herrajeCol === '#111111' ? '#000' : '#5f6b75';
+        const F = 'Arimo, Helvetica, Arial, sans-serif';
+        const des = barandaDespiece(stv), pts = barPlantaPuntos(stv);
+        const KX = 0.55, KY = 0.32;
+        const spanX = Math.max(1, pts.maxX - pts.minX), spanZ = Math.max(0, pts.maxY - pts.minY);
+        const s = 100 / Math.max(1200, spanX + spanZ * KX);   // unidades por mm
+        let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+        const P = (X, Y, Z) => { const x = (X - pts.minX) * s + (Z - pts.minY) * s * KX, y = -Y * s + (Z - pts.minY) * s * KY; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; return [x, y]; };
+        const q = (a, b, c, d, attrs) => polyFrom([a, b, c, d], attrs);
+        const BASE = 90, BASE_D = 50, PASU = 30, PASU_D = 40, GL = 25;
+        const LIFT = fij === 'prensa_suelo' ? 40 : 0, bottom = (fij === 'base_u' ? BASE : 0) + LIFT;
+        const pasTop = pas === 'u' ? PASU : pas === 'tubo50' ? 50 : 0;
+        let Yacc = 0; const segs = pts.segs.map((sg, i) => { const b = des.tramos[i]; const o = { sg, b, Y0: Yacc, rise: b ? b.rise : 0 }; Yacc += o.rise; return o; });
+        const orden = segs.slice().sort((a, b2) => (a.sg.y0 + a.sg.y1) - (b2.sg.y0 + b2.sg.y1));   // de atrás hacia adelante
+        let out = '', labels = '';
+        const pill = (cx, cy, t, fs, col) => { const w = t.length * fs * 0.56 + fs, h = fs * 1.36; return `<rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="#ffffff" fill-opacity="0.94" stroke="#c9d6e2" style="stroke-width:1px"/><text x="${cx.toFixed(1)}" y="${(cy + fs * 0.35).toFixed(1)}" font-family="${F}" font-size="${fs}" font-weight="bold" fill="${col || '#1f2d3a'}" text-anchor="middle" stroke="none">${t}</text>`; };
+        orden.forEach(o => {
+            const { sg, b, Y0, rise } = o; const L = Math.max(1, sg.L), Lef = Math.max(1, b ? b.Lef : L);
+            const nxp = -sg.dy, nzp = sg.dx;   // normal hacia adentro (lado de la losa)
+            const at = (f, Y, inw) => P(sg.x0 + sg.dx * L * f + nxp * inw, Y, sg.y0 + sg.dy * L * f + nzp * inw);
+            const Yf = f => Y0 + rise * f;
+            // losa / rampa: franja hacia adentro + canto exterior
+            out += q(at(0, Yf(0), -60), at(1, Yf(1), -60), at(1, Yf(1), 420), at(0, Yf(0), 420), 'fill="#eef1f4" stroke="#c2cad1" stroke-width="0.4"');
+            out += q(at(0, Yf(0) - 160, -60), at(1, Yf(1) - 160, -60), at(1, Yf(1), -60), at(0, Yf(0), -60), 'fill="#dfe4e9" stroke="#c2cad1" stroke-width="0.4"');
+            if (rise > 0) { const n = Math.max(1, Math.round(rise / 175)); for (let i = 1; i < n; i++) { const f = i / n; const [xa, ya] = at(f, Yf(f), -60), [xb, yb] = at(f, Yf(f), 420); out += `<line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="#c2cad1" stroke-width="0.4"/>`; } }
+            // pared en los extremos
+            const pared = f => q(at(f, Yf(f) - 160, -60), at(f, Yf(f) - 160, 420), at(f, Yf(f) + H + bottom + pasTop + 150, 420), at(f, Yf(f) + H + bottom + pasTop + 150, -60), 'fill="#e6eaee" stroke="#8b95a0" stroke-width="0.5"');
+            if (sg.i === 0 && barExt(state, 'ini') === 'pared') out += pared(0);
+            if (sg.i === pts.segs.length - 1 && barExt(state, 'fin') === 'pared') out += pared(1);
+            // base U (cara exterior + cara superior, del acabado)
+            if (fij === 'base_u') {
+                out += q(at(0, Yf(0), 0), at(1, Yf(1), 0), at(1, Yf(1) + BASE, 0), at(0, Yf(0) + BASE, 0), 'fill="#0A3D62" stroke="#0d3f5f" stroke-width="0.4"');
+                out += q(at(0, Yf(0) + BASE, 0), at(1, Yf(1) + BASE, 0), at(1, Yf(1) + BASE, BASE_D), at(0, Yf(0) + BASE, BASE_D), 'fill="#1c5a85" stroke="#0d3f5f" stroke-width="0.3"');
+            }
+            const d = (b && b.d) || { n: 0, porVidrio: 0, junta: 20 };
+            (b ? b.vidrios : []).forEach(v => {
+                const fa = v.desde / Lef, fb = (v.desde + v.ancho) / Lef;
+                const pA = at(fa, Yf(fa) + bottom, GL), pB = at(fb, Yf(fb) + bottom, GL), pC = at(fb, Yf(fb) + bottom + H, GL), pD = at(fa, Yf(fa) + bottom + H, GL);
+                out += q(pA, pB, pC, pD, `fill="url(#glass-${uid})" stroke="#86a8c4" stroke-width="0.8" stroke-opacity="0.9" stroke-linejoin="round"`);
+                out += q(at(fa + (fb - fa) * 0.15, Yf(fa) + bottom, GL), at(fa + (fb - fa) * 0.25, Yf(fa) + bottom, GL), at(fa + (fb - fa) * 0.55, Yf(fb) + bottom + H, GL), at(fa + (fb - fa) * 0.45, Yf(fb) + bottom + H, GL), 'fill="#ffffff" opacity="0.28"');
+                // herrajes del vidrio
+                for (let k = 0; k < d.porVidrio; k++) {
+                    const f = fa + (fb - fa) * (k + 0.5) / d.porVidrio, hw = 50 / L;
+                    if (fij === 'prensa_suelo') out += q(at(f - hw, Yf(f), -10), at(f + hw, Yf(f), -10), at(f + hw, Yf(f) + LIFT + 90, -10), at(f - hw, Yf(f) + LIFT + 90, -10), `fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"`) + q(at(f - hw * 1.3, Yf(f), -10), at(f + hw * 1.3, Yf(f), -10), at(f + hw * 1.3, Yf(f) + 8, -10), at(f - hw * 1.3, Yf(f) + 8, -10), `fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"`);
+                    else if (esConectorLateral(fij)) [0.12, 0.30].forEach(fr => { const [cx, cy] = at(f, Yf(f) + bottom + H * fr, 0); const r = Math.max(1.0, 30 * s); out += fij === 'conector_cuadrado' ? `<rect x="${(cx - r).toFixed(1)}" y="${(cy - r).toFixed(1)}" width="${(2 * r).toFixed(1)}" height="${(2 * r).toFixed(1)}" rx="0.3" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>` : `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>`; out += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.35).toFixed(1)}" fill="${stk}"/>`; });
+                }
+                if (pas === 'conector' && v.k < d.n - 1) { const fj = (v.desde + v.ancho + d.junta / 2) / Lef; const [cx, cy] = at(fj, Yf(fj) + bottom + H - 60, GL); const r = Math.max(0.9, BAR_CONECTOR_MM / 2 * s); out += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>`; }
+                // etiqueta V# + ancho
+                const fm = (fa + fb) / 2, [lx, ly] = at(fm, Yf(fm) + bottom + H * 0.5, GL);
+                const gw = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
+                if (gw > 6) {
+                    labels += `<rect x="${(lx - 4).toFixed(1)}" y="${(ly - 2.7).toFixed(1)}" width="8" height="3.4" rx="0.8" fill="#0b4a78"/><text x="${lx.toFixed(1)}" y="${(ly - 0.1).toFixed(1)}" font-family="${F}" font-size="2.6" font-weight="bold" fill="#ffffff" text-anchor="middle" stroke="none">V${v.num}</text>`;
+                    if (gw > 11) labels += `<text x="${lx.toFixed(1)}" y="${(ly + 3.6).toFixed(1)}" font-family="${F}" font-size="2.6" font-weight="bold" fill="#1f2d3a" text-anchor="middle" stroke="none">${v.ancho}</text>`;
+                }
+            });
+            if (pas === 'conector' && b && b.esquina && b.esquina !== 'poste') { const [cx, cy] = at(0, Yf(0) + bottom + H - 60, GL); out += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${Math.max(0.9, BAR_CONECTOR_MM / 2 * s).toFixed(1)}" fill="${herrajeCol}" stroke="${stk}" stroke-width="0.3"/>`; }
+            // remate superior
+            const top0 = Yf(0) + bottom + H, top1 = Yf(1) + bottom + H;
+            if (pas === 'u') { out += q(at(0, top0, GL - 20), at(1, top1, GL - 20), at(1, top1 + PASU, GL - 20), at(0, top0 + PASU, GL - 20), 'fill="#0A3D62" stroke="#0d3f5f" stroke-width="0.4"'); out += q(at(0, top0 + PASU, GL - 20), at(1, top1 + PASU, GL - 20), at(1, top1 + PASU, GL + 20), at(0, top0 + PASU, GL + 20), 'fill="#1c5a85" stroke="#0d3f5f" stroke-width="0.3"'); }
+            else if (pas === 'tubo50') { const [xa, ya] = at(0, top0 + 25, GL), [xb, yb] = at(1, top1 + 25, GL); out += `<line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${stk}" stroke-width="${(50 * s + 0.6).toFixed(2)}" stroke-linecap="round"/><line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${herrajeCol}" stroke-width="${(50 * s).toFixed(2)}" stroke-linecap="round"/><line x1="${xa.toFixed(1)}" y1="${(ya - 12 * s).toFixed(1)}" x2="${xb.toFixed(1)}" y2="${(yb - 12 * s).toFixed(1)}" stroke="#ffffff" stroke-opacity="0.45" stroke-width="${(12 * s).toFixed(2)}" stroke-linecap="round"/>`; }
+            // postes (extremos y esquina con poste)
+            const poste = f => { const [xa, ya] = at(f, Yf(f), GL), [xb, yb] = at(f, Yf(f) + bottom + H + pasTop + 20, GL); return `<line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${stk}" stroke-width="${(BAR_POSTE_MM * s + 0.6).toFixed(2)}"/><line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${herrajeCol}" stroke-width="${(BAR_POSTE_MM * s).toFixed(2)}"/>`; };
+            if (sg.i === 0 && barExt(state, 'ini') === 'poste') out += poste(25 / L);
+            if (sg.i === pts.segs.length - 1 && barExt(state, 'fin') === 'poste') out += poste(1 - 25 / L);
+            if (b && b.esquina === 'poste') out += poste(0);
+            // letra y largo del tramo, bajo el canto de la losa
+            const [tx, ty] = at(0.5, Yf(0.5) - 260, -60);
+            labels += pill(tx, ty + 1.5, `${barLetra(sg.i)} · ${sg.L} mm${rise > 0 ? ` · ↗ ${rise}` : ''}`, 3.4, '#0A3D62');
+        });
+        // alto del vidrio: en el tramo más cercano al que mira, por el extremo que queda a la derecha
+        const last = orden[orden.length - 1];
+        if (last) {
+            const sg = last.sg, L = Math.max(1, sg.L), nxp = -sg.dy, nzp = sg.dx;
+            const at = (f, Y, inw) => P(sg.x0 + sg.dx * L * f + nxp * inw, Y, sg.y0 + sg.dy * L * f + nzp * inw);
+            const fE = sg.x1 >= sg.x0 ? 1 : 0, Yt = last.Y0 + last.rise * fE;
+            const [xa, ya] = at(fE, Yt + bottom, -200), [xb, yb] = at(fE, Yt + bottom + H, -200);
+            labels += `<line x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}" stroke="#6b7a88" stroke-width="0.4"/>` + pill(xa + 10, (ya + yb) / 2, `${H} mm`, 3.4);
+            if (xa + 22 > bx1) bx1 = xa + 22;
+        }
+        let planta = '';
+        const vbX = bx0 - 10, vbW = (bx1 - bx0) + 32, vbY0 = by0 - 9;
+        let vbH = (by1 - by0) + 16;
+        if (state.locked && !THUMB_MODE && des.tramos.some(b => b.giro) && state.pose !== 'escalera') { const pl = barandaPlantaSVG(state, stv, uid, vbX + 4, by1 + 8); planta = pl.svg; vbH += pl.h + 4; }
+        let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX.toFixed(1)} ${vbY0.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}" preserveAspectRatio="xMidYMid meet" width="100%" height="100%">`;
+        svg += glassDefs(uid, state.color_vidrio || 'natural');
+        svg += `<text x="${(vbX + 2).toFixed(1)}" y="${(vbY0 + 4).toFixed(1)}" font-family="${F}" font-size="4" fill="#9aa6b2" stroke="none">VISTA 3D${state.pose === 'escalera' ? ' (escalera)' : ''}</text>`;
+        svg += out + labels + planta + '</svg>';
+        return svg;   // renderSVG envuelve renderBaranda con applyFinish (color de carpintería)
+    }
+    // La elevación desarrollada (renderBaranda2D, con V1…Vn y cotas por tramo) queda reservada para la hoja de fabricación.
     function renderBaranda(state, id) {
-        return renderBaranda2D(state, id);
+        return renderBaranda3D(state, id);
     }
 
     // ---- CONSTRUCTOR DE BALCÓN 3D (UI) ----
@@ -11452,7 +11581,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             if (barTieneGiro(tr, sg.i)) {
                 svg += `<circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="7" fill="none" stroke="#c0392b" stroke-width="1.2" stroke-dasharray="3 2"/>`;
                 const pv = pts.segs[sg.i - 1], bxv = pv.dx - sg.dx, byv = pv.dy - sg.dy, bl = Math.hypot(bxv, byv) || 1;
-                pins.push(`<button type="button" class="bar-tag esq" style="${pct(x0 + bxv / bl * 30, y0 + byv / bl * 30)}" title="Toca para cambiar el tipo de esquina" onclick="barandaCycleEsq(${id}, ${sg.i})">esquina ${parseInt(tr[sg.i].angulo) || 90}° · ${BAR_ESQUINAS[barEsquina(tr[sg.i])]}</button>`);
+                pins.push(`<button type="button" class="bar-tag esq" style="${pct(x0 - bxv / bl * 34, y0 - byv / bl * 34)}" title="Toca para cambiar el tipo de esquina" onclick="barandaCycleEsq(${id}, ${sg.i})">esquina ${parseInt(tr[sg.i].angulo) || 90}° · ${BAR_ESQUINAS[barEsquina(tr[sg.i])]}</button>`);
             }
         });
         const f0 = pts.segs[0], fN = pts.segs[pts.segs.length - 1];
@@ -11490,28 +11619,23 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         let h = `<div class="bar-sec">2 · Forma</div><div class="bar-formas">` + Object.keys(BAR_FORMAS).map(f => `<div class="bar-forma${forma === f ? ' on' : ''}" onclick="barandaSetForma(${id}, '${f}')">${BAR_FORMA_ICO[f]}<span>${BAR_FORMAS[f]}</span></div>`).join('') + `</div>`;
         h += `<div class="bar-sec">3 · Medidas en mm${esc ? ' · largo horizontal y desnivel de cada tiro' : ' · toca un extremo o una esquina para cambiarlos'}</div>`;
         if (!esc) h += barandaPlantaEditor(id);
-        h += `<div class="bar-tramos">`;
-        tramos.forEach((t, i) => {
-            const b = des.tramos[i], d = b && b.d;
-            h += `<div class="bar-row"><b style="min-width:auto;">Tramo ${barLetra(i)}</b>`;
-            if (esc) h += ` <span style="color:#555;">largo</span> <input type="number" value="${t.L != null ? t.L : ''}" placeholder="mm" oninput="barandaUpdateTramo(${id}, ${i}, 'L', this.value)" onchange="refreshBaranda(${id}, true)"> <span style="color:#555;">desnivel</span> <input type="number" value="${t.desnivel || ''}" placeholder="${t.plataforma ? '0' : Math.round((parseInt(t.L) || 0) * 0.5)}" title="Vacío = pendiente del 50 %" ${t.plataforma ? 'disabled' : ''} oninput="barandaUpdateTramo(${id}, ${i}, 'desnivel', this.value)" onchange="refreshBaranda(${id}, true)"> <label class="bar-plat"><input type="checkbox" ${t.plataforma ? 'checked' : ''} onchange="barandaUpdateTramo(${id}, ${i}, 'plataforma', this.checked); refreshBaranda(${id}, true)"> descansillo</label>`;
-            else h += ` <span style="color:#555;">${t.L || 0} mm</span>`;
-            if (esc && i >= 1 && forma === 'escalera') { /* escalera: tiros seguidos, sin giros */ }
-            if (forma === 'libre' && i >= 1) h += ` <select onchange="barandaUpdateTramo(${id}, ${i}, 'giro', this.value); refreshBaranda(${id}, true)"><option value="recto" ${(t.giro || 'recto') === 'recto' ? 'selected' : ''}>sigue recto</option><option value="der" ${t.giro === 'der' ? 'selected' : ''}>gira a la derecha</option><option value="izq" ${t.giro === 'izq' ? 'selected' : ''}>gira a la izquierda</option></select> <input type="number" style="width:48px;" value="${t.angulo || 90}" title="Ángulo de la esquina" oninput="barandaUpdateTramo(${id}, ${i}, 'angulo', this.value)" onchange="refreshBaranda(${id}, true)">°`;
-            if (d) {
-                const pLbl = fij === 'prensa_suelo' ? 'prensas/vidrio' : esConectorLateral(fij) ? 'puntos/vidrio' : '';
-                h += ` <span style="color:#555;">vidrios</span> <input type="number" min="1" step="1" style="width:48px;" value="${parseInt(t.vidrios) > 0 ? t.vidrios : ''}" placeholder="${d.nAuto}" title="Vacío = automático (${d.nAuto})" oninput="barandaUpdateTramo(${id}, ${i}, 'vidrios', this.value)" onchange="refreshBaranda(${id}, true)">`;
-                if (pLbl) h += ` <span style="color:#555;">${pLbl}</span> <input type="number" min="1" max="6" step="1" style="width:48px;" value="${parseInt(t.puntos) > 0 ? t.puntos : ''}" placeholder="${d.pAuto}" title="Vacío = automático (${d.pAuto})" oninput="barandaUpdateTramo(${id}, ${i}, 'puntos', this.value)" onchange="refreshBaranda(${id}, true)">`;
-                h += ` <span style="color:${d.excede ? '#c0392b' : '#777'};">→ ${d.n} × ${d.ancho} mm${d.excede ? ` ⚠ pasa de ${d.max}` : ''}${d.manual ? ' (a mano)' : ''}</span>`;
-            }
-            if (tramos.length > 1) h += ` <button class="bar-x" style="width:24px;height:24px;" title="Quitar este tramo" onclick="barandaRemoveTramo(${id}, ${i})">×</button>`;
-            h += `</div>`;
-        });
-        h += `<button class="bar-add" style="padding:6px;" onclick="barandaAddTramo(${id})">+ Tramo</button></div>`;
+        // Medidas SOLO sobre la planta (Dylan 2026-12-09: «nada mejor que trabajar directo sobre el plano»). Debajo solo lo que la
+        // planta no puede decir: escalera (largo + desnivel + descansillo por tiro) y, en Libre, el giro/ángulo de cada tramo.
+        if (esc || forma === 'libre') {
+            h += `<div class="bar-tramos">`;
+            tramos.forEach((t, i) => {
+                h += `<div class="bar-row"><b style="min-width:auto;">Tramo ${barLetra(i)}</b>`;
+                if (esc) h += ` <span style="color:#555;">largo</span> <input type="number" value="${t.L != null ? t.L : ''}" placeholder="mm" oninput="barandaUpdateTramo(${id}, ${i}, 'L', this.value)" onchange="refreshBaranda(${id}, true)"> <span style="color:#555;">desnivel</span> <input type="number" value="${t.desnivel || ''}" placeholder="${t.plataforma ? '0' : Math.round((parseInt(t.L) || 0) * 0.5)}" title="Vacío = pendiente del 50 %" ${t.plataforma ? 'disabled' : ''} oninput="barandaUpdateTramo(${id}, ${i}, 'desnivel', this.value)" onchange="refreshBaranda(${id}, true)"> <label class="bar-plat"><input type="checkbox" ${t.plataforma ? 'checked' : ''} onchange="barandaUpdateTramo(${id}, ${i}, 'plataforma', this.checked); refreshBaranda(${id}, true)"> descansillo</label>`;
+                if (forma === 'libre' && i >= 1) h += ` <select onchange="barandaUpdateTramo(${id}, ${i}, 'giro', this.value); refreshBaranda(${id}, true)"><option value="recto" ${(t.giro || 'recto') === 'recto' ? 'selected' : ''}>sigue recto</option><option value="der" ${t.giro === 'der' ? 'selected' : ''}>gira a la derecha</option><option value="izq" ${t.giro === 'izq' ? 'selected' : ''}>gira a la izquierda</option></select> <input type="number" style="width:48px;" value="${t.angulo || 90}" title="Ángulo de la esquina" oninput="barandaUpdateTramo(${id}, ${i}, 'angulo', this.value)" onchange="refreshBaranda(${id}, true)">°`;
+                if (tramos.length > 1) h += ` <button class="bar-x" style="width:24px;height:24px;" title="Quitar este tramo" onclick="barandaRemoveTramo(${id}, ${i})">×</button>`;
+                h += `</div>`;
+            });
+            h += `<button class="bar-add" style="padding:6px;" onclick="barandaAddTramo(${id})">+ Tramo</button></div>`;
+        }
         h += `<div class="bar-sec">4 · Remate superior / pasamanos</div><div class="bar-tiles">` + [['sin', 'Sin pasamanos', '&nbsp;'], ['u', 'Moldura U', 'mismo acabado'], ['tubo50', 'Tubo redondo Ø 50', 'inox'], ['conector', 'Conector entre vidrios', `Ø ${BAR_CONECTOR_MM} inox`]].map(([k, l, sub]) => `<div class="bar-tile${pas === k ? ' on' : ''}" onclick="barandaSetPas(${id}, '${k}')">${barIconoPas(k)}${l}<small>${sub}</small></div>`).join('') + `</div>`;
         const alto = parseInt(st.alto) || 1200;
         h += `<div class="bar-sec">5 · Altura del vidrio y cantidad</div><div class="bar-chips">` + [1000, 1100, 1200].map(a => `<span class="bar-chip${alto === a ? ' on' : ''}" onclick="barandaSetAlto(${id}, ${a})">${a}</span>`).join('') + ` <input type="number" value="${alto}" title="Alto del vidrio (mm)" oninput="barandaSetAlto(${id}, this.value, true)"> mm <span style="color:#e74c3c; font-weight:bold; margin-left:8px;">Cant:</span> <input type="number" value="${st.cantidad || 1}" min="1" style="width:56px; border-color:#e74c3c;" oninput="updateState(${id}, 'cantidad', this.value)"></div>`;
-        h += `<div class="bar-sec">6 · Despiece y materiales</div><div class="bar-desp" id="bar-desp-${id}">${barandaDespieceHtml(st)}</div>`;
+        h += `<div class="bar-sec">6 · Despiece y materiales</div><div class="bar-desp" id="bar-desp-${id}">${barandaDespieceHtml(st, id)}</div>`;
         // Corrección manual de consumibles: solo admin (window.esAdminCuaderno → body.admin-cuaderno).
         const sug = resinaSugeridaGal(st), manual = (st.resinaGal !== '' && st.resinaGal != null);
         const torManual = (st.tornillos != null && st.tornillos !== '');
@@ -11525,7 +11649,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     }
     // Tabla de vidrios V1…Vn + materiales (perfil U, pasamanos, postes, prensas/conectores, resina, tornillos). Sin inputs:
     // se vuelve a pintar entera con cada cambio (refreshBarandaConsumiblesTxt).
-    function barandaDespieceHtml(st) {
+    function barandaDespieceHtml(st, cid) {
         const des = barandaDespiece(st), H = parseInt(st.alto) || 0, cant = parseInt(st.cantidad) || 1;
         const vid = st.vidrio ? `${st.vidrio} ${espesorTxt(st.espesor)}`.trim() : '<span style="color:#c0392b;">vidrio sin especificar</span>';
         let h = '';
@@ -11536,6 +11660,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             const mx = des.tramos[0] && des.tramos[0].d ? des.tramos[0].d.max : 0;
             h += `<div style="font-size:10.5px; color:#888; margin:3px 0 6px;">${des.vidrios.length} vidrio(s)${cant > 1 ? ` × ${cant} = ${des.vidrios.length * cant}` : ''} · juntas de ${PRENSA_ESPACIO_MM} mm · hasta ${mx} mm por vidrio${des.tramos.some(b => b.rise > 0) ? ' · en escalera el ancho es el largo en la pendiente' : ''}${des.tramos.some(b => b.d && b.d.excede) ? ' · <span style="color:#c0392b;">⚠ hay vidrios por encima del máximo</span>' : ''}</div>`;
         }
+        // ajuste a mano por tramo (vacío = automático); con onchange, porque esta sección se repinta entera
+        const fijA = st.fijacion || 'base_u', pLbl = fijA === 'prensa_suelo' ? 'prensas/vidrio' : esConectorLateral(fijA) ? 'puntos/vidrio' : '';
+        if (des.tramos.length && cid != null) h += `<details class="bar-ajuste"><summary>Ajustar el despiece a mano</summary>` + des.tramos.map(b => b.d ? `<div class="bar-row" style="font-size:11px; gap:5px; flex-wrap:wrap; margin:3px 0;"><b style="min-width:auto;">Tramo ${b.letra}</b> vidrios <input type="number" min="1" step="1" style="width:46px; flex:none; padding:3px;" value="${parseInt((st.tramos[b.i] || {}).vidrios) > 0 ? st.tramos[b.i].vidrios : ''}" placeholder="${b.d.nAuto}" onchange="barandaUpdateTramo(${cid}, ${b.i}, 'vidrios', this.value); refreshBaranda(${cid}, true)">` + (pLbl ? ` ${pLbl} <input type="number" min="1" max="6" step="1" style="width:46px; flex:none; padding:3px;" value="${parseInt((st.tramos[b.i] || {}).puntos) > 0 ? st.tramos[b.i].puntos : ''}" placeholder="${b.d.pAuto}" onchange="barandaUpdateTramo(${cid}, ${b.i}, 'puntos', this.value); refreshBaranda(${cid}, true)">` : '') + ` <span style="color:${b.d.excede ? '#c0392b' : '#777'};">→ ${b.d.n} × ${b.d.ancho} mm${b.d.manual ? ' (a mano)' : ''}</span></div>` : '').join('') + `</details>`;
         const mat = [];
         const pu = perfilUDeBaranda(st);
         if (pu) { const plan = planSecuencialPerfilU(pu.piezas), rec = plan.recortes.filter(r => r >= 100).sort((a, b) => b - a); mat.push(['Perfil U base (6,40 m)', `<b>${plan.barras}</b> barra(s)${cant > 1 ? ' por baranda' : ''}` + (pu.esquinas ? ` · ${pu.esquinas} corte(s) de esquina` : '') + (rec.length ? ` · recorte ${rec.map(r => r + ' mm').join(', ')}` : '')]); }
@@ -11587,7 +11714,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Sección 6 del constructor (despiece y materiales): se repinta entera, no tiene inputs.
     function refreshBarandaConsumiblesTxt(id) {
         const box = document.getElementById('bar-desp-' + id);
-        if (box) box.innerHTML = barandaDespieceHtml(cardsState[id]);
+        if (box) box.innerHTML = barandaDespieceHtml(cardsState[id], id);
     }
     function barandaSetConsumible(id, key, value) {
         const st = cardsState[id];
