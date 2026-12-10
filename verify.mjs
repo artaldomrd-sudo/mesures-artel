@@ -64,7 +64,7 @@ const ctx = { document, console, setTimeout, clearTimeout, Date, Math, JSON, par
 ctx.addEventListener = () => {}; ctx.matchMedia = () => ({ matches: false, addListener() {} });
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.relevoResumenCalc=relevoResumenCalc;globalThis.parseUnidades=parseUnidades;globalThis.__setTema=setPlanoTema;globalThis.__tema=planoTema;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
+vm.runInContext(code + '\n;globalThis.__render=function(id,st){cardsState[id]=st;return renderSVG(id);};globalThis.DOOR_TIPOLOGIAS=DOOR_TIPOLOGIAS;globalThis.GRID_PLANTILLAS=GRID_PLANTILLAS;globalThis.relevoResumenCalc=relevoResumenCalc;globalThis.parseUnidades=parseUnidades;globalThis.__setTema=setPlanoTema;globalThis.__tema=planoTema;', ctx);   // los `const` del script no son globales del contexto: se exponen a mano
 
 const types = ['cor2', 'cor3', 'cor4_cent', 'cor4_lat', 'cor6_cent', 'cor6_lat',
   'gal1', 'gal2_cent', 'gal2_lat', 'gal3_3v', 'gal4_2v', 'gal4_4v', 'gal6_3v',
@@ -174,6 +174,37 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     ctx.doorLayoutOp(L2, 'montante', null, ''); if (L2.cols.length !== 1 || L2.cols[0].filas.length !== 4) throw new Error('sin montante');
     ok++;
   } catch (e) { fail++; console.error('  puerta paneles (lógica):', e.message); }
+  // Fachada compuesta v2 (editor sobre el plano, 2026-12-10): helpers puros + capa táctil
+  try {
+    const base = () => ({ type: 'fachada_grid', categoria: 'fachada_grid', cols: [], tubos: {}, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', color_perfil: 'negro', ancho: 1610, alto: 2000 });
+    for (const [k] of ctx.GRID_PLANTILLAS) {
+      const st = base(); ctx.gridPlantilla(st, k, 1610, 2000);
+      const sumW = st.cols.reduce((a, c) => a + c.w, 0); if (sumW !== 1610) throw new Error('plantilla ' + k + ' ancho ' + sumW);
+      if (ctx.gridBandAlto(st) !== 2000) throw new Error('plantilla ' + k + ' alto ' + ctx.gridBandAlto(st));
+      const f = ctx.gridFraseObra(st); if (!/[Vv]ista de afuera/.test(f)) throw new Error('frase ' + k);
+      for (const vista of ['afuera', 'adentro']) ctx.__render('card1', { ...st, vistaGrid: vista });
+    }
+    const st = base(); ctx.gridPlantilla(st, 'puerta_pf', 1610, 2000);
+    if (!/paño fijo 510 × 2000, a la izquierda|paño fijo 510 × 2000 · puerta 1100 × 2000, abre hacia adentro, hacia la izquierda \(bisagras a la derecha\)/.test(ctx.gridFraseObra(st))) throw new Error('frase: ' + ctx.gridFraseObra(st));
+    if (!ctx.gridDividirAncho(st, 1, 0, 400)) throw new Error('dividir ancho'); if (st.cols.length !== 3 || st.cols[1].w !== 400 || st.cols[2].w !== 700 || st.cols[2].rows[0].celda !== 'puerta' || !st.cols[1].rows[0]._nuevo) throw new Error('dividir ancho: ' + JSON.stringify(st.cols));
+    if (!ctx.gridUnirCols(st, 1, 0)) throw new Error('unir cols'); if (st.cols.length !== 2 || st.cols[1].w !== 1100 || st.cols[1].rows[0].celda !== 'puerta') throw new Error('unir: ' + JSON.stringify(st.cols));
+    if (!ctx.gridDividirAlto(st, 1, 0, 400)) throw new Error('dividir alto'); if (st.cols[1].rows.length !== 2 || st.cols[1].rows[0].h !== 400 || st.cols[1].rows[1].celda !== 'puerta' || st.cols[1].rows[1].h !== 1600) throw new Error('dividir alto: ' + JSON.stringify(st.cols[1]));
+    if (!ctx.gridMedidaRow(st, 1, 0, 300) || st.cols[1].rows[0].h !== 300 || st.cols[1].rows[1].h !== 1700) throw new Error('medida fila');
+    if (!ctx.gridMedidaCol(st, 0, 600) || st.cols[0].w !== 600 || st.cols[1].w !== 1010) throw new Error('medida col');
+    if (!ctx.gridUnirFilas(st, 1, 0) || st.cols[1].rows.length !== 1 || st.cols[1].rows[0].celda !== 'puerta' || st.cols[1].rows[0].h !== 2000) throw new Error('unir filas: ' + JSON.stringify(st.cols[1]));
+    // puerta con louver arriba (span): dividir la puerta a lo ancho y a lo alto mantiene el módulo de arriba
+    const s2 = base(); ctx.gridPlantilla(s2, 'puerta_louver', 2000, 2400);
+    if (!ctx.gridDividirAncho(s2, 1, 1, 500)) throw new Error('dividir ancho bajo span'); if (s2.cols.length !== 3 || s2.cols[0].rows[0].span !== 3 || s2.cols[2].rows[0].celda !== 'fus' || s2.cols[2].rows[0].de !== 0 || s2.cols[2].rows[1].celda !== 'puerta') throw new Error('span: ' + JSON.stringify(s2.cols));
+    if (!ctx.gridDividirAlto(s2, 2, 1, 600)) throw new Error('dividir alto bajo span'); if (s2.cols[2].rows.length !== 3) throw new Error('alto bajo span');
+    if (ctx.gridDividirAlto(s2, 0, 0, 100) !== false && s2.cols[0].rows[0].span !== 3) throw new Error('span arriba');
+    ctx.__render('card1', { ...s2 }); ctx.__render('card1', { ...s2, vistaGrid: 'adentro' });
+    ctx.gridSetHueco(s2, 3000, 3000); if (s2.cols.reduce((a, c) => a + c.w, 0) !== 3000 || ctx.gridBandAlto(s2) !== 3000) throw new Error('hueco: ' + JSON.stringify(s2.cols));
+    ctx.fedTestOn('card1'); const svgH = ctx.__render('card1', { ...st }); ctx.fedTestOn(null);
+    const nCell = (svgH.match(/data-k="cell"/g) || []).length, nV = (svgH.match(/data-k="vdiv"/g) || []).length;
+    if (!/fed-hits/.test(svgH) || nCell !== 2 || nV !== 1 || !/data-k="total"/.test(svgH)) throw new Error('capa táctil: ' + nCell + ' celdas, ' + nV + ' divisiones');
+    if (/fed-hits/.test(ctx.__render('card1', { ...st }))) throw new Error('capa táctil fuera de edición');
+    ok++; console.log('FACHADA V2 OK');
+  } catch (e) { fail++; console.error('  fachada v2', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
     try {
     const pfLay = { cols: [{ w: 1, filas: [{ h: 0.6, relleno: 'vidrio' }, { h: 0.4, relleno: 'chapa', dir: 'h' }] }] };

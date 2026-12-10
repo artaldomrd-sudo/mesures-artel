@@ -1234,6 +1234,43 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   alucobond liso · color del perfil» (sin línea de vidrio); partes de fábrica «Marco + Paneles de chapa / alucobond»; sin perfilería
   (como louvers); `gridCeldaAItem` no las convierte en ítem suelto. `verify.mjs`: fachada con columna chapa vertical, PF + alucobond
   apilados y faja superior de chapa × lado × vista (RENDER OK: 466). Probado en navegador: pop-up, dibujo y resumen.
+- **EDITOR v2 «construir sobre el plano» (Dylan 2026-12-10, maqueta validada: «fase 1 validada, vista de afuera, las cinco
+  plantillas, construye»; captura del iPad: «mira cómo está construido esto, no tiene sentido… un cliente que compre el cuaderno no lo
+  entenderá»)**. El pop-up lateral de siempre queda como **«⚙️ Modo avanzado»** (`abrirEditorFachada`, sin cambios); la vía normal
+  es el editor EN LA TARJETA, debajo del dibujo real (`#fed-${id}`, botón «✏️ Construir la fachada», clase `fed-btn-abrir`, oculto
+  mientras se edita). Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
+  (`cols/rows/span+fus/fajaArriba/fajaAbajo/tubos`): nada de lo que consume la fachada cambia y lo guardado se abre igual.
+  - **Capa táctil**: con `fedIs(uid)` (la tarjeta en edición, `FED_ON`), `renderFachadaGrid` agrega al final `<g class="fed-hits">`
+    con rects invisibles: `data-k="cell"` (ci/ri ORIGINALES: con vista de adentro usa `gridOrigIdx`/`_ci`), `vdiv` (línea entre
+    columnas `a` y `a+1`, `data-sa` = ancho de la izquierda, `data-scale` = unidades por mm), `hdiv` (entre filas), `faja` (side) y
+    `total`. `fedBind` = pointer events delegados en `#schematic-id` (toque = seleccionar, arrastre de una línea = `gridMedidaCol/Row`
+    en pasos de 10 mm, con el signo invertido en vista de adentro). La selección se resalta con `.sel` (amarillo) y `fedMarcarSel`.
+  - **Panel** (`fedPanelHtml`): Hueco A × H (`gridSetHueco`: reparte proporcionalmente, las fajas conservan su alto), «⟲ Plantillas»,
+    «👁 Vista» (`gridSetVista`), Modo avanzado, «✓ Listo» (`fedCerrar`); chips de vidrio/color (globales) y serie por familia
+    (`fedGlobal`: `serieCor` a correderas y galandajes, `serieAbat` a abisagradas); «+ franja arriba/abajo» (`fedFaja`: louver 400 por
+    defecto); hoja contextual (`fedSheetHtml`): PARTE → medidas (la vecina absorbe la diferencia), «Dividir a lo ancho / a lo alto»,
+    «Unir con la de la derecha / de abajo», fichas «Esto es…» (`FED_FAMS` con pictos `fedPicto`; `fedPonerEl` → `gridFamCelda`, serie
+    del hermano de la misma familia, defaults puerta adentro/izq y cor2 interior I; limpia `hoja_layout/tipologia` si deja de ser
+    puerta/pf) y `fedDetallesHtml` (solo lo que cambia la obra: apertura/hojas/lado/semi-fijo, hoja interior, bolsillo, OB, plegable,
+    lamas, paños, tira de tipologías + travesaños + relleno por panel vía `fedLayout` → `doorLayoutOp`, vidrio de la parte); LÍNEA →
+    las dos medidas, tubo de refuerzo (`fedTubo` entre/entreH) y «Quitar la línea»; FRANJA → alto, quitar, «Esto es…», lamas.
+    Al pie, la frase de obra en vivo y el aviso de `medidasSospechosas`.
+  - **Helpers puros** (verify.mjs `FACHADA V2 OK`): `gridDividirAncho(st, ci, ri, mmIzq)` (columna nueva a la derecha; las demás
+    filas de la columna se fusionan con span/fus para que el dibujo no cambie; el elemento se queda en la mitad GRANDE y la otra nace
+    `_nuevo:true` = «¿qué va aquí?»/«POR DEFINIR»), `gridDividirAlto` (fila nueva debajo; en un módulo con span también en sus huecos;
+    se niega si una fila fusionada de ABAJO cruza la columna: `gridSpanCruza`), `gridUnirCols` (dos columnas simples → una, gana la más
+    ancha; si no, fusión con span como el modo avanzado), `gridUnirFilas`, `gridMedidaCol/Row`, `gridSetHueco`, `gridPlantilla(st, key,
+    W, H)` con `GRID_PLANTILLAS` (puerta_pf: pf 510 | puerta adentro bisagras a la derecha vista de afuera (`lado:'izq'`); cor_pf: cor2
+    65 % E100 | pf; pf_vent: louvers 400 arriba / pf; puerta_louver: louvers arriba con span 2 + pf 40 % | puerta; muro: mc 3 × 2 con
+    `st.muro`; vacio: un pf «por definir») y **`gridFraseObra(st)`** («Vista de afuera, de izquierda a derecha: paño fijo 510 × 2000 ·
+    puerta 1100 × 2000, abre hacia adentro, hacia la izquierda (bisagras a la derecha). Arriba, sobre las partes 1 a 2: ventilación de
+    louver de 400 de alto.» + franjas + refuerzos; muro cortina en una línea), que el resumen imprime bajo `compDesc` (va al PDF y a la
+    ficha). Nombres de obra en `FED_NOM` (las tablas `CELDA_NOM`/`CELDA_NOM_P` son locales de otras funciones).
+  - **Ciclo**: una fachada nueva del catálogo abre el editor con las plantillas (`addItem` → `fedAbrir(id, {plantillas:true})`);
+    validar (`toggleLock`) cierra el editor y `fedLimpiarNuevo` quita toda marca `_nuevo`; mientras se edita el dibujo crece a 620 px
+    (`adaptDrawingToContent`). Probado en navegador (1100 y 820 px): plantillas, tocar parte/línea, dividir, arrastrar (745 → 950 con
+    el total fijo), chapa con lamas verticales, tipología en un paño fijo, vista de adentro (índices originales), validar → resumen con
+    la frase, recarga, muro cortina. CSS `.fed*` junto a `.grid-card`; oculto en `printing-sheets` y `readonly-view`.
 - **Selector de tipo de celda REDUCIDO (2026-09-14, "haz lo mismo que con plegable")**: el select
   principal muestra `GRID_FAMILIAS` (Paño Fijo, Corredera, Galandaje, Plegable, Puerta, Ventana, OB,
   Proyectada, Louver, Muro) y la variante va en una fila "Hojas" dentro de `cellExtra` (`COR_VARS`
