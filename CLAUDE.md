@@ -323,6 +323,18 @@ un sandbox sin `window`/`setInterval`/`Date.now`: todo llamado top-level a esas 
   con paño adosado), lógica del editor, resumen, partes y perfilería, y 3 celdas de fachada × lado × vista (RENDER OK: 357). Probado en
   navegador: las 4 puertas de las fotos + chapa 2 hojas blanca + vidrio/alucobond con semi-fijo, menú, pop-up de la fachada (franja
   400 mm, P2 → chapa), resumen, recarga con el layout guardado; una puerta vieja sin layout se dibuja igual que antes (diff en Node).
+- **Paño Fijo con PANELES = las mismas opciones que la puerta (Dylan 2026-12-10, caso Scarlet: «la puerta ya le puse chapas pero
+  al paño fijo no me permite elegirlo»)**. `esPanoFijoLayout(st)` = `type === 'fachada_din'`; una «hoja» = cada paño (`doorHojaMm` →
+  ancho / `panos`; `doorHojasSVG` dibuja `hojaPaneles` por paño). Tarjeta suelta: `getMenuOpciones` rama fachada agrega
+  `doorMenuHtml(id, state, { sinTirador: true })` (miniaturas sin tirador para el PF), `renderSVGBase` usa `doorHojasSVG` cuando
+  `doorLayoutActivo` (las líneas divisorias del `case 'fachada_din'` se omiten: cada paño trae su marco; las «F» siguen), `doorDragInit`
+  también para `fachada_din`, y el resumen (rama genérica, tras «Unión») imprime `doorResumen` con «Paño: …», «mismo reparto en los N
+  paños», «Travesaños: N por paño». Fachada Compuesta: `cellExtra` tiene ahora la función local `doorRowsHtml(obj, wMm, conTirador)`
+  (el bloque de Tipología / Paneles / Montante / Franja / filas por panel que antes vivía inline en la celda `puerta`); la celda `pf`
+  la agrega tras «Marco» sin tirador, `gridCell` dibuja `doorHojasSVG` con `type:'fachada_din'` y salta las divisiones por `panos`,
+  `specList` imprime `doorResumen` para `pf`. `doorPartesExtra` acepta `fachada_din`. `verify.mjs`: PF suelto 2 paños vidrio + chapa
+  (I/D), resumen y celda `pf` con layout × lado × vista (RENDER OK: 470). Probado en navegador: suelto (tipologías, 2 paños, chapa
+  abajo, resumen) y fachada (filas en el pop-up, P1 → chapa, dibujo y resumen).
 - **Oscilobatiente de 2 hojas SIN montante central = 1 OB + 1 semi-fijo batiente (usuario 2026-10-21)**: la OB de 2 hojas
   normal (`adentro_2`) lleva montante central y permite doble ventilación en modo oscilo; hay clientes que no quieren
   perfil en el centro → `apertura: 'adentro_2sf'`: una hoja oscilobatiente (`hoja_principal` = lado de la OB, vista de
