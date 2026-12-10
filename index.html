@@ -920,7 +920,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 15:56</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:11</div>
         </div>
     </div>
 
@@ -3203,7 +3203,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 // fábrica lo vea en cada ítem, no solo en los que se cambiaron a mano.
                 if (celda === 'chapa') p.push('chapa machihembrada · lamas ' + (o.dir === 'v' ? 'verticales' : 'horizontales') + ' · ' + (chapaColTxt(o.color_chapa) || 'color del perfil'));
                 else if (celda === 'alucobond') p.push('panel de alucobond liso · color del perfil');
-                else if (celda !== 'vacio') {
+                else if (celda !== 'vacio' && !((celda === 'puerta' || celda === 'pf') && (() => { const dx = doorPartesExtra({ ...o, type: celda === 'pf' ? 'fachada_din' : 'door_abat' }); return dx && !dx.vidrios; })())) {   // puerta / PF toda de chapa, alucobond o louver: no lleva vidrio
                     const ev = o.vidrio || state.vidrio || '';
                     const ee = o.espesor || state.espesor;
                     p.push(ev ? ((({ templado: 'templado', laminado: 'laminado', louvers: 'láminas de louver', tubos2040: 'ventilación tubos 20x40', sin: 'sin vidrio' })[ev] || ev) + ((ev === 'templado' || ev === 'laminado') && ee ? ' ' + espesorLabel(ee) : '')) : '<span style="color:#c0392b;">vidrio sin especificar</span>');
@@ -3232,8 +3232,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 else if (celda === 'osci') p.push((o.apertura || '').includes('2') ? ('2 hojas hacia adentro · montante central (doble ventilación) · hoja principal ' + (o.hoja_principal === 'izq' ? 'izq.' : 'der.') + ' (manija, vista de adentro)') : ('abre adentro · ' + (o.lado === 'izq' ? 'abre izq.' : 'abre der.') + ' (vista de adentro)'));
                 if (isCorS(celda) && o.cor_interior) p.push('hoja int. ' + (o.cor_interior === 'D' ? 'der.' : 'izq.'));
                 // (la penetración del riel va pegada a la MEDIDA del elemento, ver penetracionCelda)
-                if (o.cierre) p.push(({ '1punto': 'cierre 1 punto', multipunto: 'cierre multipunto', multipunto_esquina: 'cierre multipunto de esquina', llave: 'cierre con llave' })[o.cierre] || ('cierre ' + o.cierre));
-                if (o.cerradura) p.push('cerradura ' + (({ llave: 'llave', mariposa: 'mariposa', smartlock: 'Smartlock' })[o.cerradura] || o.cerradura));
+                const conCierre = celda === 'puerta' || isCorS(celda) || !!gridGal(celda) || celda === 'pleg';   // solo los tipos que tienen cierre / cerradura (un PF convertido desde una puerta arrastraba los campos)
+                if (o.cierre && conCierre) p.push(({ '1punto': 'cierre 1 punto', multipunto: 'cierre multipunto', multipunto_esquina: 'cierre multipunto de esquina', llave: 'cierre con llave' })[o.cierre] || ('cierre ' + o.cierre));
+                if (o.cerradura && conCierre) p.push('cerradura ' + (({ llave: 'llave', mariposa: 'mariposa', smartlock: 'Smartlock' })[o.cerradura] || o.cerradura));
                 if (celda === 'puerta' || celda === 'ventana' || celda === 'osci') { const an = ({ natural: 'natural / plata', negro: 'negro mate', negro_brillo: 'negro brillo', blanco: 'blanco', grafito: 'grafito', madera: 'madera', inox: 'inox (champagne)', ral: (state.color_ral || 'RAL') })[state.color_perfil || 'natural'] || state.color_perfil; p.push(`accesorios (manija${(celda === 'puerta' && tieneSemifijo(o)) || (celda === 'osci' && obSemifijo(o)) ? ', pestillos' : ''}, bisagras) <b>${an}</b>, color del perfil`); }
                 if (o.mosquitera) p.push('mosq. ' + (o.mosquitera === 'con' ? 'sí' : o.mosquitera));
                 if (o.division && o.division !== 'ninguna') p.push('división ' + (o.division === 'perfil' ? 'con perfil' : 'a tope'));
@@ -3326,31 +3327,18 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 else tuboLines.push(`Vertical entre columnas: <b>integrado</b>, −${fmt(half)} mm por columna vecina${sinTubo}`);
             }
             const tubosLine = tuboLines.length ? `<div style="margin-top:4px; font-size:12px; line-height:1.3;"><b>Tubos${tbz.medida ? ` ${tbz.medida} mm` : ''}:</b> ${tuboLines.join(' · ')}</div>` : '';
-            // Descripción legible de qué compone la fachada (los elementos reales, no "1 columna + faja").
-            const compParts = [];
-            {   // nombres consecutivos iguales se agrupan ("16 × Paño Fijo + Puerta Abisagrada + 3 × Paño Fijo") — muro de cortina
-                const seq = []; cols.forEach(c => (c.rows || []).forEach(r => { if (r.celda !== 'fus') seq.push(CELDA_NOM[r.celda] || r.celda); }));
-                seq.forEach(n => { const u = compParts[compParts.length - 1]; if (u && u.n === n) u.k++; else compParts.push({ n, k: 1 }); });
-                for (let i = 0; i < compParts.length; i++) compParts[i] = compParts[i].k > 1 ? `${compParts[i].k} × ${compParts[i].n}` : compParts[i].n;
-            }
-            const fajaComp = (f, pos) => {
-                if (!f) return;
-                if (f.cols && f.cols.length) {
-                    const nn = f.cols.map(sc => (CELDA_NOM[sc.celda] || sc.celda).toLowerCase());
-                    if (nn.every(n => n === nn[0])) compParts.push(`${nn.length} ${nn[0]} ${pos}`);   // ej. "3 ventana proyectada superior"
-                    else nn.forEach(n => compParts.push(n + ' ' + pos));
-                } else compParts.push((CELDA_NOM[f.celda] || f.celda).toLowerCase() + ' ' + pos);
-            };
-            fajaComp(state.fajaArriba, 'superior'); fajaComp(state.fajaAbajo, 'inferior');
-            const compDesc = compParts.join(' + ');
+            // (la lista «Paño Fijo + Puerta Abisagrada» se quitó el 2026-12-10: la frase de obra `gridFraseObra` ya lo dice)
             const acabadoTxt = ({ natural: 'Natural / Plata', negro: 'Negro mate', negro_brillo: 'Negro brillo', blanco: 'Blanco', grafito: 'Grafito', madera: 'Madera', inox: 'Inox (Champagne)', ral: ralLabel(state.color_ral) })[state.color_perfil || 'natural'];
             // El tipo/grosor de vidrio va POR ELEMENTO (arriba). Aquí solo el color de vidrio, que es global.
-            const colorVidrioTxt = state.color_vidrio ? (state.color_vidrio.charAt(0).toUpperCase() + state.color_vidrio.slice(1)) : '';
+            // «Color de vidrio» solo si algún elemento lleva vidrio (una fachada toda de chapa / louver / muro no lo necesita)
+            const celdaConVidrio = o => { if (!o || ['chapa', 'alucobond', 'vacio', 'louvers', 'fus'].includes(o.celda)) return false; if ((o.celda === 'puerta' || o.celda === 'pf') && o.hoja_layout) { const dx = doorPartesExtra({ ...o, type: o.celda === 'pf' ? 'fachada_din' : 'door_abat' }); if (dx && !dx.vidrios) return false; } return !['louvers', 'tubos2040', 'sin'].includes(o.vidrio || state.vidrio || ''); };
+            const hayVidrio = cols.some(c => (c.rows || []).some(celdaConVidrio)) || [state.fajaArriba, state.fajaAbajo].some(f => f && (f.cols && f.cols.length ? f.cols.some(celdaConVidrio) : celdaConVidrio(f)));
+            const colorVidrioTxt = state.color_vidrio && hayVidrio ? (state.color_vidrio.charAt(0).toUpperCase() + state.color_vidrio.slice(1)) : '';
             summaryBox.innerHTML = `<div style="font-size:13px; line-height:1.6;">
                 <div style="border-bottom:2px solid var(--artal-blue); margin-bottom:6px; padding-bottom:5px;">
                     <strong>${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? 'FACHADA MURO CORTINA' : 'FACHADA COMPUESTA'}</strong> &nbsp;·&nbsp; Cant: ${state.cantidad || 1}
                     <div style="margin-top:3px;">Ancho total <b style="color:#e74c3c;">${totalW} mm</b> &nbsp;·&nbsp; Alto total <b style="color:#e74c3c;">${totalH} mm</b>${state.vistaGrid === 'adentro' ? ' &nbsp;·&nbsp; <b>Dibujo visto de ADENTRO</b> (las columnas y los lados de abajo se describen vistos de afuera)' : ''}</div>
-                    ${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? '' : `<div style="color:var(--artal-blue); font-weight:bold; margin-top:2px;">${compDesc}</div><div style="color:#445; font-size:12.5px; margin-top:2px;">${escHtml(gridFraseObra(state))}</div>`}
+                    ${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? '' : `<div style="color:#2c3742; font-size:12.5px; margin-top:3px;">${escHtml(gridFraseObra(state))}</div>`}
                     ${state.muro && state.muro.nc && cols.length === state.muro.nc ? `<div style="margin-top:2px;"><b>Muro de cortina:</b> ${state.muro.nc} × ${state.muro.nr} módulos de <b>${Math.round(state.muro.w / state.muro.nc)} × ${Math.round(state.muro.h / state.muro.nr)} mm</b> (${state.muro.nc * state.muro.nr} módulos; las columnas y filas editadas conservan su medida)${state.muro.perfV || state.muro.perfH ? ` · <b>Perfil de muro cortina:</b> vertical ${state.muro.perfV || '4'}" · horizontal ${state.muro.perfH || '4'}"` : ''}</div>` : ''}
                     ${(() => {
                         const lado = (cols.length >= 2 && (state.esquinaLado === 'izq' || state.esquinaLado === 'der')) ? state.esquinaLado : '';
@@ -3642,7 +3630,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             if (state.categoria !== 'puerta_vidrio' && state.categoria !== 'mampara' && !(state.type === 'fachada_din' && state.fijacion === 'sin_marco')) { const fm = { natural: 'Natural/Plata', negro: 'Negro mate', negro_brillo: 'Negro brillo', grafito: 'Grafito', blanco: 'Blanco', madera: 'Madera', inox: 'Inox (Champagne)', ral: ralLabel(state.color_ral) }; specs.push(`Acabado: ${fm[state.color_perfil || 'natural']}`);
                 // Accesorios (manija, pestillos, bisagras) del color del acabado — usuario 2026-10-20 ("agrega nota de accesorios blancos")
                 if (['door_abat', 'win_abat', 'win_ob'].includes(state.type)) specs.push(`Accesorios (manija${tieneSemifijo(state) || obSemifijo(state) ? ', pestillos del semi-fijo' : ''}, bisagras): <b>${fm[state.color_perfil || 'natural']}</b>, del mismo color que el perfil`); }   // vidrio sin perfil (puerta flotante, mampara, puerta de vidrio): no lleva acabado de aluminio
-            if(state.vidrio) {
+            const dxSV = (state.type === 'door_abat' || state.type === 'fachada_din') ? doorPartesExtra(state) : null;   // toda de chapa / alucobond / louver → sin vidrio
+            if(state.vidrio && !(dxSV && !dxSV.vidrios)) {
                 if (esNoVidrio(state.vidrio)) specs.push(`Vidrio: ${noVidrioLabel(state.vidrio)} (${headerColor})`);
                 else specs.push(`Vidrio: ${state.vidrio} ${espesorLabel(state.espesor)} ${state.color_vidrio || ''}`);
             }
@@ -3689,7 +3678,6 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                  specs.push(`Apertura: ${state.apertura.replace('_', ' ').replace('1', '1 hoja').replace('2', '2 hojas')}`);
                  if (state.apertura.includes('2')) specs.push(`Hoja principal (manija): ${(state.hoja_principal || 'der') === 'izq' ? 'Izquierda' : 'Derecha'}`);
                  if (tieneSemifijo(state)) { const t = parseInt(state.ancho) || 0, sfm = parseInt(state.semifijo_ancho) || 0, sfw = sfm > 0 && t > sfm ? sfm : Math.round(t / 2); specs.push(`<b>Semi-fijo</b> al lado de la puerta: ${sfw} mm de ancho (puerta ${Math.max(0, t - sfw)} mm) · bisagras en la jamba opuesta, abre en el mismo sentido que la puerta · pestillos arriba y abajo (sin manija)`); }
-                 if (state.type === 'door_abat') doorResumen(state).forEach(l => specs.push(l));   // tipología / paneles / travesaños / tirador (2026-12-05)
             } else {
                  let apertura = getAperturaSpec(state, state.type, state.categoria);
                  if (apertura) specs.push(apertura);
@@ -3697,7 +3685,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             
             if(state.fijacion) specs.push(`Fijación: ${state.fijacion === 'p40_puerta' ? 'P40 de puerta' : state.fijacion === 'sin_marco' ? 'Sin Marco' : state.fijacion}`);
             if (state.union && (parseInt(state.panos) || 1) > 1) specs.push(`Unión: ${state.union}`);
-            if (state.type === 'fachada_din') doorResumen(state).forEach(l => specs.push(l));   // paño fijo con paneles / travesaños (2026-12-10)
+            if (state.type === 'door_abat' || state.type === 'fachada_din') doorResumen(state).forEach(l => specs.push(l));   // puerta / paño fijo con paneles, travesaños, tirador (también sin apertura elegida)
             {
                 const vidrioCalc = calcVidrioPanoFijo(state);
                 if (vidrioCalc) {
@@ -10046,7 +10034,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (nm === 1) partes.push(`franja ${doorMontante(L) === 'izq' ? 'izq.' : 'der.'}`); else if (nm > 1) partes.push(`${nm} montantes verticales`);
         if (nt) partes.push(`${nt} travesaño${nt > 1 ? 's' : ''} horizontal${nt > 1 ? 'es' : ''}`);
         const n = doorPaneles(L).length;
-        if (!partes.length && n === 1) return rel[0] === 'vidrio' ? 'vidrio corrido' : `${rel[0]} lisa`;
+        if (!partes.length && n === 1) return rel[0] === 'vidrio' ? 'vidrio corrido' : doorRellenoTxt(doorPaneles(L)[0].f, st);
         partes.push(`${n} panel${n > 1 ? 'es' : ''} de ${rel.length > 1 ? rel.slice(0, -1).join(', ') + ' y ' + rel[rel.length - 1] : rel[0]}`);
         return partes.join(' · ');
     }
@@ -10270,6 +10258,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const activo = doorLayoutActivo(st), tp = doorTipologiaDe(st);
         if (!activo && (!st.tirador || st.tirador === 'manija')) return out;
         const L = doorLayout(st), hoja = doorHojaMm(st, wMm, hMm);
+        const unPanel = activo && doorPaneles(L).length === 1;
+        if (unPanel) { out.push(`Relleno: <b>${doorRellenoTxt(doorPaneles(L)[0].f, st, st.color_vidrio)}</b>`); if (st.tirador && st.tirador !== 'manija') out.push(`Tirador: ${DOOR_TIRADOR_TXT[st.tirador] || st.tirador}, color del perfil`); return out; }
         if (activo) out.push(`Tipología: <b>${doorDescripcion(st)}</b>`);
         if (activo) {
             const grupos = [];
@@ -10280,7 +10270,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             });
             const two = String(st.apertura || '').includes('2');
             const npf = esPanoFijoLayout(st) ? Math.max(1, parseInt(st.panos) || 1) : 0;
-            out.push((npf ? 'Paño: ' : 'Hoja: ') + grupos.map(g => `<b>P${g.desde}${g.hasta > g.desde ? '–P' + g.hasta : ''}</b> ${g.txt}${g.mm && g.wm ? ` (${g.wm} × ${g.mm} mm)` : ''}`).join(' · ') + (npf > 1 ? ` · mismo reparto en los ${npf} paños` : two ? ' · mismo reparto en las 2 hojas' : tieneSemifijo(st) ? ' · mismo reparto en el semi-fijo' : '') + (grupos.some(g => g.mm && g.wm) ? ' · <span style="color:#b26a00;">medidas de vidrio por verificar</span>' : ''));
+            out.push((npf ? 'Paño: ' : 'Hoja: ') + grupos.map(g => `<b>P${g.desde}${g.hasta > g.desde ? '–P' + g.hasta : ''}</b> ${g.txt}${g.mm && g.wm ? ` (${g.wm} × ${g.mm} mm)` : ''}`).join(' · ') + (npf > 1 ? ` · mismo reparto en los ${npf} paños` : two ? ' · mismo reparto en las 2 hojas' : tieneSemifijo(st) ? ' · mismo reparto en el semi-fijo' : '') + (grupos.some(g => g.mm && g.wm) && doorPaneles(L).some(p => doorRellenoEf(p.f, st) === 'vidrio') ? ' · <span style="color:#b26a00;">medidas de vidrio por verificar</span>' : ''));
             const nt = doorNTrav(L), nm = L.cols.length - 1, partes = [];
             if (nt) partes.push(`Travesaños: <b>${nt}</b>${two ? ' por hoja' : npf > 1 ? ' por paño' : ''}`);
             if (nm === 1) { const fw = Math.min(L.cols[0].w, L.cols[1].w); partes.push(`Montante vertical: franja ${doorMontante(L) === 'izq' ? 'izq.' : 'der.'} ${Math.round(fw * 100)} %${hoja.w ? ` (${Math.round(hoja.w * fw)} mm)` : ''}`); }
