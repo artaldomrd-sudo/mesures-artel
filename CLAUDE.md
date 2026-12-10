@@ -2373,6 +2373,16 @@ apunta al 001); `idProveedorUsadoPorOtro` no avisa de repetido cuando el número
 
 ## PDF / Impresión
 
+- **El PDF de una obra grande tardaba 3,5 min y se caía la pestaña (Dylan 2026-12-10, probado por él EN LA MAC con Chrome: «se abre
+  la página pdf pero no se descarga»; reproducido aquí con las 9 villas reales, 27 hojas: 8 s por hoja, la pestaña del navegador se
+  cerró antes de terminar)**. Causa: html2canvas CLONA EL DOCUMENTO ENTERO en cada llamada, y en `printing-sheets` el documento
+  sigue teniendo las 86 tarjetas ocultas de `#main-canvas`, el menú y las otras 26 hojas. Arreglo: `ignoreElements` en la llamada
+  (todo lo que no sea la hoja en curso: `#sidebar`, `#main-canvas`, `#fachada-editor`, toasts, `#pdf-listo`, `#pdf-prog`, las otras
+  `.print-sheet`) → **13 s en total (0,5 s por hoja), 3,6 MB, sin errores**. Mientras genera, `pdfProgreso(i, n, t0)` muestra arriba
+  el aviso fijo `#pdf-prog` («Generando PDF… hoja 5 de 27 · ≈ 40 s», barra amarilla) porque el menú con el botón está oculto en
+  `printing-sheets`; se quita en el `finally`. Resolución: ≤ 12 hojas escala 2 / 0.9, más hojas 1.6 / 0.86. Lección: medir el
+  tiempo de html2canvas con el DOM real de una obra grande, no con una tarjeta; y `document.hidden` no era el motivo (la pestaña
+  estaba al frente).
 - **Entrega del PDF: barra «📄 PDF listo» y nada de `pdf.save()` (Dylan 2026-12-10: «al generar el PDF se abre la página pero no se
   descarga; en el caso de las 9 villas ¿es porque pesa mucho o hay un fallo?»)**. Las dos cosas: en iPadOS `pdf.save()` abre el PDF
   en una pestaña y no lo guarda, y la obra de 9 villas (28 hojas a escala 2, calidad 0.9) pasaba de 20 MB y agotaba la memoria de

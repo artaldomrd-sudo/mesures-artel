@@ -192,6 +192,8 @@
         #nube-banner { display: none; position: sticky; top: 0; z-index: 60; margin: 8px 12px 0; padding: 10px 14px; border-radius: 10px; background: #fde8e6; border: 1.5px solid #e8a79f; color: #8f2d22; font-size: 13.5px; font-weight: bold; line-height: 1.35; align-items: center; gap: 12px; flex-wrap: wrap; }
         #nube-banner.on { display: flex; } #nube-banner button { flex: none; background: #0A3D62; color: #fff; border: none; border-radius: 8px; padding: 9px 14px; font-weight: bold; font-size: 13px; cursor: pointer; font-family: Arimo; }
         body.printing-sheets #nube-banner, body.readonly-view #nube-banner { display: none !important; }
+        #pdf-prog { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 99992; background: #12314B; color: #fff; border-radius: 12px; padding: 10px 16px; font-size: 14px; font-weight: bold; box-shadow: 0 6px 22px rgba(0,0,0,.3); min-width: 260px; font-family: Arimo; }
+        #pdf-prog .pp-bar { height: 6px; background: rgba(255,255,255,.2); border-radius: 4px; margin-top: 7px; overflow: hidden; } #pdf-prog .pp-bar i { display: block; height: 100%; background: var(--artal-yellow); width: 0; transition: width .3s; }
         #pdf-listo { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99991; background: #12314B; color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.35; box-shadow: 0 6px 22px rgba(0,0,0,.3); display: flex; gap: 10px; align-items: center; max-width: min(96vw, 640px); font-family: Arimo; }
         #pdf-listo .pl-txt { flex: 1; min-width: 0; } #pdf-listo .pl-txt span { color: #cfe0ee; font-size: 12px; }
         #pdf-listo .pl-main { background: var(--artal-yellow); color: #12314B; border: none; border-radius: 9px; padding: 10px 14px; font-weight: bold; font-size: 14px; cursor: pointer; font-family: Arimo; white-space: nowrap; }
@@ -930,7 +932,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:16</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:52</div>
         </div>
     </div>
 
@@ -1416,6 +1418,16 @@
     // barra «📄 PDF listo» con «📥 Guardar / compartir» (hoja nativa: Archivos, AirDrop, WhatsApp, correo) y «Abrir»; en computadora
     // se descarga directo (enlace con `download`, no `pdf.save`) y la barra ofrece «Volver a descargar». Vive FUERA de exportPDF a
     // propósito: el guardrail de verify.mjs prohíbe createObjectURL dentro de exportPDF (allí era para el SVG intermedio).
+    // Aviso de progreso a la vista mientras se genera el PDF (la pantalla está en formato de impresión y el menú oculto):
+    // «Generando PDF… hoja 5 / 27 · ≈ 40 s». pdfProgreso(null) lo quita.
+    function pdfProgreso(i, n, t0) {
+        let el = document.getElementById('pdf-prog');
+        if (i === null) { if (el) el.remove(); return; }
+        if (!el) { el = document.createElement('div'); el.id = 'pdf-prog'; el.innerHTML = '<div class="pp-txt"></div><div class="pp-bar"><i></i></div>'; document.body.appendChild(el); }
+        const hechas = i, resta = hechas > 0 ? Math.round((Date.now() - t0) / hechas * (n - hechas) / 1000) : null;
+        el.querySelector('.pp-txt').textContent = `Generando PDF… hoja ${i + 1} de ${n}${resta !== null ? ` · ≈ ${resta >= 60 ? Math.ceil(resta / 60) + ' min' : resta + ' s'}` : ''}`;
+        el.querySelector('.pp-bar i').style.width = Math.round(100 * i / n) + '%';
+    }
     const esIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && ('ontouchend' in document));   // iPadOS se presenta como Mac: lo delata la pantalla táctil
     function entregarPdf(pdf, nombre, info) {
         const blob = pdf.output('blob'), mb = (blob.size / 1048576).toFixed(1), paginas = (info && info.paginas) || 1;
@@ -1629,13 +1641,18 @@
             const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
             const pageW = 210, pageH = 297;
 
-            // Resolución según el tamaño del documento (Dylan 2026-12-10, obra de 9 villas = 28 hojas: en el iPad el PDF se abría
-            // pero no se descargaba): hasta 8 hojas escala 2 (≈ 190 dpi); más hojas, un poco menos de resolución para que el
-            // archivo y la memoria de Safari no se disparen (28 hojas a escala 2 superaban los 20 MB).
-            const nHojas = sheets.length, escala = nHojas > 20 ? 1.4 : nHojas > 8 ? 1.6 : 2, calidad = nHojas > 20 ? 0.82 : nHojas > 8 ? 0.86 : 0.9;
+            // Resolución según el tamaño del documento: hasta 12 hojas escala 2 (≈ 190 dpi); más hojas, escala 1.6 para que el
+            // archivo no se dispare (la obra de 9 villas, 27 hojas: 3,6 MB a 1.4; a 2 pasaba de 20 MB con la captura vieja).
+            const nHojas = sheets.length, escala = nHojas > 12 ? 1.6 : 2, calidad = nHojas > 12 ? 0.86 : 0.9;
+            // html2canvas CLONA EL DOCUMENTO ENTERO en cada llamada (las 86 tarjetas ocultas de #main-canvas, el menú, las otras 26
+            // hojas…): con la obra de 9 villas eran 8 s por hoja (≈ 3,5 min). `ignoreElements` deja fuera todo lo que no es la hoja
+            // que se captura. El aviso de progreso `#pdf-prog` va a la vista (el menú con el botón está oculto en printing-sheets).
+            const t0pdf = Date.now();
             for (let i = 0; i < sheets.length; i++) {
                 if (btn) btn.innerHTML = `Generando PDF… hoja ${i + 1} / ${nHojas}`;
-                const canvas = await html2canvas(sheets[i], { scale: escala, backgroundColor: '#ffffff', useCORS: true });
+                pdfProgreso(i, nHojas, t0pdf);
+                const hoja = sheets[i];
+                const canvas = await html2canvas(hoja, { scale: escala, backgroundColor: '#ffffff', useCORS: true, logging: false, ignoreElements: el => el !== hoja && (el.id === 'sidebar' || el.id === 'main-canvas' || el.id === 'fachada-editor' || el.id === 'nube-toasts' || el.id === 'pdf-listo' || el.id === 'pdf-prog' || el.id === 'sidebar-toggle' || (el.classList && el.classList.contains('print-sheet'))) });
                 // JPEG en vez de PNG: para una página con degradados de vidrio, PNG sin pérdida
                 // pesa decenas de MB por página; JPEG a calidad alta se ve igual y pesa una fracción.
                 const imgData = canvas.toDataURL('image/jpeg', calidad);
@@ -1645,6 +1662,7 @@
                 canvas.width = 0; canvas.height = 0;   // libera la memoria del lienzo (Safari en iPad se quedaba sin memoria con muchas hojas)
             }
 
+            pdfProgreso(null);
             entregarPdf(pdf, buildPdfTitle() + '.pdf', { paginas: nHojas });
             exportPDF._ok = true;
         } catch (e) {
@@ -1663,6 +1681,7 @@
             drawingReplacements.forEach(({ svg, img }) => { img.remove(); svg.style.display = ''; });
             notasVacias.forEach(t => { t.style.display = ''; });
             teardownPrintSheets();
+            pdfProgreso(null);
             document.body.classList.remove('pdf-anon');
             if (temaPrevPDF !== 'render') setPlanoTema(temaPrevPDF);
             relevoResumenFijo = null;
