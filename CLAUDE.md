@@ -280,9 +280,14 @@ un sandbox sin `window`/`setInterval`/`Date.now`: todo llamado top-level a esas 
   `louverPanel`/`tubosPanel`. `state.tirador` manija (default; **las puertas nuevas llevan `tirador:'manija'` y el dibujo muestra la
   manija en el borde libre**; las guardadas antes tienen `''` y no cambian) | barra60 | barra120 | redondo (`tiradorHoja`, color del
   acabado + contorno negro; en 2 hojas va junto al montante en la hoja principal; en el semi-fijo `semifijoSymbol` recibe el tirador).
-  `state.tipologia` = id de `DOOR_TIPOLOGIAS` (9: vidrio corrido, 4 paneles claro + tintado (foto 1), alucobond 3 paneles · barra 60
-  (foto 2), louver arriba / chapa abajo (foto 3), franja izq. 30 % + 3 paneles ácido (foto 4), vidrio arriba / alucobond abajo, louver
-  completa, alucobond lisa, chapa machihembrada); `doorTipologiaDe` compara el layout real con el catálogo y marca «(ajustada)».
+  `state.tipologia` = id de `DOOR_TIPOLOGIAS` (9: vidrio corrido, travesaños horizontales (2 → 3 paneles), alucobond con travesaños,
+  louver arriba / chapa abajo, franja lateral + travesaños, vidrio arriba / alucobond abajo, louver completa, alucobond lisa, chapa
+  machihembrada). **Cada tipología entra BÁSICA (Dylan 2026-12-10, captura «4 paneles claro + tintado» tras bajar a 2 travesaños): solo
+  la estructura, sin color de vidrio ni tirador predefinidos** (`doorAplicarTipologia` no toca el tirador); `doorTipologiaDe` marca la
+  miniatura solo mientras el layout coincide EXACTAMENTE (ya no existe «(ajustada)»); la línea «Tipología:» del resumen la arma
+  `doorDescripcion(st)` desde el layout real («2 travesaños horizontales · 3 paneles de vidrio», «franja izq. · …»), así cambia sola al
+  agregar o quitar travesaños; la línea «Hoja:» con medidas por panel termina en «medidas de vidrio por verificar» (son teóricas). Los ids
+  viejos `v4_tint`/`franja_acido`/`alu3_barra` de proyectos guardados ya no están en el catálogo: su layout se conserva y se describe igual.
   **Color de vidrio**: «Ácido / esmerilado (opaco)» es UNA opción (valor `esmerilado`; `acido` se acepta como alias al leer, también
   en `glassFillStops`). **Dibujo**: `hojaPaneles(uid, bx, by, bw, bh, L, st, opts)` parte la hoja en celdas (gradiente propio por color
   distinto al base, `doorGlassDefsExtra`), travesaños/montantes como bandas de perfil ≈ 50 mm (`t = 50·kmm`), marco perimetral doble

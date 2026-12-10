@@ -143,7 +143,7 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     } catch (e) { fail++; console.error('  puerta paneles ' + nombre + ':', e.message); }
   };
   for (const t of tips) {
-    const base = { type: 'door_abat', categoria: 'ventana', ancho: 1000, alto: 2200, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', color_perfil: 'negro', tipologia: t.id, hoja_layout: JSON.parse(JSON.stringify(t.layout)), tirador: t.tirador };
+    const base = { type: 'door_abat', categoria: 'ventana', ancho: 1000, alto: 2200, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', color_perfil: 'negro', tipologia: t.id, hoja_layout: JSON.parse(JSON.stringify(t.layout)), tirador: 'manija' };
     for (const o of ['I', 'D']) dibuja(`${t.id} 1 hoja ${o}`, { ...base, apertura: 'adentro_1', orientacion: o });
     dibuja(`${t.id} 2 hojas`, { ...base, ancho: 1800, apertura: 'afuera_2', hoja_principal: 'izq', orientacion: 'I' });
     dibuja(`${t.id} semi-fijo`, { ...base, ancho: 1500, apertura: 'adentro_1', semifijo: 'si', semifijo_ancho: 450, orientacion: 'D' });
@@ -154,9 +154,11 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
   dibuja('personalizada D semi-fijo', { ...custom, apertura: 'afuera_1', orientacion: 'D', semifijo: 'si' });
   dibuja('personalizada con paño adosado', { ...custom, apertura: 'adentro_1', orientacion: 'I', panoArriba: { alto: 400, fijacion: 'p40', vidrio: 'templado' } });
   try {
-    const tp = ctx.doorTipologiaDe({ ...custom, tipologia: 'v4_tint' }); if (!tp.tip || !tp.ajustada) throw new Error('debería ser v4_tint (ajustada)');
+    const tp = ctx.doorTipologiaDe({ ...custom, tipologia: 'trav' }); if (tp.tip || tp.ajustada) throw new Error('modificada → ninguna tipología marcada');
+    const tp2 = ctx.doorTipologiaDe({ ...custom, tipologia: 'v4_tint', hoja_layout: JSON.parse(JSON.stringify(tips.find(t => t.id === 'trav').layout)) }); if (!tp2.tip || tp2.tip.id !== 'trav') throw new Error('id viejo con layout de 2 travesaños → trav');
+    const d3 = ctx.doorResumen({ ...custom, tipologia: 'trav', hoja_layout: { cols: [{ w: 1, filas: [{ h: 0.5, relleno: 'vidrio' }, { h: 0.5, relleno: 'vidrio' }] }] } }, 900, 2150); if (!d3.some(l => /Tipología: <b>1 travesaño horizontal · 2 paneles de vidrio<\/b>/.test(l)) || !d3.some(l => /medidas de vidrio por verificar/.test(l))) throw new Error('descripción real: ' + d3.join(' | '));
     const L = ctx.doorLayout(custom); if (Math.abs(L.cols[0].w + L.cols[1].w - 1) > 1e-9 || ctx.doorMontante(L) !== 'der') throw new Error('normalización / montante');
-    const r = ctx.doorResumen(custom, 1100, 2300); if (!r.some(l => /Montante vertical: franja der\. 30 %/.test(l)) || !r.some(l => /Travesaños: <b>2<\/b>/.test(l)) || !r.some(l => /barra vertical 120 cm/.test(l))) throw new Error('resumen: ' + r.join(' | '));
+    const r = ctx.doorResumen(custom, 1100, 2300); if (!r.some(l => /Tipología: <b>franja der\. · 2 travesaños horizontales · 4 paneles de /.test(l)) || !r.some(l => /Montante vertical: franja der\. 30 %/.test(l)) || !r.some(l => /Travesaños: <b>2<\/b>/.test(l)) || !r.some(l => /barra vertical 120 cm/.test(l))) throw new Error('resumen: ' + r.join(' | '));
     // getPartesFabrica vive en el <script type="module"> (no lo cubre verify): se prueba doorPartesExtra, que es lo que consulta
     const dx = ctx.doorPartesExtra(custom); if (!dx || !dx.trav || !dx.paneles || !dx.tubos || !dx.vidrios || dx.louver) throw new Error('partes extra: ' + JSON.stringify(dx));
     const sinV = ctx.doorPartesExtra({ ...custom, hoja_layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'alucobond' }] }] } }); if (!sinV || sinV.vidrios || !sinV.paneles || sinV.trav) throw new Error('partes sin vidrio: ' + JSON.stringify(sinV));
@@ -173,7 +175,7 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     ok++;
   } catch (e) { fail++; console.error('  puerta paneles (lógica):', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
-    try { ctx.__render('card1', { type: 'fachada_grid', categoria: 'fachada_grid', vistaGrid: vista, color_vidrio: 'natural', cols: [{ w: 1000, rows: [{ h: 2200, celda: 'puerta', alu: 'P40 puerta', apertura: 'adentro_1', lado, tipologia: 'franja_acido', hoja_layout: JSON.parse(JSON.stringify(tips.find(t => t.id === 'franja_acido').layout)), tirador: 'manija' }] }, { w: 1500, rows: [{ h: 2200, celda: 'puerta', alu: 'P40 puerta', apertura: 'adentro_1', lado, semifijo: 'si', semifijo_ancho: 450, hoja_layout: custom.hoja_layout, tirador: 'barra60' }] }, { w: 1800, rows: [{ h: 2200, celda: 'puerta', alu: 'P40 puerta', apertura: 'afuera_2', hoja_principal: 'izq', hoja_layout: tips.find(t => t.id === 'alu3_barra').layout, tirador: 'redondo' }] }], verPlanta: true, tubos: {} }); ok++; } catch (e) { fail++; console.error('  puerta paneles fachada', lado, vista, e.message); }
+    try { ctx.__render('card1', { type: 'fachada_grid', categoria: 'fachada_grid', vistaGrid: vista, color_vidrio: 'natural', cols: [{ w: 1000, rows: [{ h: 2200, celda: 'puerta', alu: 'P40 puerta', apertura: 'adentro_1', lado, tipologia: 'franja_acido', hoja_layout: JSON.parse(JSON.stringify(tips.find(t => t.id === 'franja').layout)), tirador: 'manija' }] }, { w: 1500, rows: [{ h: 2200, celda: 'puerta', alu: 'P40 puerta', apertura: 'adentro_1', lado, semifijo: 'si', semifijo_ancho: 450, hoja_layout: custom.hoja_layout, tirador: 'barra60' }] }, { w: 1800, rows: [{ h: 2200, celda: 'puerta', alu: 'P40 puerta', apertura: 'afuera_2', hoja_principal: 'izq', hoja_layout: tips.find(t => t.id === 'alu_trav').layout, tirador: 'redondo' }] }], verPlanta: true, tubos: {} }); ok++; } catch (e) { fail++; console.error('  puerta paneles fachada', lado, vista, e.message); }
   }
 }
 // Cortina Ondas Perfectas: blackout / visillo / doble × lateral / central × izq / der × mecanismo
