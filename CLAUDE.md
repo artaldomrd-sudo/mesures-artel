@@ -1214,6 +1214,14 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   puerta/ventana, Pliega, Bolsillo, Hoja int. I/D, Marco abierto izq/der) y les añade «· de adentro»: se muestra lo que la persona ve
   desde la casa y se guarda el valor de afuera (el dato no cambia de convención). Los selectores de la OB no se tocan (ya son de
   adentro). `gridEspejo` también intercambia `cor_interior` I/D (la primera versión solo izq/der) y `gridCeldaAItem` lee I/D.
+- **Celdas opacas `chapa` (Chapa machihembrada) y `alucobond` (Alucobond, panel liso) — Dylan 2026-12-10 («en fachada compuesta no
+  tengo posibilidad de seleccionar faces» = chapa machihembrada)**: en `GRID_CELDAS`/`GRID_FAMILIAS`/`CELDA_NOM`/`CELDA_NOM_P`,
+  `ALU_POR_CELDA` vacío (van dentro del marco de la columna, sin serie propia); `gridCell` dibuja `chapaPanel(…, cfg.dir, PANEL_KMM)`
+  (lamas ≈ 100 mm a escala) o `alucobondPanel`; `cellExtra` de `chapa` = fila «Lamas» horizontales/verticales (`cfg.dir`, también en
+  fajas y sub-columnas), `alucobond` sin filas; `specList` dice «chapa machihembrada · lamas verticales · color del perfil» / «panel de
+  alucobond liso · color del perfil» (sin línea de vidrio); partes de fábrica «Marco + Paneles de chapa / alucobond»; sin perfilería
+  (como louvers); `gridCeldaAItem` no las convierte en ítem suelto. `verify.mjs`: fachada con columna chapa vertical, PF + alucobond
+  apilados y faja superior de chapa × lado × vista (RENDER OK: 466). Probado en navegador: pop-up, dibujo y resumen.
 - **Selector de tipo de celda REDUCIDO (2026-09-14, "haz lo mismo que con plegable")**: el select
   principal muestra `GRID_FAMILIAS` (Paño Fijo, Corredera, Galandaje, Plegable, Puerta, Ventana, OB,
   Proyectada, Louver, Muro) y la variante va en una fila "Hojas" dentro de `cellExtra` (`COR_VARS`
