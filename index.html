@@ -192,6 +192,12 @@
         #nube-banner { display: none; position: sticky; top: 0; z-index: 60; margin: 8px 12px 0; padding: 10px 14px; border-radius: 10px; background: #fde8e6; border: 1.5px solid #e8a79f; color: #8f2d22; font-size: 13.5px; font-weight: bold; line-height: 1.35; align-items: center; gap: 12px; flex-wrap: wrap; }
         #nube-banner.on { display: flex; } #nube-banner button { flex: none; background: #0A3D62; color: #fff; border: none; border-radius: 8px; padding: 9px 14px; font-weight: bold; font-size: 13px; cursor: pointer; font-family: Arimo; }
         body.printing-sheets #nube-banner, body.readonly-view #nube-banner { display: none !important; }
+        #pdf-listo { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99991; background: #12314B; color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.35; box-shadow: 0 6px 22px rgba(0,0,0,.3); display: flex; gap: 10px; align-items: center; max-width: min(96vw, 640px); font-family: Arimo; }
+        #pdf-listo .pl-txt { flex: 1; min-width: 0; } #pdf-listo .pl-txt span { color: #cfe0ee; font-size: 12px; }
+        #pdf-listo .pl-main { background: var(--artal-yellow); color: #12314B; border: none; border-radius: 9px; padding: 10px 14px; font-weight: bold; font-size: 14px; cursor: pointer; font-family: Arimo; white-space: nowrap; }
+        #pdf-listo .pl-sec { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 9px; padding: 9px 12px; cursor: pointer; font-family: Arimo; }
+        #pdf-listo .pl-x { background: none; border: none; color: #cfe0ee; font-size: 17px; cursor: pointer; }
+        body.printing-sheets #pdf-listo { display: none !important; }
         #nube-toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99990; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
         .nube-toast { pointer-events: auto; background: #12314B; color: #fff; border-radius: 10px; padding: 11px 16px; font-size: 13.5px; line-height: 1.35; box-shadow: 0 6px 22px rgba(0,0,0,.28); display: flex; gap: 12px; align-items: center; max-width: min(560px, 92vw); font-family: Arimo; }
         .nube-toast button { flex: none; background: #f6b93b; color: #12314B; border: none; border-radius: 7px; padding: 7px 12px; font-weight: bold; font-size: 13px; cursor: pointer; font-family: Arimo; }
@@ -924,7 +930,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:13</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:16</div>
         </div>
     </div>
 
@@ -1404,6 +1410,32 @@
     }
     // Nombre sugerido al "Guardar en PDF": "Cliente - Proyecto presupuesto" (o "fabricacion")
     const pdfSinCliente = () => { const c = document.getElementById('pdf-anon'); return !!(c && c.checked); };
+    // Entrega del PDF ya generado (Dylan 2026-12-10: «al generar el PDF se abre la página pero no se descarga»). En el iPad,
+    // `pdf.save()` abría el PDF en una pestaña y no quedaba guardado en ningún sitio; además `navigator.share` exige un toque de la
+    // persona y, tras los segundos que tarda la generación, el toque del botón PDF ya no vale. Por eso en iPhone/iPad aparece una
+    // barra «📄 PDF listo» con «📥 Guardar / compartir» (hoja nativa: Archivos, AirDrop, WhatsApp, correo) y «Abrir»; en computadora
+    // se descarga directo (enlace con `download`, no `pdf.save`) y la barra ofrece «Volver a descargar». Vive FUERA de exportPDF a
+    // propósito: el guardrail de verify.mjs prohíbe createObjectURL dentro de exportPDF (allí era para el SVG intermedio).
+    const esIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && ('ontouchend' in document));   // iPadOS se presenta como Mac: lo delata la pantalla táctil
+    function entregarPdf(pdf, nombre, info) {
+        const blob = pdf.output('blob'), mb = (blob.size / 1048576).toFixed(1), paginas = (info && info.paginas) || 1;
+        let file = null; try { file = new File([blob], nombre, { type: 'application/pdf' }); } catch (_) { }
+        const url = URL.createObjectURL(blob);
+        const descargar = () => { const a = document.createElement('a'); a.href = url; a.download = nombre; a.rel = 'noopener'; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0); };
+        const puedeCompartir = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
+        const compartir = async () => { if (puedeCompartir) { try { await navigator.share({ files: [file], title: nombre }); return; } catch (e) { if (e && e.name === 'AbortError') return; console.warn('share', e); } } descargar(); };
+        const old = document.getElementById('pdf-listo'); if (old) old.remove();
+        const bar = document.createElement('div'); bar.id = 'pdf-listo';
+        const movil = esIOS() && puedeCompartir;
+        bar.innerHTML = `<div class="pl-txt"><b>📄 PDF listo</b> · ${escHtml(nombre)}<br><span>${paginas} página${paginas === 1 ? '' : 's'} · ${mb} MB${movil ? ' · toca Guardar para elegir dónde (Archivos, AirDrop, WhatsApp…)' : ''}</span></div>
+            <button type="button" class="pl-main">${movil ? '📥 Guardar / compartir' : '⬇ Volver a descargar'}</button><button type="button" class="pl-sec">Abrir</button><button type="button" class="pl-x" title="Cerrar">✕</button>`;
+        bar.querySelector('.pl-main').onclick = movil ? compartir : descargar;
+        bar.querySelector('.pl-sec').onclick = () => { window.open(url, '_blank'); };
+        bar.querySelector('.pl-x').onclick = () => bar.remove();
+        document.body.appendChild(bar);
+        if (!movil) descargar();   // computadora: descarga directa; la barra queda por si el navegador la bloqueó
+        setTimeout(() => { bar.remove(); URL.revokeObjectURL(url); }, 10 * 60000);
+    }
     function buildPdfTitle() {
         const cliente = pdfSinCliente() ? '' : (document.getElementById('header-cliente').value || '').trim();
         const obra = (document.getElementById('header-obra').value || '').trim();
@@ -1597,17 +1629,23 @@
             const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
             const pageW = 210, pageH = 297;
 
+            // Resolución según el tamaño del documento (Dylan 2026-12-10, obra de 9 villas = 28 hojas: en el iPad el PDF se abría
+            // pero no se descargaba): hasta 8 hojas escala 2 (≈ 190 dpi); más hojas, un poco menos de resolución para que el
+            // archivo y la memoria de Safari no se disparen (28 hojas a escala 2 superaban los 20 MB).
+            const nHojas = sheets.length, escala = nHojas > 20 ? 1.4 : nHojas > 8 ? 1.6 : 2, calidad = nHojas > 20 ? 0.82 : nHojas > 8 ? 0.86 : 0.9;
             for (let i = 0; i < sheets.length; i++) {
-                const canvas = await html2canvas(sheets[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+                if (btn) btn.innerHTML = `Generando PDF… hoja ${i + 1} / ${nHojas}`;
+                const canvas = await html2canvas(sheets[i], { scale: escala, backgroundColor: '#ffffff', useCORS: true });
                 // JPEG en vez de PNG: para una página con degradados de vidrio, PNG sin pérdida
                 // pesa decenas de MB por página; JPEG a calidad alta se ve igual y pesa una fracción.
-                const imgData = canvas.toDataURL('image/jpeg', 0.9);
+                const imgData = canvas.toDataURL('image/jpeg', calidad);
                 const imgH = Math.min(pageH, canvas.height * pageW / canvas.width);
                 if (i > 0) pdf.addPage();
                 pdf.addImage(imgData, 'JPEG', 0, 0, pageW, imgH);
+                canvas.width = 0; canvas.height = 0;   // libera la memoria del lienzo (Safari en iPad se quedaba sin memoria con muchas hojas)
             }
 
-            pdf.save(buildPdfTitle() + '.pdf');
+            entregarPdf(pdf, buildPdfTitle() + '.pdf', { paginas: nHojas });
             exportPDF._ok = true;
         } catch (e) {
             // Algunos errores (de html2canvas, de una imagen que falla por CORS, etc.) no son

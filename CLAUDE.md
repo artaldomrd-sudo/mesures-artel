@@ -2373,6 +2373,18 @@ apunta al 001); `idProveedorUsadoPorOtro` no avisa de repetido cuando el número
 
 ## PDF / Impresión
 
+- **Entrega del PDF: barra «📄 PDF listo» y nada de `pdf.save()` (Dylan 2026-12-10: «al generar el PDF se abre la página pero no se
+  descarga; en el caso de las 9 villas ¿es porque pesa mucho o hay un fallo?»)**. Las dos cosas: en iPadOS `pdf.save()` abre el PDF
+  en una pestaña y no lo guarda, y la obra de 9 villas (28 hojas a escala 2, calidad 0.9) pasaba de 20 MB y agotaba la memoria de
+  Safari. Ahora `exportPDF` escribe el progreso en el botón («Generando PDF… hoja 5 / 28»), usa resolución según el tamaño (≤ 8
+  hojas: escala 2 / 0.9; 9–20: 1.6 / 0.86; > 20: 1.4 / 0.82), libera cada lienzo (`canvas.width = 0`) y termina con
+  **`entregarPdf(pdf, nombre, {paginas})`** (función APARTE: el guardrail prohíbe `createObjectURL` dentro de `exportPDF`): arma el
+  blob y una barra fija `#pdf-listo` (nombre, páginas, MB). En iPhone/iPad (`esIOS()`: UA iPad/iPhone, o Mac con pantalla táctil =
+  iPadOS «de escritorio») NO abre nada solo: botón «📥 Guardar / compartir» → `navigator.share({files})` (hoja nativa: Archivos,
+  AirDrop, WhatsApp; exige un toque de la persona, por eso no puede dispararse al terminar la generación) y «Abrir»; la barra sigue
+  tras compartir por si cancela. En computadora descarga directo con `<a download>` del blob y la barra ofrece «Volver a descargar».
+  Probado con jsPDF/html2canvas sustituidos y el click del enlace interceptado (sin descarga real): Mac → 1 click con `download`;
+  iPad simulado → 0 clicks, `navigator.share` con el archivo. **Pendiente de ver en el iPad real de Dylan.**
 - **«🙈 PDF sin nombre ni teléfono del cliente» (Dylan 2026-12-10: «para cuando quiero enviar a alguien que no quiero que vea nombre
   y número de teléfono»)**: casilla `#pdf-anon` bajo las salidas del menú lateral (`.sb-anon`, en memoria, no se guarda). Con ella
   marcada, `exportPDF` pone `body.pdf-anon` durante la captura y el reemplazo del campo `#header-cliente` por `<span>` escribe
