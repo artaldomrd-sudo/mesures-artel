@@ -1261,7 +1261,15 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
     fila «Color» / chips «Color chapa») y en una franja de chapa. `doorLayoutIgual` no compara el color (la tipología sigue marcada).
     Resumen: «chapa machihembrada horizontal, color madera» (`doorRellenoTxt`), `specList` «chapa machihembrada · lamas verticales ·
     color negro mate» y la frase de obra. `verify.mjs`: fachada con celda de chapa negra + puerta blanca con panel de chapa madera, y
-    puerta suelta blanca con chapa negra (hex presentes). Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
+    puerta suelta blanca con chapa negra (hex presentes).
+  - **Resumen sin repeticiones (Dylan 2026-12-10, captura: «duplicadas y hasta triplicadas»)**: la lista `compDesc` («Paño Fijo + Puerta
+    Abisagrada») se quitó (la frase de obra lo dice); `doorResumen` con UN solo panel imprime una línea «Relleno: chapa machihembrada
+    horizontal, color madera» (sin tipología, sin la medida del panel que es la del elemento) y «medidas de vidrio por verificar» solo
+    si algún panel es de vidrio; `doorDescripcion` de un panel sin vidrio devuelve `doorRellenoTxt` (sentido y color) en vez de «chapa
+    lisa»; `specList` omite la línea de vidrio cuando `doorPartesExtra(...).vidrios` es falso (puerta / PF toda de chapa, alucobond o
+    louver) y cierre/cerradura solo en puerta, correderas, galandajes y plegable (`conCierre`; un PF convertido desde una puerta
+    arrastraba los campos); «Color de vidrio» de la fachada solo si algún elemento lleva vidrio (`celdaConVidrio`/`hayVidrio`); la
+    tarjeta suelta omite «Vidrio:» en el mismo caso y `doorResumen` se imprime para `door_abat` aunque no tenga apertura elegida. Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
   (`cols/rows/span+fus/fajaArriba/fajaAbajo/tubos`): nada de lo que consume la fachada cambia y lo guardado se abre igual.
   - **Capa táctil**: con `fedIs(uid)` (la tarjeta en edición, `FED_ON`), `renderFachadaGrid` agrega al final `<g class="fed-hits">`
     con rects invisibles: `data-k="cell"` (ci/ri ORIGINALES: con vista de adentro usa `gridOrigIdx`/`_ci`), `vdiv` (línea entre
@@ -2365,6 +2373,13 @@ apunta al 001); `idProveedorUsadoPorOtro` no avisa de repetido cuando el número
 
 ## PDF / Impresión
 
+- **«🙈 PDF sin nombre ni teléfono del cliente» (Dylan 2026-12-10: «para cuando quiero enviar a alguien que no quiero que vea nombre
+  y número de teléfono»)**: casilla `#pdf-anon` bajo las salidas del menú lateral (`.sb-anon`, en memoria, no se guarda). Con ella
+  marcada, `exportPDF` pone `body.pdf-anon` durante la captura y el reemplazo del campo `#header-cliente` por `<span>` escribe
+  «Cliente reservado» en vez del nombre; `buildPdfTitle` omite el cliente del nombre del archivo y `printCasaMeta.cli` queda vacío
+  (la cabecera de cada casa no lo imprime). El teléfono ya nunca sale en el PDF (`.hf-telefono` oculto en `printing-sheets`).
+  `pdfSinCliente()` es la única lectura de la casilla. Probado con jsPDF y html2canvas sustituidos (sin descarga): la captura dice
+  «Cliente reservado», sin teléfono, archivo «Villa prueba presupuesto.pdf»; sin la casilla todo igual que antes.
 - `exportPDF()` → `buildPrintSheets()` reorganiza el DOM en **hojas de 4 ítems (2×2)** dentro de
   `#print-area`: encabezado solo en la hoja 1, firmas al fondo de la última. La fachada
   panorámica del CAD ocupa fila completa (cuenta como 2 slots).

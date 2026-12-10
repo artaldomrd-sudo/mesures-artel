@@ -51,6 +51,9 @@
         .sb-obra { font-weight: bold; font-size: 14px; color: #fff; word-break: break-word; }
         .sb-cli { color: #cfe0ee; min-height: 14px; }
         .sb-out .side-btn.save { width: 100%; margin: 8px 0 2px; }
+        .sb-anon { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfe0ee; cursor: pointer; padding: 2px 2px 0; }
+        .sb-anon input { width: 15px; height: 15px; margin: 0; accent-color: var(--artal-yellow); }
+        .sb-anon:has(input:checked) { color: var(--artal-yellow); font-weight: bold; }
         .sb-mas { margin-top: 6px; font-size: 12px; }
         .sb-mas summary { cursor: pointer; color: #cfe0ee; list-style: none; padding: 4px 0; }
         .sb-mas summary::-webkit-details-marker { display: none; }
@@ -908,6 +911,7 @@
                 <button class="side-btn pdf" onclick="exportPDF()"><span>📄</span>PDF</button>
                 <button class="side-btn pdf out-fab" id="btn-out-fab" onclick="toggleFabDestinos()" title="Enviar la hoja (o los ítems marcados) a fábrica, a cotizar o directo a instalación"><span>🏭</span><span id="sb-fab-txt">Enviar</span></button>
                 <button class="side-btn pdf" onclick="openCotizCliente()" title="Cotización formal para el cliente, con precios y dibujos del cuaderno">💲 Cotización cliente</button>
+                <label class="sb-anon" title="Para mandar la hoja a un tercero (proveedor, contratista) sin que vea quién es el cliente: el PDF dice «Cliente reservado», sin teléfono y sin el nombre en el archivo"><input type="checkbox" id="pdf-anon"> 🙈 PDF sin nombre ni teléfono del cliente</label>
                 <button class="side-btn pdf" onclick="abrirPerfileria()" title="Lista de perfiles (ml y barras de 6.40 m), vidrios y accesorios de la hoja (o de los ítems marcados ☑) para pedir cotización al proveedor">🧱 Perfilería y accesorios</button>
             </div>
             <div id="fab-destinos" class="fab-destinos" style="display:none;">
@@ -920,7 +924,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:11</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:13</div>
         </div>
     </div>
 
@@ -1260,7 +1264,7 @@
 
         const soloSel = selActiva();
         // obra/cliente se leen AHORA: el encabezado (con sus casillas) se mueve a #print-area antes de pegarse al body
-        printCasaMeta = { obra: (document.getElementById('header-obra') || {}).value || '', cli: (document.getElementById('header-cliente') || {}).value || '' };
+        printCasaMeta = { obra: (document.getElementById('header-obra') || {}).value || '', cli: pdfSinCliente() ? '' : ((document.getElementById('header-cliente') || {}).value || '') };
         let cards = Array.from(itemList.children).filter(c => c.classList.contains('item-card') && (!soloSel || selIds.has(c.id.replace('card-', ''))));
         printMoved = { mainCanvas, itemList, mainOrder: Array.from(mainCanvas.childNodes), listOrder: Array.from(itemList.childNodes) };
         // Obra con casas y tarjetas de más de una casa: se agrupan por casa (orden de las pestañas) y cada casa
@@ -1399,8 +1403,9 @@
         printMoved = null;
     }
     // Nombre sugerido al "Guardar en PDF": "Cliente - Proyecto presupuesto" (o "fabricacion")
+    const pdfSinCliente = () => { const c = document.getElementById('pdf-anon'); return !!(c && c.checked); };
     function buildPdfTitle() {
-        const cliente = (document.getElementById('header-cliente').value || '').trim();
+        const cliente = pdfSinCliente() ? '' : (document.getElementById('header-cliente').value || '').trim();
         const obra = (document.getElementById('header-obra').value || '').trim();
         const titleEl = document.getElementById('doc-type-title');
         const isFab = !!titleEl && titleEl.innerText.indexOf('FAB') === 0;
@@ -1424,6 +1429,8 @@
             if (alc === 'casa') desmarcarCasa = marcarCasaAbierta();
         }
         if (!validateAllCards(idsOperacion())) { if (desmarcarCasa) selNinguno(); return false; }
+        const pdfAnon = pdfSinCliente();   // «🙈 PDF sin nombre ni teléfono del cliente» (Dylan 2026-12-10): para mandar la hoja a alguien que no debe ver quién es el cliente
+        if (pdfAnon) document.body.classList.add('pdf-anon');
         // Regenerar TODOS los resúmenes para que el PDF muestre siempre el resumen (no los menús)
         Object.keys(cardsState).forEach(id => { try { generateSummary(id); } catch (e) { } });
         relevoResumenFijo = idsOperacion();
@@ -1489,7 +1496,7 @@
             const isTextarea = field.tagName === 'TEXTAREA';
             const cs = getComputedStyle(field);
             const el = document.createElement(isTextarea ? 'div' : 'span');
-            el.textContent = field.value;
+            el.textContent = (pdfAnon && field.id === 'header-cliente') ? 'Cliente reservado' : field.value;   // PDF para terceros: sin el nombre del cliente
             el.style.cssText = `display:${isTextarea ? 'block' : 'inline-block'}; font: ${cs.font}; color: ${cs.color}; border: ${cs.border}; border-radius: ${cs.borderRadius}; background: ${cs.background}; padding: ${cs.padding}; margin: ${cs.margin}; width: ${isTextarea ? '100%' : field.clientWidth + 'px'}; max-width: 100%; box-sizing: border-box; white-space: ${isTextarea ? 'pre-wrap' : 'nowrap'}; overflow-wrap: break-word; text-align: ${cs.textAlign};`;
             field.insertAdjacentElement('afterend', el);
             field.style.display = 'none';
@@ -1618,6 +1625,7 @@
             drawingReplacements.forEach(({ svg, img }) => { img.remove(); svg.style.display = ''; });
             notasVacias.forEach(t => { t.style.display = ''; });
             teardownPrintSheets();
+            document.body.classList.remove('pdf-anon');
             if (temaPrevPDF !== 'render') setPlanoTema(temaPrevPDF);
             relevoResumenFijo = null;
             try { refreshRelevoResumen(); } catch (e) { }
