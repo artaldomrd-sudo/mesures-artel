@@ -920,7 +920,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 15:14</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 15:56</div>
         </div>
     </div>
 
@@ -3201,7 +3201,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 // Vidrio POR ELEMENTO (puede variar entre paños): el propio del ítem o, si no tiene, el
                 // color/tipo del encabezado. 'vacio' (muro) no lleva vidrio. Se marca siempre para que
                 // fábrica lo vea en cada ítem, no solo en los que se cambiaron a mano.
-                if (celda === 'chapa') p.push('chapa machihembrada · lamas ' + (o.dir === 'v' ? 'verticales' : 'horizontales') + ' · color del perfil');
+                if (celda === 'chapa') p.push('chapa machihembrada · lamas ' + (o.dir === 'v' ? 'verticales' : 'horizontales') + ' · ' + (chapaColTxt(o.color_chapa) || 'color del perfil'));
                 else if (celda === 'alucobond') p.push('panel de alucobond liso · color del perfil');
                 else if (celda !== 'vacio') {
                     const ev = o.vidrio || state.vidrio || '';
@@ -10057,7 +10057,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const raw = st && st.hoja_layout;
         const cols = (raw && Array.isArray(raw.cols) && raw.cols.length ? raw.cols : [{ w: 1, filas: [{ h: 1, relleno: 'vidrio' }] }]).map(c => {
             const src = Array.isArray(c.filas) && c.filas.length ? c.filas : [{ h: 1, relleno: 'vidrio' }];
-            const filas = src.map(f => ({ h: +f.h > 0 ? +f.h : 1 / src.length, relleno: DOOR_RELLENOS.some(r => r[0] === f.relleno) ? f.relleno : 'vidrio', vidrio: f.vidrio || '', espesor: f.espesor || '', color_vidrio: f.color_vidrio === 'acido' ? 'esmerilado' : (f.color_vidrio || ''), dir: f.dir === 'v' ? 'v' : 'h' }));
+            const filas = src.map(f => ({ h: +f.h > 0 ? +f.h : 1 / src.length, relleno: DOOR_RELLENOS.some(r => r[0] === f.relleno) ? f.relleno : 'vidrio', vidrio: f.vidrio || '', espesor: f.espesor || '', color_vidrio: f.color_vidrio === 'acido' ? 'esmerilado' : (f.color_vidrio || ''), dir: f.dir === 'v' ? 'v' : 'h', color_chapa: f.color_chapa && FINISHES[f.color_chapa] ? f.color_chapa : '' }));
             const sh = filas.reduce((a, f) => a + f.h, 0);
             filas.forEach(f => { f.h = sh > 0 ? f.h / sh : 1 / filas.length; });
             return { w: +c.w > 0 ? +c.w : 1 / (raw && raw.cols ? raw.cols.length : 1), filas };
@@ -10131,6 +10131,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (op === 'pespesor') { f.espesor = c || ''; if (['3+3', '4+4', '5+5', '6+6'].includes(c)) f.vidrio = 'laminado'; else if (['10mm', '12mm'].includes(c)) f.vidrio = 'templado'; return false; }
         if (op === 'pcolor') { f.color_vidrio = c === 'acido' ? 'esmerilado' : (c || ''); return false; }
         if (op === 'pdir') { f.dir = c === 'v' ? 'v' : 'h'; return false; }
+        if (op === 'pchapa') { f.color_chapa = chapaCol(c) ? c : ''; return false; }
         if (op === 'phfr') {   // alto de UN panel como fracción (el resto de la columna se reparte proporcionalmente)
             if (col.filas.length < 2) return false;
             const fr = Math.max(0.05, Math.min(0.95, +c || 0)); if (!fr) return false;
@@ -10162,17 +10163,23 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     }
     // Panel de CHAPA MACHIHEMBRADA (foto de Dylan 2026-12-05: lamas de ≈ 100 mm que encajan una en otra, con ranura
     // en cada unión): lamas horizontales (`dir 'h'`) o verticales (`'v'`), del color del acabado; sin brillo.
-    function chapaPanel(uid, x, y, w, h, dir, kmm) {
+    // Color de la chapa independiente del acabado de la puerta (Dylan 2026-12-10: «poder elegir un color diferente de chapas que
+    // del color del material de la puerta»): clave de FINISHES; vacío = el del perfil (placeholders que pinta applyFinish).
+    const CHAPA_COLORES = [['', 'Color: el del perfil'], ['blanco', 'Blanco'], ['negro', 'Negro mate'], ['negro_brillo', 'Negro brillo'], ['natural', 'Natural / plata'], ['grafito', 'Grafito'], ['madera', 'Madera'], ['inox', 'Inox (champagne)']];
+    const chapaCol = key => key && FINISHES[key] ? FINISHES[key] : null;
+    const chapaColTxt = key => { const o = CHAPA_COLORES.find(c => c[0] === key); return key && o ? 'color ' + o[1].toLowerCase() : ''; };
+    function chapaPanel(uid, x, y, w, h, dir, kmm, col) {
         const f = n => (+n).toFixed(2), vert = dir === 'v';
-        let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="#0A3D62" stroke="none"/>`;
+        const cMain = col ? col.main : '#0A3D62', cDark = col ? col.dark : '#0d3f5f';
+        let s = `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${cMain}" stroke="none"/>`;
         const largo = vert ? w : h;
         const pitch = kmm ? Math.max(1.6, 100 * kmm) : Math.max(1.6, largo / 8);
         for (let p = (vert ? x : y) + pitch; p < (vert ? x + w : y + h) - 0.5; p += pitch) {
             s += vert
-                ? `<line x1="${f(p)}" y1="${f(y)}" x2="${f(p)}" y2="${f(y + h)}" stroke="#0d3f5f" stroke-width="0.55"/><line x1="${f(p + 0.55)}" y1="${f(y)}" x2="${f(p + 0.55)}" y2="${f(y + h)}" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.4"/>`
-                : `<line x1="${f(x)}" y1="${f(p)}" x2="${f(x + w)}" y2="${f(p)}" stroke="#0d3f5f" stroke-width="0.55"/><line x1="${f(x)}" y1="${f(p + 0.55)}" x2="${f(x + w)}" y2="${f(p + 0.55)}" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.4"/>`;
+                ? `<line x1="${f(p)}" y1="${f(y)}" x2="${f(p)}" y2="${f(y + h)}" stroke="${cDark}" stroke-width="0.55"/><line x1="${f(p + 0.55)}" y1="${f(y)}" x2="${f(p + 0.55)}" y2="${f(y + h)}" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.4"/>`
+                : `<line x1="${f(x)}" y1="${f(p)}" x2="${f(x + w)}" y2="${f(p)}" stroke="${cDark}" stroke-width="0.55"/><line x1="${f(x)}" y1="${f(p + 0.55)}" x2="${f(x + w)}" y2="${f(p + 0.55)}" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.4"/>`;
         }
-        s += `<rect x="${f(x + 0.9)}" y="${f(y + 0.9)}" width="${f(Math.max(0, w - 1.8))}" height="${f(Math.max(0, h - 1.8))}" fill="none" stroke="#0d3f5f" stroke-width="0.4"/>`;
+        s += `<rect x="${f(x + 0.9)}" y="${f(y + 0.9)}" width="${f(Math.max(0, w - 1.8))}" height="${f(Math.max(0, h - 1.8))}" fill="none" stroke="${cDark}" stroke-width="0.4"/>`;
         return s;
     }
     // UNA hoja con paneles: celdas (relleno) + travesaños / montantes (perfil ≈ 50 mm) + marco perimetral de la hoja
@@ -10194,7 +10201,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 if (rel === 'louvers') s += louverPanel(uid, x, y, cw, ch);
                 else if (rel === 'tubos2040') s += tubosPanel(uid, x, y, cw, ch, opts.hMm ? opts.hMm * fl.h : 0);
                 else if (rel === 'alucobond') s += alucobondPanel(uid, x, y, cw, ch);
-                else if (rel === 'chapa') s += chapaPanel(uid, x, y, cw, ch, fl.dir, kmm);
+                else if (rel === 'chapa') s += chapaPanel(uid, x, y, cw, ch, fl.dir, kmm, chapaCol(fl.color_chapa));
                 else {
                     const col = fl.color_vidrio || base, gid = col === base ? `glass-${uid}` : `glass-${uid}-${col}`;
                     s += `<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(ch)}" fill="url(#${gid})" stroke="none"/>` + glassReflection(x, y, cw, ch) + `<rect x="${f(x)}" y="${f(y)}" width="${f(cw)}" height="${f(ch)}" fill="none" stroke="#1c5a85" stroke-width="0.6"/>`;
@@ -10254,7 +10261,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function doorRellenoTxt(fl, st, base) {
         const rel = doorRellenoEf(fl, st);
         if (rel === 'vidrio') { const v = fl.vidrio || st.vidrio || ''; const col = fl.color_vidrio || base || ''; return ['vidrio', v || '<span style="color:#c0392b;">sin especificar</span>', doorEspesorTxt(fl.espesor || st.espesor || ''), col === 'esmerilado' ? 'ácido / esmerilado' : col].filter(Boolean).join(' '); }
-        return ({ alucobond: 'alucobond', chapa: 'chapa machihembrada ' + (fl.dir === 'v' ? 'vertical' : 'horizontal'), louvers: 'láminas de louver', tubos2040: 'ventilación tubos 20x40' })[rel] || rel;
+        return ({ alucobond: 'alucobond', chapa: 'chapa machihembrada ' + (fl.dir === 'v' ? 'vertical' : 'horizontal') + (chapaColTxt(fl.color_chapa) ? ', ' + chapaColTxt(fl.color_chapa) : ''), louvers: 'láminas de louver', tubos2040: 'ventilación tubos 20x40' })[rel] || rel;
     }
     // Líneas del resumen/PDF: tipología, paneles (agrupa consecutivos iguales con su medida), travesaños/montante, tirador.
     function doorResumen(st, wMm, hMm) {
@@ -10320,7 +10327,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             if (f.relleno === 'vidrio') {
                 r += `<select class="door-sel" onchange="${u('pvidrio', p.ci, p.ri)}">${selOpts(VID, f.vidrio)}</select>`;
                 if (!esNoVidrio(f.vidrio)) r += `<select class="door-sel" onchange="${u('pespesor', p.ci, p.ri)}">${selOpts(ESPo, f.espesor)}</select><select class="door-sel" onchange="${u('pcolor', p.ci, p.ri)}">${selOpts(COL, f.color_vidrio)}</select>`;
-            } else if (f.relleno === 'chapa') r += `<select class="door-sel" onchange="${u('pdir', p.ci, p.ri)}" title="Sentido de las lamas de la chapa">${selOpts([['h', 'Lamas horizontales'], ['v', 'Lamas verticales']], f.dir)}</select>`;
+            } else if (f.relleno === 'chapa') r += `<select class="door-sel" onchange="${u('pdir', p.ci, p.ri)}" title="Sentido de las lamas de la chapa">${selOpts([['h', 'Lamas horizontales'], ['v', 'Lamas verticales']], f.dir)}</select><select class="door-sel" onchange="${u('pchapa', p.ci, p.ri)}" title="Color de la chapa (puede ser distinto del perfil)">${selOpts(CHAPA_COLORES, f.color_chapa || '')}</select>`;
             if (col.filas.length > 1) r += `<input type="number" inputmode="numeric" min="0" step="5" class="door-sel" value="${hoja.h ? Math.round(hoja.h * f.h) : ''}" placeholder="H mm" title="Alto del panel en mm (${Math.round(f.h * 100)} % de la hoja); vacío = iguales. También se arrastra el travesaño en el dibujo" onchange="${u('phmm', p.ci, p.ri)}" style="width:76px;">`;
             h += r + '</div>';
         });
@@ -10414,7 +10421,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const cv = cfg.vidrio || gv;
         PANEL_KMM = (parseInt(cfg.w) || 0) > 0 ? w / parseInt(cfg.w) : 0;   // escala real de la celda para el grosor del marco
         if (celda === 'louvers') return louverPanel(uid, x, y, w, h);
-        if (celda === 'chapa') return chapaPanel(uid, x, y, w, h, cfg.dir === 'v' ? 'v' : 'h', PANEL_KMM);   // chapa machihembrada a escala (lamas ≈ 100 mm)
+        if (celda === 'chapa') return chapaPanel(uid, x, y, w, h, cfg.dir === 'v' ? 'v' : 'h', PANEL_KMM, chapaCol(cfg.color_chapa));   // chapa machihembrada a escala (lamas ≈ 100 mm)
         if (celda === 'alucobond') return alucobondPanel(uid, x, y, w, h);
         if (celda === 'fus') return '';   // hueco de una fusión: lo dibuja el módulo maestro (span) a lo ancho
         let s = cv === 'louvers' ? louverPanel(uid, x, y, w, h) : cv === 'tubos2040' ? tubosPanel(uid, x, y, w, h, parseInt(cfg.h) || 0) : extrudedPanel(uid, x, y, w, h);   // vidrio/louver/tubos + marco 2D (tubos a escala real con el alto en mm)
@@ -11266,7 +11273,12 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const base = conTirador ? obj : { ...obj, type: 'fachada_din' };
                 const dL = doorLayout(base), dMain = doorMainCol(dL), dMo = doorMontante(dL), dHoja = doorHojaMm(base, wMm || obj.w, obj.h), dTp = doorTipologiaDe(base);
                 const dOp = (op, a, b) => mk('hoja_layout').replace('this.value', `doorLayoutOpEl(this,'${op}',${a === undefined ? 'null' : a},${b === undefined ? 'null' : b},this.value)`);
-                let dRows = cfgRow('Tipología', cfgSel(dTp.tip ? dTp.tip.id : '', [['', '— vidrio corrido / personalizada —']].concat(DOOR_TIPOLOGIAS.map(t => [t.id, t.nombre])), mk('tipologia')));
+                // Un solo menú «Relleno»: vidrio corrido / sin vidrio / tipologías con paneles (optgroups); el grosor solo con vidrio corrido.
+                const dAct = doorLayoutActivo(base), effV = obj.vidrio || st.vidrio || '';
+                const rSel = dAct ? 't:' + (dTp.tip ? dTp.tip.id : '_custom') : 'v:' + effV;
+                const og = (lab, opts) => `<optgroup label="${lab}">${opts.map(o => `<option value="${o[0]}" ${rSel === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</optgroup>`;
+                let dRows = cfgRow('Relleno', `<select style="${inp}" onchange="${mk('relleno')}">${og('Vidrio corrido', [['v:', '-- Vidrio: el de la fachada --'], ['v:templado', 'Templado'], ['v:laminado', 'Laminado']])}${og('Sin vidrio', [['v:louvers', 'Láminas de Louver'], ['v:tubos2040', 'Ventilación tubos 20x40'], ['v:sin', 'Sin vidrio']])}${og('Con paneles / travesaños', DOOR_TIPOLOGIAS.map(t => ['t:' + t.id, t.nombre]).concat(dAct && !dTp.tip ? [['t:_custom', 'Paneles personalizados']] : []))}</select>`);
+                if (!dAct && (effV === 'templado' || effV === 'laminado')) dRows += cfgRow('Grosor', cfgSel(obj.espesor || st.espesor || '', ESP, mk('espesor')));
                 dRows += cfgRow('Paneles', cfgSel(String(dL.cols[dMain].filas.length), [['1', 'Sin travesaños (1 panel)'], ['2', '2 paneles (1 travesaño)'], ['3', '3 paneles (2 travesaños)'], ['4', '4 paneles (3 travesaños)'], ['5', '5 paneles (4 travesaños)'], ['6', '6 paneles (5 travesaños)']], dOp('rows', dMain)));
                 dRows += cfgRow('Montante', cfgSel(dMo, swOpts([['', 'Sin montante vertical'], ['izq', 'Franja izq. (un panel)'], ['der', 'Franja der. (un panel)']]), dOp('montante')));
                 if (dMo) { const fw = dL.cols[dMo === 'izq' ? 0 : 1].w; dRows += cfgRow('Franja', `<input type="number" inputmode="numeric" min="0" step="5" value="${dHoja.w ? Math.round(dHoja.w * fw) : ''}" placeholder="mm · ${Math.round(fw * 100)} %" style="${inp}" title="Ancho de la franja del montante en mm (hoja de ${Math.round(dHoja.w) || '?'} mm)" onchange="${dOp('franjaMm')}">`); }
@@ -11276,14 +11288,14 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     const f = p.f, col = dL.cols[p.ci];
                     let c = dSel(f.relleno, DOOR_RELLENOS, dOp('prelleno', p.ci, p.ri), 'auto');
                     if (f.relleno === 'vidrio') { c += dSel(f.vidrio, dVID, dOp('pvidrio', p.ci, p.ri), 'auto'); if (!esNoVidrio(f.vidrio)) c += dSel(f.color_vidrio, dCOL, dOp('pcolor', p.ci, p.ri), 'auto'); }
-                    else if (f.relleno === 'chapa') c += dSel(f.dir, [['h', 'Lamas horiz.'], ['v', 'Lamas vert.']], dOp('pdir', p.ci, p.ri), 'auto');
+                    else if (f.relleno === 'chapa') c += dSel(f.dir, [['h', 'Lamas horiz.'], ['v', 'Lamas vert.']], dOp('pdir', p.ci, p.ri), 'auto') + dSel(f.color_chapa || '', CHAPA_COLORES, dOp('pchapa', p.ci, p.ri), 'auto');
                     if (col.filas.length > 1) c += `<input type="number" inputmode="numeric" min="0" step="5" value="${dHoja.h ? Math.round(dHoja.h * f.h) : ''}" placeholder="H mm" title="Alto del panel en mm (${Math.round(f.h * 100)} %); vacío = iguales" style="${inp}width:64px;" onchange="${dOp('phmm', p.ci, p.ri)}">`;
                     dRows += `<div style="display:grid;grid-template-columns:66px 1fr;gap:5px;align-items:center;margin-top:4px;"><label style="${lblR}">P${p.n}${dL.cols.length > 1 && p.ci !== dMain ? ' <span style="color:#99a;">franja</span>' : ''}</label><div style="display:flex;flex-wrap:wrap;gap:3px;">${c}</div></div>`;
                 });
                 if (conTirador) dRows += cfgRow('Tirador', cfgSel(obj.tirador || 'manija', DOOR_TIRADORES, mk('tirador')));
                 return `<div data-lay='${JSON.stringify(dL)}' data-hw="${Math.round(dHoja.w)}" data-hh="${Math.round(dHoja.h)}">${dRows}</div>`;
             };
-            if (celda === 'chapa') return cfgRow('Lamas', cfgSel(obj.dir === 'v' ? 'v' : 'h', [['h', 'Lamas horizontales'], ['v', 'Lamas verticales']], mk('dir')));
+            if (celda === 'chapa') return cfgRow('Lamas', cfgSel(obj.dir === 'v' ? 'v' : 'h', [['h', 'Lamas horizontales'], ['v', 'Lamas verticales']], mk('dir'))) + cfgRow('Color', cfgSel(obj.color_chapa || '', CHAPA_COLORES, mk('color_chapa')));
             if (celda === 'vacio' || celda === 'louvers' || celda === 'alucobond' || celda === 'fus') return '';
             // Vidrio en efecto por paño (el del paño si se cambió, si no el de la fachada) + su grosor.
             const effVid = obj.vidrio || st.vidrio || '';
@@ -11300,7 +11312,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 // Tipología / paneles / travesaños / montante / tirador (2026-12-05) — misma lógica que la tarjeta suelta
                 // (doorLayoutOpEl trabaja sobre el layout guardado en data-lay y gridSetCellCfg lo escribe en la celda).
                 const dRows = doorRowsHtml(obj, wMm, true);
-                return vid + cfgRow('Apertura', cfgSel(obj.apertura || 'adentro_1', APERT, mk('apertura'))) + lado + sfRows + dRows + cfgRow('Cierre', cfgSel(obj.cierre, CIERRE_O, mk('cierre'))) + cfgRow('Cerradura', cfgSel(obj.cerradura, CERR_O, mk('cerradura')));
+                return cfgRow('Apertura', cfgSel(obj.apertura || 'adentro_1', APERT, mk('apertura'))) + lado + sfRows + dRows + cfgRow('Cierre', cfgSel(obj.cierre, CIERRE_O, mk('cierre'))) + cfgRow('Cerradura', cfgSel(obj.cerradura, CERR_O, mk('cerradura')));
             }
             if (celda === 'pflot') {
                 // Puerta flotante: vidrio templado sin marco, kit botella (pivote) arriba/abajo; tirador y cerradura
@@ -11330,7 +11342,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const PANOS = [1, 2, 3, 4, 5, 6, 8, 10].map(n => [String(n), n === 1 ? '1 paño (sin división)' : n + ' paños iguales']);
                 // Marco en 3 lados (usuario 2026-09-30): el lado sin perfil queda como junta vidrio/vidrio con una Puerta Flotante vecina.
                 const MARCO = [['', 'Marco: 4 lados (completo)'], ['izq', 'Marco: 3 lados, sin perfil a la IZQUIERDA (junta vidrio/vidrio)'], ['der', 'Marco: 3 lados, sin perfil a la DERECHA (junta vidrio/vidrio)'], ['arriba', 'Marco: 3 lados, sin perfil ARRIBA'], ['abajo', 'Marco: 3 lados, sin perfil ABAJO']];
-                return vid + cfgRow('Paños', cfgSel(String(np), PANOS, mk('panos'))) + (np > 1 ? cfgRow('Unión', cfgSel(obj.union || 'T', [['T', 'Con división "T" (perfil)'], ['tope', 'Vidrios a tope']], mk('union'))) : '') + cfgRow('Marco', cfgSel(obj.marco_abierto || '', swOpts(MARCO), mk('marco_abierto'))) + doorRowsHtml(obj, wMm, false);
+                return cfgRow('Paños', cfgSel(String(np), PANOS, mk('panos'))) + (np > 1 ? cfgRow('Unión', cfgSel(obj.union || 'T', [['T', 'Con división "T" (perfil)'], ['tope', 'Vidrios a tope']], mk('union'))) : '') + cfgRow('Marco', cfgSel(obj.marco_abierto || '', swOpts(MARCO), mk('marco_abierto'))) + doorRowsHtml(obj, wMm, false);
             }
             return vid;   // proy → al menos el selector de vidrio por paño
         };
@@ -11678,7 +11690,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             else if (gridCorN(c)) { if (!gridCorCentral(c)) p.push('hoja interior a la ' + ((r.cor_interior || 'I') === 'D' ? 'derecha' : 'izquierda')); if (r.mosquitera === 'con') p.push('con mosquitera'); }
             else if (gridGal(c)) { if (!gridGal(c).central) p.push('bolsillo a la ' + ((r.gal_pocket || 'izq') === 'der' ? 'derecha' : 'izquierda')); }
             else if (c === 'pleg') { const e = PLEG_ESQUEMAS[r.pleg_esquema || '330']; if (e) p.push(e.n + ' hojas'); p.push('pliega a la ' + ((r.lado || 'izq') === 'der' ? 'derecha' : 'izquierda')); }
-            else if (c === 'chapa') p.push('lamas ' + (r.dir === 'v' ? 'verticales' : 'horizontales'));
+            else if (c === 'chapa') { p.push('lamas ' + (r.dir === 'v' ? 'verticales' : 'horizontales')); if (chapaColTxt(r.color_chapa)) p.push(chapaColTxt(r.color_chapa)); }
             else if (c === 'pf' && (parseInt(r.panos) || 1) > 1) p.push(r.panos + ' paños');
             if (r.hoja_layout && doorLayoutActivo({ ...r, type: c === 'pf' ? 'fachada_din' : 'door_abat' })) p.push(doorDescripcion({ ...r, type: c === 'pf' ? 'fachada_din' : 'door_abat' }));
             if (r._nuevo) p.push('POR DEFINIR');
@@ -11853,7 +11865,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             let h = `<div class="fed-sh-head"><span>Franja ${sel.side} · ${FED_NOM[f.celda] || f.celda} · ${parseInt(f.h) || 0} mm de alto</span><button type="button" class="fed-x" onclick="fedSel(${id}, null)">✕</button></div>`;
             h += `<div class="fed-row"><b>Alto</b><input type="number" class="fed-in" value="${parseInt(f.h) || 0}" onchange="gridSetFajaH(${id}, '${sel.side}', this.value); fedRefresh(${id})"> mm <button type="button" class="fed-link" onclick="fedFaja(${id}, '${sel.side}')">Quitar la franja</button>${f.cols && f.cols.length ? '<span class="fed-nota">esta franja está dividida en tramos: se edita en modo avanzado</span>' : ''}</div>`;
             h += `<div class="fed-row"><b>Esto es…</b></div><div class="fed-tiles">${['pf', 'louvers', 'proy', 'ventana', 'chapa', 'alucobond', 'vacio'].map(fm => `<div class="fed-tile ${fam === fm ? 'on' : ''}" onclick="gridSetFajaCelda(${id}, '${sel.side}', gridFamCelda('${fm}', '${f.celda}')); fedRefresh(${id})">${fedPicto(fm, col)}<span>${FED_FAMS.find(x => x[0] === fm)[1]}</span></div>`).join('')}</div>`;
-            if (f.celda === 'chapa') h += `<div class="fed-row"><b>Lamas</b>${fedChip(f.dir !== 'v', `gridSetFajaCfg(${id}, '${sel.side}', 'dir', 'h'); fedRefresh(${id})`, 'Horizontales')}${fedChip(f.dir === 'v', `gridSetFajaCfg(${id}, '${sel.side}', 'dir', 'v'); fedRefresh(${id})`, 'Verticales')}</div>`;
+            if (f.celda === 'chapa') h += `<div class="fed-row"><b>Lamas</b>${fedChip(f.dir !== 'v', `gridSetFajaCfg(${id}, '${sel.side}', 'dir', 'h'); fedRefresh(${id})`, 'Horizontales')}${fedChip(f.dir === 'v', `gridSetFajaCfg(${id}, '${sel.side}', 'dir', 'v'); fedRefresh(${id})`, 'Verticales')}</div><div class="fed-row"><b>Color chapa</b>${CHAPA_COLORES.map(([v, l]) => fedChip((f.color_chapa || '') === v, `gridSetFajaCfg(${id}, '${sel.side}', 'color_chapa', '${v}'); fedRefresh(${id})`, v ? l : 'El del perfil')).join('')}</div>`;
             return h;
         }
         return `<div class="fed-nota" style="padding:6px 2px;">Nada seleccionado. Toca el dibujo.</div>`;
@@ -11888,18 +11900,21 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             h += `<div class="fed-row"><b>Abre hacia la</b>${ch((r.lado || 'der') === 'izq', 'lado', 'izq', '◧ izquierda')}${ch((r.lado || 'der') === 'der', 'lado', 'der', '◨ derecha')}</div>`;
         } else if (c === 'chapa') {
             h += `<div class="fed-row"><b>Lamas</b>${ch(r.dir !== 'v', 'dir', 'h', 'Horizontales')}${ch(r.dir === 'v', 'dir', 'v', 'Verticales')}</div>`;
+            h += `<div class="fed-row"><b>Color chapa</b>${CHAPA_COLORES.map(([v, l]) => ch((r.color_chapa || '') === v, 'color_chapa', v, v ? l : 'El del perfil')).join('')}</div>`;
         } else if (c === 'pf') {
             h += `<div class="fed-row"><b>Paños</b>${[1, 2, 3, 4].map(n => ch((parseInt(r.panos) || 1) === n, 'panos', String(n), n === 1 ? '1 paño' : n + ' paños iguales')).join('')}</div>`;
         }
         // Paneles / travesaños (puerta y paño fijo): fichas del catálogo + nº de paneles + relleno por panel — lo validado el 2026-12-10.
         if (c === 'puerta' || c === 'pf') {
             const mini = { ...r, type: c === 'pf' ? 'fachada_din' : 'door_abat', color_perfil: st.color_perfil, color_ral: st.color_ral, color_vidrio: st.color_vidrio, vidrio: r.vidrio || st.vidrio };
-            const tp = doorTipologiaDe(mini), L = doorLayout(mini), mainCi = doorMainCol(L);
-            h += `<div class="fed-row"><b>Paneles</b></div><div class="tip-strip fed-tip">${DOOR_TIPOLOGIAS.map(t => `<div class="tip-card ${tp.tip && tp.tip.id === t.id ? 'sel' : ''}" onclick="${set('tipologia', t.id)}" title="${t.descripcion}">${doorTipMiniSVG(t, mini)}${t.nombre}</div>`).join('')}</div>`;
-            h += `<div class="fed-row"><b>Travesaños</b>${[1, 2, 3, 4].map(n => fedChip(L.cols[mainCi].filas.length === n, `fedLayout(${id}, ${ci}, ${ri}, 'rows', ${mainCi}, null, '${n}')`, n === 1 ? 'Sin travesaños' : (n - 1) + (n === 2 ? ' travesaño' : ' travesaños'))).join('')}</div>`;
-            if (doorLayoutActivo(mini)) doorPaneles(L).forEach(p => { h += `<div class="fed-row"><b>P${p.n}</b>${DOOR_RELLENOS.map(([v, l]) => fedChip(p.f.relleno === v, `fedLayout(${id}, ${ci}, ${ri}, 'prelleno', ${p.ci}, ${p.ri}, '${v}')`, l)).join('')}${p.f.relleno === 'chapa' ? fedChip(p.f.dir === 'v', `fedLayout(${id}, ${ci}, ${ri}, 'pdir', ${p.ci}, ${p.ri}, '${p.f.dir === 'v' ? 'h' : 'v'}')`, p.f.dir === 'v' ? 'Lamas verticales' : 'Lamas horizontales') : ''}</div>`; });
+            const tp = doorTipologiaDe(mini), L = doorLayout(mini), mainCi = doorMainCol(L), act = doorLayoutActivo(mini);
+            const rl = v => fedChip(!act && (r.vidrio || '') === v, set('relleno', 'v:' + v), ({ '': 'Vidrio de la fachada', templado: 'Templado', laminado: 'Laminado', louvers: 'Louver', tubos2040: 'Tubos 20x40', sin: 'Sin vidrio' })[v]);
+            h += `<div class="fed-row"><b>Relleno</b>${['', 'templado', 'laminado', 'louvers', 'tubos2040', 'sin'].map(rl).join('')}</div>`;
+            h += `<div class="tip-strip fed-tip">${DOOR_TIPOLOGIAS.map(t => `<div class="tip-card ${act && tp.tip && tp.tip.id === t.id ? 'sel' : ''}" onclick="${set('relleno', 't:' + t.id)}" title="${t.descripcion}">${doorTipMiniSVG(t, mini)}${t.nombre}</div>`).join('')}</div>`;
+            if (act) h += `<div class="fed-row"><b>Travesaños</b>${[1, 2, 3, 4].map(n => fedChip(L.cols[mainCi].filas.length === n, `fedLayout(${id}, ${ci}, ${ri}, 'rows', ${mainCi}, null, '${n}')`, n === 1 ? 'Sin travesaños' : (n - 1) + (n === 2 ? ' travesaño' : ' travesaños'))).join('')}</div>`;
+            if (doorLayoutActivo(mini)) doorPaneles(L).forEach(p => { h += `<div class="fed-row"><b>P${p.n}</b>${DOOR_RELLENOS.map(([v, l]) => fedChip(p.f.relleno === v, `fedLayout(${id}, ${ci}, ${ri}, 'prelleno', ${p.ci}, ${p.ri}, '${v}')`, l)).join('')}${p.f.relleno === 'chapa' ? fedChip(p.f.dir === 'v', `fedLayout(${id}, ${ci}, ${ri}, 'pdir', ${p.ci}, ${p.ri}, '${p.f.dir === 'v' ? 'h' : 'v'}')`, p.f.dir === 'v' ? 'Lamas verticales' : 'Lamas horizontales') + `<select class="fed-in" style="width:auto;font-size:12.5px;font-weight:normal;border-color:#c9d4df;" onchange="fedLayout(${id}, ${ci}, ${ri}, 'pchapa', ${p.ci}, ${p.ri}, this.value)" title="Color de la chapa">${CHAPA_COLORES.map(([v, l]) => `<option value="${v}" ${(p.f.color_chapa || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}</div>`; });
         }
-        if (!['vacio', 'louvers', 'chapa', 'alucobond', 'pflot'].includes(c)) h += `<div class="fed-row"><b>Vidrio</b>${fedChip(!r.vidrio, set('vidrio', ''), 'El de la fachada')}${[['templado', 'Templado'], ['laminado', 'Laminado'], ['louvers', 'Louver'], ['tubos2040', 'Tubos 20x40']].map(([v, l]) => ch(r.vidrio === v, 'vidrio', v, l)).join('')}</div>`;
+        if (!['vacio', 'louvers', 'chapa', 'alucobond', 'pflot', 'puerta', 'pf'].includes(c)) h += `<div class="fed-row"><b>Vidrio</b>${fedChip(!r.vidrio, set('vidrio', ''), 'El de la fachada')}${[['templado', 'Templado'], ['laminado', 'Laminado'], ['louvers', 'Louver'], ['tubos2040', 'Tubos 20x40']].map(([v, l]) => ch(r.vidrio === v, 'vidrio', v, l)).join('')}</div>`;
         return h;
     }
     function fedTplMini(tmp) {
@@ -12143,14 +12158,24 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     };
     window.gridFajaDelCol = (id, side, i) => { const f = cardsState[id][fajaKey(side)]; if (!f || !f.cols) return; f.cols.splice(i, 1); if (f.cols.length === 1) { Object.assign(f, f.cols[0]); delete f.cols; } gridFull(id); };
     window.gridFajaColW = (id, side, i, v) => { const f = cardsState[id][fajaKey(side)]; if (f && f.cols && f.cols[i]) f.cols[i].w = parseInt(v) || 0; gridDraw(id); };
-    window.gridFajaColCfg = (id, side, i, key, v) => { const f = cardsState[id][fajaKey(side)]; if (f && f.cols && f.cols[i]) { const o = f.cols[i]; o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); } (key === 'celda' || cellCfgFull(key)) ? gridFull(id) : gridDraw(id); };
+    window.gridFajaColCfg = (id, side, i, key, v) => { const f = cardsState[id][fajaKey(side)]; if (f && f.cols && f.cols[i]) { const o = f.cols[i]; o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); cellCfgRelleno(o, key, v); } (key === 'celda' || cellCfgFull(key)) ? gridFull(id) : gridDraw(id); };
     // Opciones de configuración por celda (apertura, cierre, cerradura, mosquitera, hoja interior).
     // Al fijar el grosor de un paño, se auto-selecciona su tipo de vidrio (igual que el global).
     const cellCfgEspesor = (o, key, v) => { if (key === 'espesor') { if (['3+3', '4+4', '5+5', '6+6'].includes(v)) o.vidrio = 'laminado'; else if (['10mm', '12mm'].includes(v)) o.vidrio = 'templado'; } };
-    const cellCfgFull = key => key === 'apertura' || key === 'vidrio' || key === 'espesor' || key === 'celda' || key === 'pleg_esquema' || key === 'panos' || key === 'semifijo' || key === 'tipologia' || key === 'hoja_layout';   // estos cambian qué campos se muestran
+    const cellCfgFull = key => key === 'apertura' || key === 'vidrio' || key === 'espesor' || key === 'celda' || key === 'pleg_esquema' || key === 'panos' || key === 'semifijo' || key === 'tipologia' || key === 'hoja_layout' || key === 'relleno';   // estos cambian qué campos se muestran
     const cellCfgDoor = (o, key, v) => { if (key === 'tipologia' && v) doorAplicarTipologia(o, v); };   // elegir una tipología rellena layout + tirador de la celda
-    window.gridSetCellCfg = (id, ci, ri, key, v) => { const o = cardsState[id].cols[ci].rows[ri]; o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
-    window.gridSetFajaCfg = (id, side, key, v) => { const k = side === 'arriba' ? 'fajaArriba' : 'fajaAbajo'; const o = cardsState[id][k]; if (o) { o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); } cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
+    // Menú único «Relleno» de puerta y paño fijo (Dylan 2026-12-10: «en lugar de un menú vidrio y un menú tipología, un solo menú
+    // Relleno con todas las opciones»): 'v:<vidrio>' = vidrio corrido (o louver / tubos / sin vidrio) sin paneles; 't:<id>' = tipología
+    // con paneles. Es una clave virtual: se traduce a `vidrio` / `hoja_layout` + `tipologia` y no queda en la celda.
+    const cellCfgRelleno = (o, key, v) => {
+        if (key !== 'relleno') return false;
+        delete o.relleno;
+        if (String(v).startsWith('t:')) { const id = v.slice(2); if (id === '_custom') return true; doorAplicarTipologia(o, id); if (esNoVidrio(o.vidrio) || o.vidrio === 'sin') o.vidrio = ''; return true; }
+        o.vidrio = String(v).slice(2); delete o.hoja_layout; delete o.tipologia;
+        return true;
+    };
+    window.gridSetCellCfg = (id, ci, ri, key, v) => { const o = cardsState[id].cols[ci].rows[ri]; o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); cellCfgRelleno(o, key, v); cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
+    window.gridSetFajaCfg = (id, side, key, v) => { const k = side === 'arriba' ? 'fajaArriba' : 'fajaAbajo'; const o = cardsState[id][k]; if (o) { o[key] = v; if (key === 'celda') o.alu = celdaAluDefault(v); cellCfgEspesor(o, key, v); cellCfgDoor(o, key, v); cellCfgRelleno(o, key, v); } cellCfgFull(key) ? gridFull(id) : gridDraw(id); };
     // Muro de cortina: guarda los parámetros (sin tocar la grilla) y refresca la línea "Cada módulo: …".
     window.gridSetMuro = (id, k, v) => {
         const st = cardsState[id]; st.muro = st.muro || {}; st.muro[k] = parseInt(v) || 0;

@@ -1244,7 +1244,24 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   `drawerFachadaMontar(id, ov)` es el montaje común de los dos paneles (estrecha el lienzo, coloca la tarjeta arriba, bloquea el
   scroll y, con menos de 1200 px, pliega el menú lateral mientras dura la edición: en el iPad la fachada quedaba en ~120 px); en
   pantallas < 780 px el drawer v2 es una hoja inferior de 56 vh. `cerrarEditorFachada` cierra el v2 si es el que está abierto.
-  Botón de la tarjeta «✏️ Construir la fachada» (`fed-btn-abrir`, oculto mientras se edita). Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
+  Botón de la tarjeta «✏️ Construir la fachada» (`fed-btn-abrir`, oculto mientras se edita).
+  - **Menú único «Relleno» en puerta y paño fijo (Dylan 2026-12-10, captura del panel avanzado: «en lugar de un menú vidrio y un menú
+    tipología, un solo menú Relleno con todas las opciones»)**: en el panel avanzado (`doorRowsHtml` de `cellExtra`) la fila «Relleno»
+    es un `<select>` con tres grupos: Vidrio corrido (el de la fachada / templado / laminado), Sin vidrio (louver / tubos 20x40 / sin
+    vidrio) y Con paneles / travesaños (las 9 `DOOR_TIPOLOGIAS`, + «Paneles personalizados» si el layout no calza con ninguna); las
+    filas «Vidrio» y «Tipología» desaparecen y «Grosor» solo sale con vidrio corrido. Es una clave VIRTUAL `relleno` (`'v:<vidrio>'` |
+    `'t:<id>'`) que `cellCfgRelleno` (llamada por `gridSetCellCfg`, `gridSetFajaCfg` y `gridFajaColCfg`) traduce a `vidrio` (borrando
+    `hoja_layout`/`tipologia`) o a `doorAplicarTipologia` (y limpia un vidrio louver/tubos); nunca queda en la celda. En el constructor
+    v2 la hoja de puerta/paño fijo tiene la fila «Relleno» con chips de vidrio y debajo la tira de tipologías (`set('relleno', …)`).
+  - **Color de la chapa independiente del perfil (Dylan 2026-12-10: «poder elegir un color diferente de chapas que del color del
+    material de la puerta»)**: `CHAPA_COLORES` (claves de `FINISHES`; vacío = el del perfil), `chapaCol(key)` y `chapaColTxt(key)`.
+    `chapaPanel(…, col)` pinta con el hex real del color elegido (y `applyFinish` no lo toca; sin color siguen los placeholders).
+    Dónde se elige: por PANEL (`f.color_chapa`, que `doorLayout` conserva al normalizar; op `pchapa` de `doorLayoutOp`; select junto a
+    «Lamas» en la tarjeta suelta, el panel avanzado y la hoja del constructor), en la celda `chapa` de la fachada (`cfg.color_chapa`,
+    fila «Color» / chips «Color chapa») y en una franja de chapa. `doorLayoutIgual` no compara el color (la tipología sigue marcada).
+    Resumen: «chapa machihembrada horizontal, color madera» (`doorRellenoTxt`), `specList` «chapa machihembrada · lamas verticales ·
+    color negro mate» y la frase de obra. `verify.mjs`: fachada con celda de chapa negra + puerta blanca con panel de chapa madera, y
+    puerta suelta blanca con chapa negra (hex presentes). Bloque «FACHADA COMPUESTA v2» del script clásico (antes de `gridDeriv`). Escribe el MISMO modelo
   (`cols/rows/span+fus/fajaArriba/fajaAbajo/tubos`): nada de lo que consume la fachada cambia y lo guardado se abre igual.
   - **Capa táctil**: con `fedIs(uid)` (la tarjeta en edición, `FED_ON`), `renderFachadaGrid` agrega al final `<g class="fed-hits">`
     con rects invisibles: `data-k="cell"` (ci/ri ORIGINALES: con vista de adentro usa `gridOrigIdx`/`_ci`), `vdiv` (línea entre

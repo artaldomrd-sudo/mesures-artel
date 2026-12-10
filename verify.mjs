@@ -203,6 +203,11 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     const nCell = (svgH.match(/data-k="cell"/g) || []).length, nV = (svgH.match(/data-k="vdiv"/g) || []).length;
     if (!/fed-hits/.test(svgH) || nCell !== 2 || nV !== 1 || !/data-k="total"/.test(svgH)) throw new Error('capa táctil: ' + nCell + ' celdas, ' + nV + ' divisiones');
     if (/fed-hits/.test(ctx.__render('card1', { ...st }))) throw new Error('capa táctil fuera de edición');
+    // color de la chapa independiente del perfil (celda de fachada y panel de puerta): el hex del color elegido aparece aunque el perfil sea blanco
+    const sc = base(); sc.color_perfil = 'blanco'; sc.cols = [{ w: 900, rows: [{ h: 2000, celda: 'chapa', dir: 'v', color_chapa: 'negro', alu: '' }] }, { w: 1000, rows: [{ h: 2000, celda: 'puerta', alu: 'p40_puerta', apertura: 'adentro_1', lado: 'izq', hoja_layout: { cols: [{ w: 1, filas: [{ h: 0.5, relleno: 'vidrio' }, { h: 0.5, relleno: 'chapa', dir: 'h', color_chapa: 'madera' }] }] } }] }];
+    const svgC = ctx.__render('card1', sc); if (!/#1a1a1a/.test(svgC) || !/#6b4a2b/.test(svgC)) throw new Error('color de chapa no se pinta');
+    if (!/lamas verticales, color negro mate/.test(ctx.gridFraseObra(sc))) throw new Error('frase color chapa: ' + ctx.gridFraseObra(sc));
+    const svgD = ctx.__render('card1', { type: 'door_abat', categoria: 'ventana', ancho: 1000, alto: 2100, color_perfil: 'blanco', vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', apertura: 'adentro_1', hoja_layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'chapa', dir: 'h', color_chapa: 'negro' }] }] } }); if (!/#1a1a1a/.test(svgD)) throw new Error('color de chapa en puerta suelta');
     ok++; console.log('FACHADA V2 OK');
   } catch (e) { fail++; console.error('  fachada v2', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
