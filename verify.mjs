@@ -349,6 +349,33 @@ try {
   try { const g = ctx.perfFachadaGrid({ cols: [{ w: 1900, rows: [{ h: 2400, celda: 'cor2', alu: 'E100' }] }, { w: 1000, rows: [{ h: 2400, celda: 'puerta', alu: 'P40 puerta', apertura: 'afuera_1', semifijo: 'si', semifijo_ancho: 400 }] }, { w: 1500, rows: [{ h: 1200, celda: 'osci', alu: 'P40 ventana' }, { h: 1200, celda: 'pf', alu: 'P40 ventana', panos: 2, union: 'T' }] }], fajaArriba: { h: 400, celda: 'proy', alu: 'P40 ventana' }, tubos: { sup: true, izq: true, der: true, entre: true, entreH: true, medida: '100 x 45' } }); if (!g.perfiles.length) throw new Error('fachada sin perfiles'); pOk++; } catch (e) { pFail++; console.error('  perfileria fachada_grid:', e.message); }
   console.log(`PERFILERIA OK: ${pOk} FAIL: ${pFail}`); if (pFail) fail += pFail;
 }
+// Baranda v2 (2026-12-09): formas × fijaciones × pasamanos × extremos/esquinas + escalera con desnivel + despiece + perfilería
+{
+  const B = { type: 'baranda_bal', categoria: 'baranda', cantidad: 1, vidrio: 'templado', espesor: '12mm', color_vidrio: 'natural', color_perfil: 'negro', herraje_color: 'negro', alto: 1100 };
+  const formas = { recto: [{ L: 3200 }], L: [{ L: 3200 }, { L: 1400, giro: 'der', angulo: 90 }], U: [{ L: 1200 }, { L: 3000, giro: 'der', angulo: 90, esquina: 'poste' }, { L: 1200, giro: 'der', angulo: 90, esquina: 'vuelta' }], libre: [{ L: 2000 }, { L: 1500, giro: 'izq', angulo: 135 }, { L: 2000, giro: 'der', angulo: 90 }] };
+  for (const [forma, tramos] of Object.entries(formas)) for (const fij of ['base_u', 'prensa_suelo', 'conector_redondo', 'conector_cuadrado', 'conector_doble']) for (const pas of ['sin', 'u', 'tubo50', 'tubo40']) {
+    try { const svg = ctx.__render('card1', { ...B, forma, fijacion: fij, pasamanos: pas, extIni: pas === 'u' ? 'poste' : 'pared', extFin: pas === 'sin' ? 'pared' : 'libre', tramos: JSON.parse(JSON.stringify(tramos)) }); if (!/V1/.test(svg)) throw new Error('sin V1'); ok++; }
+    catch (e) { fail++; console.error('  baranda', forma, fij, pas, e.message); }
+  }
+  for (const d of [null, 2100]) try { ctx.__render('card1', { ...B, pose: 'escalera', fijacion: 'conector_cuadrado', pasamanos: 'tubo50', tramos: [{ L: 3360, desnivel: d }, { L: 1200, plataforma: true }] }); ok++; } catch (e) { fail++; console.error('  baranda escalera', d, e.message); }
+  try {
+    // despiece: base U recta pared/pared 3200 → 2 vidrios de 1570 (3200 − 20 − 20 − 20) / 2; L vidrio a vidrio: A termina a 0, B arranca con el espesor (12)
+    const d1 = ctx.barandaDespiece({ ...B, fijacion: 'base_u', tramos: [{ L: 3200 }] });
+    if (d1.vidrios.length !== 2 || d1.vidrios[0].ancho !== 1570) throw new Error('recta ' + JSON.stringify(d1.vidrios));
+    const d2 = ctx.barandaDespiece({ ...B, fijacion: 'base_u', tramos: formas.L });
+    if (d2.tramos[0].d.fin !== 0 || d2.tramos[1].d.ini !== 12 || d2.vidrios.length !== 3 || d2.vidrios[2].ancho !== 1368) throw new Error('L ' + JSON.stringify(d2.tramos.map(t => [t.d.ini, t.d.fin, t.d.ancho])));
+    const d3 = ctx.barandaDespiece({ ...B, fijacion: 'prensa_suelo', extFin: 'poste', tramos: [{ L: 3200 }] });
+    if (d3.tramos[0].d.fin !== 70 || d3.tramos[0].d.porVidrio !== 3) throw new Error('poste ' + JSON.stringify(d3.tramos[0].d));
+    // compat: sin ctx = pared/pared de siempre (3200 prensa → 2 × 1570)
+    const d4 = ctx.despieceTramo({ L: 3200 }, 'prensa_suelo'); if (d4.n !== 2 || d4.ancho !== 1570) throw new Error('compat ' + JSON.stringify(d4));
+    // escalera: el largo del vidrio es la hipotenusa
+    const d5 = ctx.barandaDespiece({ ...B, pose: 'escalera', fijacion: 'base_u', tramos: [{ L: 3360, desnivel: 2100 }] }); if (d5.tramos[0].Lef !== 3962) throw new Error('escalera ' + d5.tramos[0].Lef);
+    // pasamanos y perfilería
+    const pm = ctx.pasamanosBaranda({ ...B, pasamanos: 'tubo50', extFin: 'libre', tramos: formas.L }); if (!pm || pm.codos !== 1 || pm.tapas !== 1 || pm.mm !== 4600) throw new Error('pasamanos ' + JSON.stringify(pm));
+    const pf = ctx.perfElemento({ ...B, fijacion: 'base_u', pasamanos: 'u', tramos: formas.L }); if (!pf.perfiles.some(p => /Perfil U base/.test(p.rol)) || !pf.perfiles.some(p => /Pasamanos/.test(p.rol)) || pf.vidrios.length !== 3) throw new Error('perfilería ' + JSON.stringify(pf.perfiles.map(p => p.rol)));
+    console.log('BARANDA OK'); ok++;
+  } catch (e) { fail++; console.error('  baranda despiece:', e.message); }
+}
 // Resumen del relevo (2026-12-08): series/tipologías presentes + conteos, solo con todos los ítems validados
 try {
   const r = ctx.relevoResumenCalc({

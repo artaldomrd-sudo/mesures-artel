@@ -1495,6 +1495,46 @@ Botón "Ventana Security Lamas" en "Ventanas y Puertas". Bloque "VENTANAS SECURI
   "Ventana Security Lamas" (ver sección del calculador). Pendientes del proveedor: regla de secciones, costo del
   estándar con vidrio negro (se asume = estándar), costo de la mosquitera (la cotización 556 de ARTAL la incluye).
 
+## Baranda v2: forma → planta → fijación → pasamanos → altura → despiece (Dylan 2026-12-09, maqueta validada)
+
+Dylan: «mira cómo está construido el ítem barandas, analízalo a fondo como experto en barandas y diseño gráfico… hazme una maqueta
+propuesta» → maqueta (análisis: sin pasamanos, base U sin despiece, extremos/esquinas indefinidos, L como lista de giros, escalera al
+50 % fija, sin normativa) → «la propuesta está buena, puedes construir pero **olvida las normas, déjalo libre a elegir según su
+criterio**» → NO hay avisos ni bloqueos de altura ni de vidrio (templado/laminado se elige libremente). Todo en el script clásico,
+bloque «Baranda v2» junto a `despieceTramo` + `renderBaranda2D` + `renderBarandaBuilder`. Lo guardado se abre igual: sin campos
+nuevos = pared en los extremos, esquina vidrio a vidrio, sin pasamanos, escalera al 50 %.
+- **Modelo** (todo opcional sobre el `state` de siempre): `extIni`/`extFin` `'pared'|'libre'|'poste'` (`BAR_EXTREMOS`), por tramo
+  `esquina` `'vidrio'|'poste'|'vuelta'` (`BAR_ESQUINAS`, solo cuenta si el tramo tiene `giro`) y `desnivel` (mm, escalera; vacío =
+  50 % del largo, compat), `pasamanos` `'sin'|'u'|'tubo50'|'tubo40'` (`BAR_PASAMANOS`), `forma` suma `'libre'` (giro y ángulo a mano
+  por tramo); la forma «Escalera» de la UI es `pose:'escalera'` (`barFormaUI`). `BASE_U_VIDRIO_MAX_MM = 2500` (supuesto propio) y
+  `BAR_POSTE_MM = 50`.
+- **Despiece para TODOS los sistemas** (antes solo prensas/conectores): `barTramoDesc(st, i)` da el descuento de cada borde (pared 20 ·
+  libre 0 · poste 70 · esquina vidrio a vidrio 0 en el tramo que llega y el espesor del vidrio en el que sale · esquina poste 45 ·
+  unión recta 10) y `Lef` (largo en la pendiente en escalera = hipotenusa); `despieceTramo(t, fij, ctx)` sin `ctx` = pared/pared de
+  siempre (mismos números que antes); `barandaDespiece(st)` numera V1…Vn de corrido (letra de tramo A, B, C…). `pasamanosBaranda`
+  (ml, barras de U con `planSecuencialPerfilU`, codos en esquinas sin poste, tapas en extremos que no son pared), `postesBaranda`,
+  `barPlantaPuntos` (recorrido en planta: giro der = horario visto desde arriba).
+- **Dibujo** (`renderBaranda2D`): base U (90 mm) y U de remate / tubo 40 macizos con placeholder del acabado, tubo Ø 50 en color del
+  herraje, vidrios V1…Vn con su ancho y las juntas visibles, pared rayada / poste / nada en los extremos, esquina con línea roja y
+  rótulo en dos líneas (`ESQUINA 90°` + tipo), cota por tramo con «Tramo A» y total, alto a la derecha, escalera con peldaños
+  (175 mm) y texto «↗ desnivel · ángulo · vidrio en pendiente», y debajo la **planta** (`plan-view-layer`, solo con giros y sin
+  escalera). `adaptDrawingToContent` adapta el alto de la tarjeta (tope 340) como la fachada. Prensas y conectores como antes.
+- **Constructor** (`renderBarandaBuilder`, seis secciones): 1 Forma (Recta · En L · En U · Escalera · Libre, `barandaSetForma`);
+  2 **medidas sobre la planta** (`barandaPlantaEditor`: SVG + `<input class="bar-pin">` sobre cada lado y botones `.bar-tag` en
+  extremos (`barandaCycleExt`: pared → libre → poste) y esquinas (`barandaCycleEsq`: vidrio → poste → vuelta); en escalera filas
+  largo/desnivel/descansillo) + lista de tramos (giro/ángulo en Libre, ajuste manual vidrios/puntos, ✕, «+ Tramo»); 3 fijación y
+  4 pasamanos como tarjetas con dibujito (`barandaSetFij`/`barandaSetPas` regeneran el menú: acabado si base U / U de remate /
+  tubo 40, herraje inox si prensas / conectores / tubo Ø 50); 5 altura (chips 1000/1100/1200 + input, `barandaSetAlto`) y cantidad
+  (la fila «H Total» de la plantilla se quitó); 6 `barandaDespieceHtml` (tabla V1…Vn + materiales: perfil U, pasamanos, postes,
+  prensas/conectores, resina, tornillos) que se repinta entera (`refreshBarandaConsumiblesTxt`); los inputs de admin siguen. El menú
+  de la tarjeta ya no tiene Pose ni Fijación. `espesorTxt` (global) reemplaza al `espesorLabel` local del resumen.
+- **Resumen** (`generateSummary`): Forma · tramos con esquinas · Extremos · Vidrios V1–V2… · Perfil U · Pasamanos · Postes ·
+  prensas/conectores · Instalación · Fijación/Acabado/Herraje · Vidrio. **Perfilería** (`perfElemento` rama `baranda`, ya no «no
+  incluido»): perfil U base, pasamanos, vidrios reales, prensas/conectores/postes/tapas/resina/tornillos (÷ cantidad porque la
+  perfilería multiplica). **Partes de fábrica**: «Pasamanos» solo si lo lleva (**pendiente `ops/partes.js`, área sistema**).
+  Cotización cliente agrega «Pasamanos …». `verify.mjs`: 4 formas × 5 fijaciones × 4 pasamanos + escalera + `BARANDA OK` (despiece,
+  compat, hipotenusa, pasamanos, perfilería). **Pendiente**: la isométrica para el PDF del cliente (en la maqueta era opcional).
+
 ## Baranda: consumibles de instalación (resina y tornillos, 2026-09-07)
 
 Pedido del usuario: que la hoja de fabricación/ficha lleve la cantidad de **resina** (anclaje
