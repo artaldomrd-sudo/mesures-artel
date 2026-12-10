@@ -169,7 +169,10 @@
         .status-bar { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 14px; margin: -30px -30px 14px; background: #fff; border-bottom: 1px solid #dde3ea; font-size: 13px; position: relative; z-index: 31; min-height: 42px; }
         .status-bar .st-menu { display: none; border: none; background: var(--artal-blue); color: #fff; border-radius: 8px; padding: 6px 10px; font-weight: bold; font-family: inherit; cursor: pointer; }
         body.sidebar-cerrado .status-bar .st-menu { display: inline-block; }
-        #sidebar-toggle { display: none !important; }   /* el plegado va en la barra de estado (‹ / ☰ Menú) */
+        /* Dylan 2026-12-09: el botón de plegar va PEGADO AL CANTO del menú (como la primera versión), a media altura para no tapar
+           el nombre de la obra; plegado, queda como pestaña «☰ Menú» en el borde izquierdo. Los botones de la barra de estado se retiran. */
+        #sidebar-toggle { top: 50%; left: 250px; transform: translateY(-50%); height: 56px; }
+        .status-bar .st-fold, body.sidebar-cerrado .status-bar .st-menu { display: none !important; }
         .status-bar .st-fold { border: 1.5px solid #c9d6e2; background: #fff; color: var(--artal-blue); border-radius: 8px; width: 30px; height: 30px; font-size: 18px; line-height: 1; cursor: pointer; font-family: inherit; padding: 0; }
         body.sidebar-cerrado .status-bar .st-fold { display: none; }
         .status-bar .st-tit { display: flex; flex-direction: column; min-width: 0; max-width: 46%; line-height: 1.15; }
@@ -832,7 +835,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 21:41</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-09 21:47</div>
         </div>
     </div>
 
@@ -2183,9 +2186,11 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // 1 · CATÁLOGO ILUSTRADO: cada tipo lleva la miniatura de su propio dibujo (renderSVG con un estado mínimo), generada la primera vez
     // que se abre su familia y guardada en memoria. Si un tipo no se deja dibujar con ese estado mínimo, lleva un icono.
     const THUMB_CACHE = {};
+    let THUMB_MODE = false;   // mientras se dibuja una miniatura: sin vista en planta (renderSVGBase / renderMosquitera la saltan)
     function thumbSVG(type) {
         if (THUMB_CACHE[type] !== undefined) return THUMB_CACHE[type];
         let out = '';
+        THUMB_MODE = true;
         try {
             const cat = getCategoriaByType(type);
             if (['cerramiento', 'baranda', 'fachada_grid', 'dibujo', 'foto'].includes(cat)) throw new Error('icono');
@@ -2193,8 +2198,16 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             cardsState['__thumb'] = { type, categoria: cat, ancho: 1200, alto: cat === 'ventana' && type !== 'door_abat' ? 1000 : 2100, orientacion: 'I', panos: 2, cantidad: 1, vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', color_perfil: 'natural', herraje_color: 'cromado', tipo_aluminio: 'E70', mosq_tipo: 'corredera', tela_tipo: 'essential', color_cortina: 'chalk' };
             out = renderSVG('__thumb');
             if (prev === undefined) delete cardsState['__thumb']; else cardsState['__thumb'] = prev;
-            out = String(out || '').replace(/<text[\s\S]*?<\/text>/g, '');   // sin cotas: a 46 px no se leen
+            // Dylan 2026-12-09: sin cotas ni planta y con líneas finas, para que se aprecie el dibujito a 46 px
+            out = String(out || '')
+                .replace(/<text[\s\S]*?<\/text>/g, '')
+                .replace(/<g class="plan-view-layer">[\s\S]*?<\/g>/g, '')
+                .replace(/<g stroke="#6b7a88" stroke-width="0.4" fill="none">[\s\S]*?<\/g>/g, '')           // líneas de cota
+                .replace(/<rect [^>]*fill="#ffffff" fill-opacity="0.94"[^>]*\/>/g, '')                      // etiquetas de cota
+                .replace(/stroke-width:\s*1\.5px/g, 'stroke-width:0.8px').replace(/stroke-width:\s*1\.2px/g, 'stroke-width:0.7px')
+                .replace(/stroke-width:4\.6px/g, 'stroke-width:2.2px').replace(/stroke-width:5px/g, 'stroke-width:2.4px').replace(/stroke-width:2px/g, 'stroke-width:1.1px');
         } catch (e) { delete cardsState['__thumb']; out = ''; }
+        THUMB_MODE = false;
         THUMB_CACHE[type] = out; return out;
     }
     const THUMB_ICON = { ducha_facade: '🚿', baranda_bal: '🛡️', fachada_grid: '🏢', draw: '✏️', foto: '📷' };
@@ -2203,7 +2216,11 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         det.querySelectorAll('.th[data-type]').forEach(th => {
             if (th.dataset.done) return; th.dataset.done = '1';
             const svg = thumbSVG(th.dataset.type);
-            if (svg) th.innerHTML = svg; else { th.classList.add('ico'); th.textContent = THUMB_ICON[th.dataset.type] || '▦'; }
+            if (svg) {
+                th.innerHTML = svg;
+                // recortar al dibujo (sin la planta ni las cotas queda mucho aire): viewBox = caja real + margen
+                try { const el = th.querySelector('svg'), bb = el && el.getBBox(); if (bb && bb.width > 0 && bb.height > 0) { const m = 2.5; el.setAttribute('viewBox', `${(bb.x - m).toFixed(1)} ${(bb.y - m).toFixed(1)} ${(bb.width + 2 * m).toFixed(1)} ${(bb.height + 2 * m).toFixed(1)}`); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); } } catch (e) { }
+            } else { th.classList.add('ico'); th.textContent = THUMB_ICON[th.dataset.type] || '▦'; }
         });
     }
     function filtrarCatalogo(v) {
@@ -8671,7 +8688,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         svg += body;
         // etiqueta del tipo bajo la elevación
         svg += `<text x="50" y="${f(g.y0 + g.H + 6)}" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="4" font-weight="bold" fill="#4a5560" text-anchor="middle" stroke="none">${MOSQ_TIPO_NOM[t]}${t === 'corredera' ? ' · ' + mosqSerie(state) : ''}${movil ? ` · ${hojas} hoja${hojas > 1 ? 's' : ''}` : ''}</text>`;
-        if (movil) svg += `<text x="${f(g.x0)}" y="${f(PT - 11.5)}" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="3.2" font-weight="bold" fill="#8b95a0" stroke="none">VISTA SUPERIOR · interior abajo</text>` + plan;
+        if (movil && !THUMB_MODE) svg += `<text x="${f(g.x0)}" y="${f(PT - 11.5)}" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="3.2" font-weight="bold" fill="#8b95a0" stroke="none">VISTA SUPERIOR · interior abajo</text>` + plan;
         if (state.ancho > 0) svg += dimLineH(g.x0, g.x0 + g.W, 4, g.y0, `${state.ancho} mm`, 7);
         if (state.alto > 0) svg += dimLineV(g.y0, g.y0 + g.H, g.x0 + g.W + 4, g.x0 + g.W, `${state.alto} mm`, 7);
         svg += '</svg>';
@@ -12716,9 +12733,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 else svg += `<text x="94" y="30" font-family="Arimo, Helvetica, Arial, sans-serif" font-size="7" font-weight="bold" fill="#2c3742" text-anchor="start" dominant-baseline="middle" stroke="none">${state.alto} mm</text>`;
             }
             if (state.categoria === 'galandaje') {
-                svg += galandajePlan(state, uid);
+                if (!THUMB_MODE) svg += galandajePlan(state, uid);
             } else if (state.categoria === 'corredera') {
-                svg += correderaPlan(state, uid);
+                if (!THUMB_MODE) svg += correderaPlan(state, uid);
             }
         }
 

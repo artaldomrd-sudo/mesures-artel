@@ -549,6 +549,13 @@ estilo. Regla firme: **el color del acabado se ve siempre, en los tres**. Memori
   la `<line>` del montante del switch ya no se dibuja. Louvers/tubos y vidrio sin marco siguen como antes (zona = rect entero).
   Correderas, galandajes, plegables y semi-fijos heredan el perímetro macizo sin cambiar de regla. Probado en navegador (9 casos
   + réplica de la rasterización del PDF); `verify.mjs` en verde (RENDER OK: 377).
+- **Retoques del cierre del día (Dylan 2026-12-09)**: (1) el botón de plegar el menú vuelve a ir **pegado al canto** del menú
+  lateral (`#sidebar-toggle`, `left: 250px`, a media altura para no tapar el nombre de la obra; plegado = pestaña «☰ Menú» a la
+  izquierda); los botones `.st-fold`/`.st-menu` de la barra de estado quedan ocultos. (2) **Miniaturas del catálogo** sin vista
+  en planta ni cotas y con líneas finas: `THUMB_MODE` (lo pone `thumbSVG`) hace que `renderSVGBase` salte `galandajePlan`/
+  `correderaPlan` y `renderMosquitera` su planta; `thumbSVG` quita `plan-view-layer`, líneas y etiquetas de cota y reduce los
+  `stroke-width` del estilo (1.5 → 0.8 px, halos a la mitad); `famToggle` recorta el `viewBox` al `getBBox` del dibujo. Pendiente
+  que Dylan dicte: acercar más a la realidad la puerta y el paño fijo (la OB es la referencia).
 - `verify.mjs`: blueprint y arquitecto sobre 7 fixtures (corredera, OB, puerta con paño, galandaje, paño fijo, fachada compuesta,
   ducha: fondo/cotas/tinta presentes, sin degradado de render) y un render (degradado, chevrón con halo, etiqueta, sin
   `flood-color="url"`): RENDER OK: 377. Probado en navegador: 5 tarjetas en los tres temas, fachada compuesta + ducha + paño
