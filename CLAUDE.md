@@ -4543,6 +4543,37 @@ agenda» y «pantalla + Coordinador».
 - Probado en `?demo=1`: Plaza Manuela (en proceso) en el plan; sin «Del Coordinador»; informe viejo → líneas recortadas en Niza y
   Riviera; informe con `PARA CADA UNO` → línea exacta en cada obra y la sin obra en «además»; sheet con 5 secciones y «Para ti hoy».
 
+### Partes del día: pop-up para gerencia en el Panel (2026-12-10)
+
+Dylan: «necesito recibir un reporte a mi página cada día desde que rellenan y que me aparezca como pop-up cuando abro mi página; ahí
+decido qué hacer: marcar leído, poner comentario o tomar decisión con estas informaciones. De momento no recibo nada de esto». Diagnóstico:
+el `resumen` del parte (estado por obra, nota «hicimos / queda pendiente», misiones, horas) ya se llenaba bien, pero nadie se lo mostraba a
+gerencia (acuse nocturno apagado el 4/12, informe matinal solo al día siguiente, Seguimiento hay que ir a buscarlo). Maqueta validada
+(https://claude.ai/artifact/FBjobY9eXEweoAJU598UMK).
+- **`ops/index.html`, bloque «PARTES DEL DÍA»** (tras los snapshots de feriados) + `#modal-partes` (antes de `#modal-mediciones`, mismo
+  mecanismo de posponer: `artal_partes_posponer_hasta`, 15 min / 1 h / «Mañana»). Fuente: `partesDiarios where fecha in [hoy, ayer,
+  anteayer]` (hora RD), sin `borrador`, con `resumen.items`, y sin **`leidoGerencia.<correo>`** (marca POR PERSONA: Anny y Dylan leen cada
+  uno lo suyo). Por parte: encargado, hora de envío, con quién, horas por persona (`⚠ N h extra` sobre `rrhhConfig/parteDiario.horasJornada`),
+  y por obra: estado (`pdEstadoChip`), la nota partida en «✅ Hicimos / ⏳ Queda pendiente» cuando trae esos títulos (`pdNotaHtml`; si no, «Lo
+  que escribió»), misiones terminadas y las que siguen pendientes (el trabajo se lee con `getDoc` bajo demanda, `pdInst`), y si ya está
+  agendada. **Botones**: «✓ Leído» (`leidoGerencia`), «💬 Comentar a X» (va al hilo de la obra con `deRol:'gerencia'` —misma escritura que
+  «responder» del centro de notificaciones, el servidor avisa al equipo—; con varias obras un select; sin obra → `mensajes` tipo
+  `comentario_parte`; copia en `partesDiarios.comentariosGerencia[]`), «⚡ Decidir sobre esta obra» (solo trabajos abiertos): **Agendar el
+  regreso** (datetime, default siguiente día laborable 8:00, misma escritura que `reprogramarJob`), **Agregar misión** (sugiere la primera
+  línea de «queda pendiente»; reabre un trabajo completado como `misionAgregar`), **Instrucción a fábrica** (`comentarioParaFabrica*` en los
+  pedidos de la obra), **Pedir material** (enlace) y **Darla por terminada** (completado + validado, `cerradoDesde:'panel-parte'`; los pedidos
+  los cierra `pedidoSigueTrabajo`). Cada decisión deja movimiento en `movimientosInstalaciones`. Desde las 7 pm de un día laborable, línea roja
+  «⚠ Sin parte hoy: Miki (hay un borrador sin enviar)» con los encargados de `rrhhConfig/parteDiario.encargados` (`desde` ≤ hoy). No repinta
+  mientras se escribe en un campo del modal. Tarjeta `pd:` en el centro de notificaciones como respaldo («Ver y decidir» → `partesVer()`).
+- **functions `parteDiarioGerenciaPush`** (onDocumentWritten partesDiarios): push a `admin` cuando cambia `resumen.fechaISO` de un parte no
+  borrador («📋 Parte de Roosevelt · jue 10 dic — Heinz: pausada · 18 h del equipo. Ábrelo en el Panel…»). **Deploy pendiente de Dylan.**
+- Sin cambios de reglas (admin ∈ `oficina()` escribe `partesDiarios`). Probado con el código real del bloque y Firestore simulado
+  (`ops/_prueba-partes.html`, borrada): dos partes reales del 10/12, nota en dos columnas, horas extra, «sin parte» de Miki, agendar / misión
+  sugerida / fábrica / comentar / leído (desaparece) / terminar. El Panel real requiere sesión admin: lo verá Dylan.
+- **Datos Heinz 10/12**: el trabajo del 4/12 (`YskMq…`) lo cerró Roosevelt desde Mi día; el de las 3 PV (`othOjV…`, auto_fabrica 8/12) sigue
+  abierto en proceso, por agendar, con las dos misiones del parte de Roosevelt (silicón blanco por dentro, puño izquierdo). No se reabrió el
+  del 4/12 (devolvería el primer pedido a «parcialmente listo»).
+
 ### Mi día: Miki bloqueado por horas en una obra fuera del plan (2026-12-06)
 
 Dylan (capturas del sábado 5/12): «Miki me dijo que está bloqueado en esta página». Datos: Miki no tenía parte del 5/12; cargó 4 h en

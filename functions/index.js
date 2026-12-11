@@ -3681,6 +3681,25 @@ exports.citasConfirmarAviso = onSchedule({ schedule: '30 8 * * 1-6', timeZone: '
     console.log('citasConfirmarAviso', fecha, pend.length, 'citas', personas.length, 'personas');
 });
 
+// Parte enviado → push a gerencia (Dylan 2026-12-10: «necesito recibir un reporte a mi página cada día desde que rellenan»). El detalle
+// se lee en el pop-up «Partes del día» del Panel (ops/index.html), que lo marca leído por persona (`leidoGerencia.<correo>`). Solo avisa
+// cuando cambia la firma del resumen (envío o reenvío), nunca por un borrador ni por un cambio de horas.
+exports.parteDiarioGerenciaPush = onDocumentWritten('partesDiarios/{id}', async (event) => {
+    const a = event.data.after.exists ? event.data.after.data() : null; if (!a || a.borrador === true || !a.resumen || !a.encargadoEmail) return;
+    const b = event.data.before.exists ? event.data.before.data() : null;
+    const firma = String(a.resumen.fechaISO || ''); if (!firma) return;
+    if (b && b.borrador !== true && b.resumen && String(b.resumen.fechaISO || '') === firma) return;
+    try {
+        const nombre = (a.encargadoNombre || 'Encargado').split(' ')[0];
+        const diaTxt = (() => { try { return new Date(String(a.fecha) + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'short', day: 'numeric', month: 'short' }); } catch (_) { return String(a.fecha || ''); } })();
+        const est = (it) => it.estadoObra === 'terminada' ? 'terminada' : it.estadoObra === 'pausa' ? 'pausada' : it.estadoObra === 'nofui' ? 'no fueron' : it.hecho === true ? 'hecho' : it.hecho === false ? 'no se hizo' : 'sin marcar';
+        const obras = (Array.isArray(a.resumen.items) ? a.resumen.items : []).map((it) => `${String(it.label || '').split(' — ').pop()}: ${est(it)}`);
+        const horas = (Array.isArray(a.lineas) ? a.lineas : []).reduce((n, l) => n + (Number(l.horas) || 0), 0);
+        const cuerpo = (obras.length ? obras.join(' · ') : 'Sin obras en el resumen') + (horas ? ` · ${horas} h del equipo` : '') + '. Ábrelo en el Panel para leerlo, comentar o decidir.';
+        await pushATokens(await tokensPorRol('admin'), `📋 Parte de ${nombre} · ${diaTxt}`, cuerpo.slice(0, 240), 'ops/index.html');
+    } catch (e) { console.error('parteDiarioGerenciaPush', e); }
+});
+
 const ACUSE_NOCTURNO_APAGADO = true;
 exports.parteAcuseCoordinador = onDocumentWritten('partesDiarios/{id}', async (event) => {
     // Dylan 2026-12-04: el Coordinador ya no manda mensajes automáticos al equipo («esto usa tokens y genera doble trabajo»). El acuse

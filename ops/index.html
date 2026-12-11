@@ -135,7 +135,7 @@
     import { requirePin } from './pin-gate.js';
     import { enableNotifications } from './notifications.js';
     import { db } from './firebase-config.js';
-    import { collection, onSnapshot, query, where, doc, updateDoc, getDoc, getDocs, setDoc, serverTimestamp, arrayUnion, addDoc } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+    import { collection, onSnapshot, query, where, doc, updateDoc, getDoc, getDocs, setDoc, serverTimestamp, arrayUnion, addDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { openOrderPreview } from './order-preview.js';
     import { estadoEntrega, faltaEnFabrica, partesTxt, fabsDe } from './partes.js';   // entrega en parte (2026-11-24) · fabricante por ítem (2026-12-05)
     import { etiquetaPedido } from './estados.js';   // (auditoría 2026-11-12) nombres únicos de estado
@@ -384,6 +384,13 @@
             const lugar = (j.cliente || 'Sin cliente') + (j.obra ? ' — ' + j.obra : '');
             N.push({ key: `md:${id}`, tipo: 'tarea', ic: '📏', titulo: 'Medidas tomadas, pendientes de la oficina', sub: lugar, txt: `Validó ${j.validadoPor || 'el equipo'}${Number(j.medicionFotos) ? ' · ' + j.medicionFotos + ' foto(s)' : ''}${j.notas ? ' · ' + String(j.notas).slice(0, 120) : ''}`,
                 acciones: `<button class="n-done" onclick="medicionesVer()">Ver y marcar</button>` });
+        });
+        // Partes del día sin leer por mí (Dylan 2026-12-10): respaldo del pop-up, por si lo pospuso.
+        partesPendientes().forEach(p => {
+            const obras = (p.resumen.items || []).filter(i => String(i.ref || '').startsWith('inst:'));
+            N.push({ key: `pd:${p._id}:${String(p.resumen.fechaISO || '').slice(0, 16)}`, tipo: 'tarea', ic: '📋', titulo: `Parte de ${p.encargadoNombre || 'encargado'} sin leer`, sub: pdFmtDia(p.fecha),
+                txt: obras.map(i => `${i.label}: ${pdEstadoTxt(i)}`).join(' · ').slice(0, 220),
+                acciones: `<button class="n-done" onclick="partesVer()">Ver y decidir</button>` });
         });
         // 3d) Anticipos registrados en Citrus que el Panel no pudo asignar solo a una obra (solo admin; Dylan 2026-10-06).
         anticiposPend.forEach(({ id, a }) => {
@@ -779,6 +786,191 @@
     let feriadosCC = new Set(), feriadosTrabCC = new Set();
     onSnapshot(collection(db, 'rrhhFeriados'), (s) => { feriadosCC = new Set(s.docs.map(d => d.data().fecha).filter(Boolean)); recomputeArqueoBadge(); }, () => {});
     onSnapshot(collection(db, 'rrhhFeriadosTrabajados'), (s) => { feriadosTrabCC = new Set(s.docs.map(d => d.data().fecha).filter(Boolean)); recomputeArqueoBadge(); }, () => {});
+
+    // ---- PARTES DEL DÍA: pop-up para gerencia (Dylan 2026-12-10: «necesito recibir un reporte a mi página cada día desde que rellenan y que
+    // me aparezca como pop-up cuando abro mi página; ahí decido qué hacer: marcar leído, poner comentario o tomar decisión»). Fuente: los
+    // `partesDiarios` de los últimos 3 días con `resumen` (lo que cada encargado marcó al cerrar su día en Mi día: estado de cada obra, su
+    // nota «hicimos / queda pendiente», misiones y horas). Cada persona de gerencia tiene su propia marca `leidoGerencia.<correo>`; un parte
+    // leído no vuelve a salir. Posponer = mismo mecanismo que el pop-up de medidas (solo en este navegador). Desde las 7 pm, lista además a
+    // los encargados que no han enviado el parte de hoy (días laborables).
+    const PD_CLAVE_POSPONER = 'artal_partes_posponer_hasta';
+    let partesCache = [], pdConfig = { encargados: [], horasJornada: 9 }, pdTimer = null; const pdInst = new Map(), pdUI = {};
+    const pdYmdRD = (ms) => new Date(ms || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Santo_Domingo' });
+    const pdHoraRD = () => Number(new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Santo_Domingo', hour: '2-digit', hour12: false }));
+    const pdFmtHora = (iso) => { try { return new Date(iso).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Santo_Domingo' }); } catch (_) { return ''; } };
+    const pdFmtDia = (ymd) => { try { return new Date(ymd + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (_) { return ymd || ''; } };
+    const pdMio = (p) => !!(p.leidoGerencia && p.leidoGerencia[claveEmail(usuario.email)]);
+    const pdLaborable = (ymd) => { const dow = new Date(ymd + 'T12:00:00').getDay(); return dow !== 0 && (!feriadosCC.has(ymd) || feriadosTrabCC.has(ymd)); };
+    const pdSigLaborable = () => { let d = new Date(); for (let n = 1; n < 10; n++) { const t = new Date(d.getTime() + n * 86400000); const y = pdYmdRD(t.getTime()); if (pdLaborable(y)) return y; } return pdYmdRD(Date.now() + 86400000); };
+    function partesPendientes() { return partesCache.filter(p => p.borrador !== true && p.resumen && Array.isArray(p.resumen.items) && !pdMio(p)).sort((a, b) => String(b.resumen.fechaISO || '').localeCompare(String(a.resumen.fechaISO || ''))); }
+    function pdEstadoTxt(it) { return it.estadoObra === 'terminada' ? 'terminada' : it.estadoObra === 'pausa' ? 'pausada' : it.estadoObra === 'nofui' ? 'no fueron' + (it.motivo ? ' (' + it.motivo.replace(/_/g, ' ') + ')' : '') : it.hecho === true ? 'hecho' : it.hecho === false ? 'no se hizo' : 'sin marcar'; }
+    function pdEstadoChip(it) {
+        const m = it.estadoObra === 'terminada' ? ['ok', '✅ Terminada'] : it.estadoObra === 'pausa' ? ['pausa', '⏸ Pausada · la oficina la agenda'] : it.estadoObra === 'nofui' ? ['no', '✖ No fueron' + (it.motivo ? ' · ' + it.motivo.replace(/_/g, ' ') : '')] : it.hecho === true ? ['ok', '✅ Hecho'] : it.hecho === false ? ['no', '✖ No se hizo' + (it.motivo ? ' · ' + it.motivo.replace(/_/g, ' ') : '')] : ['', '· sin marcar'];
+        return `<span class="pd-est ${m[0]}">${esc(m[1])}</span>`;
+    }
+    // La nota libre del encargado («Hicimos: 1: … / Queda pendiente: 1: …») se parte en dos columnas cuando trae esos títulos; si no, se muestra tal cual.
+    function pdNotaHtml(nota) {
+        const lineas = String(nota || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean); if (!lineas.length) return '';
+        const tipoTit = (x) => /^(hicimos|lo que hicimos|hecho|realizado|terminado|se hizo)\s*:?$/i.test(x) ? 'ok' : /^(queda pendiente|pendiente|pendientes|falta|faltan|lo que falta|no se hizo|por hacer)\s*:?$/i.test(x) ? 'pend' : '';
+        const grupos = []; let cur = { tipo: 'txt', items: [] };
+        lineas.forEach(x => { const t = tipoTit(x); if (t) { if (cur.items.length) grupos.push(cur); cur = { tipo: t, items: [] }; } else cur.items.push(x.replace(/^\d+\s*[:.)\-]\s*/, '')); });
+        if (cur.items.length) grupos.push(cur);
+        const tit = { ok: '✅ Hicimos', pend: '⏳ Queda pendiente', txt: '📝 Lo que escribió' };
+        return `<div class="pd-dos${grupos.length > 1 ? '' : ' uno'}">${grupos.map(g => `<div class="pd-col"><div class="k">${tit[g.tipo]}</div><ul>${g.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div>`;
+    }
+    async function pdCargarInst(id) {
+        if (pdInst.has(id)) return; pdInst.set(id, null);
+        try { const sn = await getDoc(doc(db, 'instalaciones', id)); pdInst.set(id, sn.exists() ? { id, ...sn.data() } : { id, _falta: true }); renderPartes(); } catch (_) { pdInst.set(id, { id, _falta: true }); }
+    }
+    function pdHorasHtml(p) {
+        const porPersona = {}; (p.lineas || []).forEach(l => { const n = String(l.nombre || '').split(' ')[0] || '—'; porPersona[n] = (porPersona[n] || 0) + (Number(l.horas) || 0); });
+        const ent = Object.entries(porPersona); if (!ent.length) return '';
+        const max = Number(pdConfig.horasJornada) || 9; const extra = ent.filter(([, h]) => h > max);
+        return `<div class="pd-horas">Horas: ${ent.map(([n, h]) => `${esc(n)} ${String(h).replace('.', ',')}`).join(' · ')}${extra.length ? ` <span class="pd-tag">⚠ ${extra.map(([n, h]) => `${esc(n)} ${String(h - max).replace('.', ',')} h extra`).join(' · ')}</span>` : ''}</div>`;
+    }
+    function pdSinParteHtml() {
+        const hoy = pdYmdRD(); if (pdHoraRD() < 19 || !pdLaborable(hoy)) return '';
+        const con = new Set(partesCache.filter(p => p.fecha === hoy && p.borrador !== true).map(p => String(p.encargadoEmail || '').toLowerCase()));
+        const faltan = (pdConfig.encargados || []).filter(e => e && e.email && (!e.desde || e.desde <= hoy) && !con.has(String(e.email).toLowerCase()));
+        if (!faltan.length) return '';
+        return `<div class="pd-sin">⚠ Sin parte hoy: <b>${faltan.map(e => esc((e.nombre || e.email).split(' ')[0])).join(', ')}</b>${partesCache.some(p => p.fecha === hoy && p.borrador === true && faltan.some(e => String(e.email).toLowerCase() === String(p.encargadoEmail || '').toLowerCase())) ? ' (hay un borrador sin enviar)' : ''}</div>`;
+    }
+    function pdObraHtml(p, it, idx) {
+        const id = String(it.ref).slice(5); const j = pdInst.get(id); if (j === undefined) pdCargarInst(id);
+        const mis = (j && Array.isArray(j.misiones)) ? j.misiones : [];
+        const hechas = (it.misionesHechas || []).map(mid => (mis.find(m => m.id === mid) || {}).titulo).filter(Boolean);
+        const pend = mis.filter(m => m.estado !== 'terminada').map(m => m.titulo);
+        const k = p._id + '|' + id; const ui = pdUI[k] || {};
+        const agendado = j && j.fecha && j.fecha.toDate && j.fecha.toDate() > new Date() ? `📅 Ya agendada: ${j.fecha.toDate().toLocaleString('es-DO', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : '';
+        const chips = [['agendar', '📅 Agendar el regreso'], ['mision', '🎯 Agregar misión'], ['fabrica', '🏭 Instrucción a fábrica'], ['material', '🙋 Pedir material'], ['terminar', '✅ Darla por terminada']];
+        const dec = ui.decidir ? `<div class="pd-dec"><div class="k">⚡ ¿Qué hacemos con ${esc((j && j.cliente) || it.label.split(' — ')[0])}?</div>
+            <div class="pd-chips">${chips.map(([c, t]) => `<button type="button" class="${ui.chip === c ? 'on' : ''}" onclick="pdChip('${esc(k)}','${c}')">${t}</button>`).join('')}</div>
+            ${ui.chip === 'agendar' ? `<div class="pd-fila"><input type="datetime-local" id="pd-fecha-${esc(k)}" value="${pdSigLaborable()}T08:00"><span class="pd-mut">Equipo: ${esc(((j && j.asignados) || []).map(a => a.nombre).join(' + ') || 'el de hoy')}</span><button class="btn-primaria pd-go" onclick="pdAgendar('${esc(k)}')">Agendar</button></div>` : ''}
+            ${ui.chip === 'mision' ? `<div class="pd-fila"><input type="text" id="pd-mision-${esc(k)}" placeholder="¿Qué hay que hacer?" value="${esc(ui.sugerida || '')}"><button class="btn-primaria pd-go" onclick="pdMision('${esc(k)}')">Agregar</button></div>${hechas.length || pend.length ? `<div class="pd-mut" style="margin-top:6px">${pend.length ? 'Pendientes: ' + pend.map(esc).join(' · ') : 'Sin misiones pendientes'}</div>` : ''}` : ''}
+            ${ui.chip === 'fabrica' ? `<div class="pd-fila"><textarea id="pd-fab-${esc(k)}" rows="2" placeholder="Instrucción para fábrica (sale en rojo en su tablero)"></textarea><button class="btn-primaria pd-go" onclick="pdFabrica('${esc(k)}')">Enviar</button></div><div class="pd-mut">Va a ${((j && j.orderIds) || (j && j.orderId ? [j.orderId] : [])).length || 0} pedido(s) de esta obra.</div>` : ''}
+            ${ui.chip === 'material' ? `<div class="pd-fila"><a class="btn-primaria pd-go" href="solicitudes-material.html">Abrir Pedidos de material</a><span class="pd-mut">Se pide desde ahí (el equipo o la oficina).</span></div>` : ''}
+            ${ui.chip === 'terminar' ? `<div class="pd-fila"><span class="pd-mut">Cierra el trabajo y, si corresponde, su pedido.${pend.length ? ' Quedan ' + pend.length + ' misión(es) sin terminar.' : ''}</span><button class="btn-primaria pd-go" onclick="pdTerminar('${esc(k)}')">Darla por terminada</button></div>` : ''}
+        </div>` : '';
+        return `<div class="pd-obra">
+            <div class="n">${esc(it.label)} ${pdEstadoChip(it)}${j && j._falta ? ' <span class="pd-mut">(trabajo ya no existe)</span>' : ''}</div>
+            ${pdNotaHtml(it.nota)}
+            ${hechas.length ? `<div class="pd-mis">Misiones terminadas: ${hechas.map(t => `<span>✓ ${esc(t)}</span>`).join('')}</div>` : ''}
+            ${pend.length && it.estadoObra !== 'terminada' ? `<div class="pd-mis">Siguen pendientes: ${pend.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+            ${agendado ? `<div class="pd-mut" style="margin-top:6px">${esc(agendado)}</div>` : ''}
+            ${j && !j._falta && (j.estado || '') !== 'completado' ? `<div class="pd-acc"><button class="pd-b-dec" onclick="pdDecidirToggle('${esc(k)}')">⚡ Decidir sobre esta obra</button></div>${dec}` : ''}
+        </div>`;
+    }
+    function pdParteHtml(p) {
+        const items = p.resumen.items || []; const obras = items.filter(i => String(i.ref || '').startsWith('inst:')); const otros = items.filter(i => !String(i.ref || '').startsWith('inst:'));
+        const enc = String(p.encargadoEmail || '').toLowerCase();
+        const con = [...new Set((p.lineas || []).map(l => String(l.nombre || '').split(' ')[0]).filter(n => n && n.toLowerCase() !== String(p.encargadoNombre || '').split(' ')[0].toLowerCase()))];
+        const total = (p.lineas || []).reduce((n, l) => n + (Number(l.horas) || 0), 0);
+        const ui = pdUI[p._id] || {};
+        return `<div class="pd-parte" id="pd-parte-${esc(p._id)}">
+            <div class="pd-ph"><b>${esc(p.encargadoNombre || enc)}</b><span class="h">${esc(pdFmtDia(p.fecha))} · enviado ${esc(pdFmtHora(p.resumen.fechaISO))}${con.length ? ' · con ' + con.map(esc).join(', ') : ''}${total ? ' · ' + String(total).replace('.', ',') + ' h en total' : ''}</span></div>
+            ${obras.map((it, i) => pdObraHtml(p, it, i)).join('')}
+            ${otros.length ? `<div class="pd-otros">${otros.map(it => `<div>${pdEstadoChip(it)} ${esc(it.label)}${it.nota ? ' — ' + esc(it.nota) : ''}</div>`).join('')}</div>` : ''}
+            ${!obras.length && !otros.length ? '<div class="pd-mut">Sin obras marcadas en el resumen.</div>' : ''}
+            ${pdHorasHtml(p)}${p.nota ? `<div class="pd-mut" style="margin-top:6px">Nota del parte: ${esc(p.nota)}</div>` : ''}
+            <div class="pd-acc">
+                <button class="pd-b-ok" onclick="pdLeido('${esc(p._id)}')">✓ Leído</button>
+                <button class="pd-b-com" onclick="pdComentarToggle('${esc(p._id)}')">💬 Comentar a ${esc((p.encargadoNombre || 'encargado').split(' ')[0])}</button>
+            </div>
+            ${ui.comentar ? `<div class="pd-fila pd-com">${obras.length > 1 ? `<select id="pd-com-obra-${esc(p._id)}">${obras.map(it => `<option value="${esc(String(it.ref).slice(5))}">${esc(it.label)}</option>`).join('')}</select>` : ''}<textarea id="pd-com-${esc(p._id)}" rows="2" placeholder="${obras.length ? 'Queda en la conversación de la obra y le llega con aviso' : 'Le llega como mensaje con aviso'}"></textarea><button class="btn-primaria pd-go" onclick="pdComentarEnviar('${esc(p._id)}')">Enviar</button></div>` : ''}
+        </div>`;
+    }
+    function partesPospuestasHasta() { try { return Number(localStorage.getItem(PD_CLAVE_POSPONER) || 0); } catch (_) { return 0; } }
+    window.partesVer = () => { try { localStorage.removeItem(PD_CLAVE_POSPONER); } catch (_) { } renderPartes(); const box = document.getElementById('modal-partes'); if (box && box.style.display !== 'none') box.scrollIntoView(); };
+    window.partesPosponer = (min) => { try { localStorage.setItem(PD_CLAVE_POSPONER, String(Date.now() + min * 60000)); } catch (_) { } renderPartes(); };
+    window.partesPosponerManana = () => { const m = new Date(); m.setHours(24, 0, 0, 0); try { localStorage.setItem(PD_CLAVE_POSPONER, String(m.getTime())); } catch (_) { } renderPartes(); };
+    function renderPartes() {
+        const box = document.getElementById('modal-partes'), list = document.getElementById('modal-partes-list'); if (!box || !list) return;
+        if (document.activeElement && box.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) return;   // no pisar lo que se está escribiendo
+        const hasta = partesPospuestasHasta(); clearTimeout(pdTimer);
+        if (hasta > Date.now()) { box.style.display = 'none'; pdTimer = setTimeout(renderPartes, Math.min(hasta - Date.now() + 500, 3600000)); return; }
+        const pend = partesPendientes(); const sin = pdSinParteHtml();
+        if (!pend.length && !sin) { box.style.display = 'none'; list.innerHTML = ''; return; }
+        document.getElementById('modal-partes-cnt').textContent = pend.length ? pend.length + ' sin leer' : '';
+        list.innerHTML = sin + pend.map(pdParteHtml).join('');
+        box.style.display = 'flex';
+    }
+    window.pdLeido = async (id) => {
+        try { await updateDoc(doc(db, 'partesDiarios', id), { ['leidoGerencia.' + claveEmail(usuario.email)]: { nombre: usuario.nombre || '', email: usuario.email || '', fechaISO: new Date().toISOString() } }); }
+        catch (e) { alert('No se pudo marcar: ' + e.message); }
+    };
+    window.pdComentarToggle = (id) => { pdUI[id] = { ...(pdUI[id] || {}), comentar: !(pdUI[id] || {}).comentar }; renderPartes(); const t = document.getElementById('pd-com-' + id); if (t) t.focus(); };
+    window.pdComentarEnviar = async (id) => {
+        const p = partesCache.find(x => x._id === id); if (!p) return;
+        const ta = document.getElementById('pd-com-' + id); const texto = (ta && ta.value || '').trim(); if (!texto) { alert('Escribe el comentario.'); return; }
+        const obras = (p.resumen.items || []).filter(i => String(i.ref || '').startsWith('inst:'));
+        const sel = document.getElementById('pd-com-obra-' + id); const instId = sel ? sel.value : (obras[0] ? String(obras[0].ref).slice(5) : '');
+        try {
+            if (instId) {
+                // Misma escritura que «responder» del centro de notificaciones: va al hilo de la obra con deRol gerencia (el servidor avisa al equipo).
+                const sn = await getDoc(doc(db, 'instalaciones', instId));
+                const prev = (sn.exists() && Array.isArray(sn.data().comentariosInstalador)) ? sn.data().comentariosInstalador : [];
+                const nuevo = prev.concat([{ texto: '📋 Sobre tu parte del ' + pdFmtDia(p.fecha) + ': ' + texto, nombre: usuario.nombre, email: usuario.email, fecha: new Date().toISOString(), deRol: 'gerencia' }]);
+                await updateDoc(doc(db, 'instalaciones', instId), { comentariosInstalador: nuevo, comentariosInstaladorAtendidos: nuevo.length, ['leidoPor.' + claveEmail(usuario.email)]: nuevo.length });
+            } else {
+                await addDoc(collection(db, 'mensajes'), { estado: 'enviado', asunto: '📋 Sobre tu parte del ' + pdFmtDia(p.fecha), cuerpo: texto, remitenteEmail: usuario.email, remitenteNombre: usuario.nombre, fecha: serverTimestamp(), paraTodos: false, destinatarios: [String(p.encargadoEmail || '').toLowerCase()], requiereFirma: false, adjuntos: [], acuses: {}, tipo: 'comentario_parte', parteId: id });
+            }
+            await updateDoc(doc(db, 'partesDiarios', id), { comentariosGerencia: arrayUnion({ texto, por: usuario.nombre || '', email: usuario.email || '', fechaISO: new Date().toISOString(), instalacionId: instId || null }) });
+            pdUI[id] = { ...(pdUI[id] || {}), comentar: false }; renderPartes();
+        } catch (e) { alert('No se pudo enviar: ' + e.message); }
+    };
+    window.pdDecidirToggle = (k) => { pdUI[k] = { ...(pdUI[k] || {}), decidir: !(pdUI[k] || {}).decidir }; renderPartes(); };
+    window.pdChip = (k, c) => {
+        const u = pdUI[k] || {}; u.chip = u.chip === c ? '' : c;
+        if (c === 'mision' && !u.sugerida) { const [pid, iid] = k.split('|'); const p = partesCache.find(x => x._id === pid); const it = p && (p.resumen.items || []).find(i => String(i.ref || '') === 'inst:' + iid); const nota = String((it && it.nota) || ''); const m = nota.match(/(?:queda pendiente|pendiente|falta)[^\n]*\n+\s*\d*\s*[:.)\-]?\s*([^\n]{4,120})/i); if (m) u.sugerida = m[1].trim(); }
+        pdUI[k] = u; renderPartes();
+    };
+    async function pdMovimiento(j, estado, nota) { try { await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: j.id, cliente: j.cliente || '', obra: j.obra || '', estado, nota, por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() }); } catch (_) { } }
+    async function pdRefrescar(k) { const iid = k.split('|')[1]; pdInst.delete(iid); pdUI[k] = { ...(pdUI[k] || {}), chip: '', decidir: false }; await pdCargarInst(iid); renderPartes(); }
+    window.pdAgendar = async (k) => {
+        const iid = k.split('|')[1]; const j = pdInst.get(iid); const inp = document.getElementById('pd-fecha-' + k); const val = inp && inp.value; if (!j || !val) { alert('Elige la fecha y hora.'); return; }
+        const f = new Date(val); const txt = f.toLocaleString('es-DO', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+        if (!confirm(`¿Agendar «${[j.cliente, j.obra].filter(Boolean).join(' — ')}» para el ${txt} con ${(j.asignados || []).map(a => a.nombre).join(' + ') || 'el equipo asignado'}?`)) return;
+        try {
+            const cambios = { fecha: Timestamp.fromDate(f), fechaFin: null, modoFecha: 'unica', recordatoriosEnviados: [], recordatoriosPendientes: Array.isArray(j.recordatorios) && j.recordatorios.length > 0, enPausa: false, pausadoDesde: null, porAgendar: false };
+            if ((j.estado || '') === 'sin_fecha') cambios.estado = 'pendiente';
+            await updateDoc(doc(db, 'instalaciones', iid), cambios);
+            await pdMovimiento(j, j.estado || 'pendiente', 'Regreso agendado desde el Panel (parte del día): ' + txt);
+            await pdRefrescar(k);
+        } catch (e) { alert('No se pudo agendar: ' + e.message); }
+    };
+    window.pdMision = async (k) => {
+        const iid = k.split('|')[1]; const j = pdInst.get(iid); const inp = document.getElementById('pd-mision-' + k); const titulo = (inp && inp.value || '').trim(); if (!j || !titulo) { alert('Escribe qué hay que hacer.'); return; }
+        try {
+            const sn = await getDoc(doc(db, 'instalaciones', iid)); const ms = (sn.exists() && Array.isArray(sn.data().misiones)) ? sn.data().misiones.slice() : [];
+            ms.push({ id: 'm' + Date.now().toString(36), titulo, estado: 'pendiente', creadoPor: usuario.nombre || '', creadoEmail: usuario.email || '', fechaISO: new Date().toISOString(), desde: 'panel-parte' });
+            const cambios = { misiones: ms }; if ((sn.data() || {}).estado === 'completado') Object.assign(cambios, { estado: 'pendiente', estadoPor: usuario.nombre, estadoPorEmail: usuario.email, estadoFecha: serverTimestamp(), reabiertoPor: usuario.nombre, reabiertoFecha: serverTimestamp(), reabiertoMotivo: 'misión nueva: ' + titulo, validadoPor: null, validadoPorEmail: null, validadoFecha: null, fecha: null, modoFecha: 'sin_fecha' });
+            await updateDoc(doc(db, 'instalaciones', iid), cambios);
+            await pdMovimiento(j, j.estado || 'pendiente', 'Misión nueva (desde el parte del día): ' + titulo);
+            await pdRefrescar(k);
+        } catch (e) { alert('No se pudo agregar: ' + e.message); }
+    };
+    window.pdFabrica = async (k) => {
+        const iid = k.split('|')[1]; const j = pdInst.get(iid); const ta = document.getElementById('pd-fab-' + k); const texto = (ta && ta.value || '').trim(); if (!j || !texto) { alert('Escribe la instrucción.'); return; }
+        const oids = Array.isArray(j.orderIds) && j.orderIds.length ? j.orderIds : (j.orderId ? [j.orderId] : []); if (!oids.length) { alert('Esta obra no tiene pedido enlazado. Escríbele a fábrica desde Fábrica interna o ALUCUFEL.'); return; }
+        try {
+            for (const oid of oids) await updateDoc(doc(db, 'orders', oid), { comentarioParaFabrica: '📋 ' + texto, comentarioParaFabricaAtendido: false, comentarioParaFabricaPor: usuario.nombre, comentarioParaFabricaFecha: serverTimestamp() });
+            await pdMovimiento(j, j.estado || 'pendiente', 'Instrucción a fábrica (desde el parte del día): ' + texto);
+            await pdRefrescar(k);
+        } catch (e) { alert('No se pudo enviar: ' + e.message); }
+    };
+    window.pdTerminar = async (k) => {
+        const iid = k.split('|')[1]; const j = pdInst.get(iid); if (!j) return;
+        if (!confirm(`¿Dar por TERMINADA la obra «${[j.cliente, j.obra].filter(Boolean).join(' — ')}»?\n\nSe cierra el trabajo y, si corresponde, su pedido. El equipo deja de verla en Mi día.`)) return;
+        try {
+            const ahora = serverTimestamp();
+            await updateDoc(doc(db, 'instalaciones', iid), { estado: 'completado', estadoPor: usuario.nombre, estadoPorEmail: usuario.email, estadoFecha: ahora, validadoPor: usuario.nombre, validadoPorEmail: usuario.email, validadoFecha: ahora, enPausa: false, pausadoDesde: null, porAgendar: false, cerradoDesde: 'panel-parte' });
+            await pdMovimiento(j, 'completado', 'Obra dada por terminada desde el Panel (parte del día)');
+            await pdRefrescar(k);
+        } catch (e) { alert('No se pudo cerrar: ' + e.message); }
+    };
+    onSnapshot(query(collection(db, 'partesDiarios'), where('fecha', 'in', [0, 1, 2].map(n => pdYmdRD(Date.now() - n * 86400000)))), (snap) => { partesCache = snap.docs.map(d => ({ _id: d.id, ...d.data() })); renderPartes(); renderNotifs(); }, () => {});
+    onSnapshot(doc(db, 'rrhhConfig', 'parteDiario'), (s) => { if (s.exists()) pdConfig = { ...pdConfig, ...s.data() }; renderPartes(); }, () => {});
+    setInterval(renderPartes, 10 * 60000);   // a las 7 pm aparece solo el aviso de «sin parte hoy»
     function recomputeArqueoBadge() {
         const hoy = hoyISOcc();
         const now = new Date(); const mins = now.getHours() * 60 + now.getMinutes();
@@ -865,6 +1057,49 @@
 </script>
 
 <!-- Pop-up de MEDICIONES por tomar en cuenta (Dylan 2026-10-09): no se cierra hasta que la oficina marque cada una. -->
+<div id="modal-partes" style="display:none;position:fixed;inset:0;z-index:9979;background:rgba(10,30,50,.6);backdrop-filter:blur(3px);align-items:flex-start;justify-content:center;padding:16px;overflow:auto;">
+<style>
+#modal-partes .pd-box{background:#fff;border-radius:18px;max-width:680px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:20px 20px 16px;font-family:'Arimo',Arial,sans-serif;color:#1b2730}
+#modal-partes h2{margin:0;color:#0A3D62;font-size:19px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#modal-partes .pd-cnt{background:#f6b93b;color:#1b2730;border-radius:999px;padding:2px 10px;font-size:13px}
+#modal-partes .pd-cnt:empty{display:none}
+#modal-partes .pd-sub{color:#5b6a78;font-size:13px;margin:4px 0 14px}
+#modal-partes .pd-sin{background:#fde8e6;color:#b3261e;border-radius:10px;padding:9px 12px;font-size:13.5px;margin-bottom:12px}
+#modal-partes .pd-parte{border:1px solid #e3e8ee;border-radius:14px;padding:14px;margin-bottom:12px}
+#modal-partes .pd-ph{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+#modal-partes .pd-ph b{font-size:15px;color:#0A3D62}#modal-partes .pd-ph .h{color:#5b6a78;font-size:12.5px}
+#modal-partes .pd-obra{margin-top:10px;padding:10px 12px;border-radius:12px;background:#f0f3f7}
+#modal-partes .pd-obra .n{font-weight:700;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#modal-partes .pd-est{font-size:12px;padding:2px 9px;border-radius:999px;font-weight:700;background:#e3e8ee;color:#5b6a78}
+#modal-partes .pd-est.ok{background:#e6f5ec;color:#1e7d4f}#modal-partes .pd-est.pausa{background:#fff4e0;color:#b26a00}#modal-partes .pd-est.no{background:#fde8e6;color:#b3261e}
+#modal-partes .pd-dos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}#modal-partes .pd-dos.uno{grid-template-columns:1fr}
+@media (max-width:560px){#modal-partes .pd-dos{grid-template-columns:1fr}}
+#modal-partes .pd-col{min-width:0;font-size:13px}#modal-partes .pd-col .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#5b6a78;margin-bottom:3px}
+#modal-partes .pd-col ul{margin:0;padding-left:16px}#modal-partes .pd-col li{margin:1px 0}
+#modal-partes .pd-horas,#modal-partes .pd-mut{font-size:12.5px;color:#5b6a78;margin-top:8px}
+#modal-partes .pd-tag{display:inline-block;background:#fff3cf;border-radius:6px;padding:1px 6px;font-size:12px;margin-left:4px;color:#1b2730}
+#modal-partes .pd-mis{font-size:12.5px;margin-top:6px}#modal-partes .pd-mis span{display:inline-block;background:#fff;border:1px solid #e3e8ee;border-radius:999px;padding:1px 8px;margin:2px 4px 0 0}
+#modal-partes .pd-otros{margin-top:10px;font-size:13px;display:grid;gap:4px}
+#modal-partes .pd-acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+#modal-partes .pd-acc button,#modal-partes .pd-go{font-family:inherit;font-size:13px;border:none;border-radius:9px;padding:9px 13px;font-weight:700;cursor:pointer;min-height:40px}
+#modal-partes .pd-b-ok{background:#f0f3f7;color:#0A3D62}#modal-partes .pd-b-com{background:#fff;color:#0A3D62;border:1.5px solid #1c5a85 !important}#modal-partes .pd-b-dec{background:#f6b93b;color:#1b2730}
+#modal-partes .pd-dec{margin-top:10px;background:#fff3cf;border-radius:12px;padding:10px 12px;font-size:13px}#modal-partes .pd-dec .k{font-weight:700;margin-bottom:6px}
+#modal-partes .pd-chips{display:flex;flex-wrap:wrap;gap:6px}#modal-partes .pd-chips button{background:#fff;border:1px solid #e3e8ee;border-radius:999px;padding:6px 10px;font-size:12.5px;font-family:inherit;cursor:pointer;color:#1b2730;min-height:34px}
+#modal-partes .pd-chips button.on{border-color:#1c5a85;color:#0A3D62;font-weight:700}
+#modal-partes .pd-fila{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+#modal-partes .pd-fila input,#modal-partes .pd-fila textarea,#modal-partes .pd-fila select{flex:1;min-width:160px;font-family:inherit;font-size:14px;padding:9px 10px;border:1.5px solid #c9d3df;border-radius:10px;background:#fff;color:#1b2730}
+#modal-partes .pd-go{text-decoration:none;display:inline-flex;align-items:center}
+#modal-partes .pd-pie{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid #eef1f4;padding-top:12px;margin-top:4px;font-size:12.5px;color:#556}
+#modal-partes .pd-pie button{background:#f0f3f7;color:#0A3D62;border:none;border-radius:8px;padding:8px 12px;font-weight:bold;font-family:'Arimo';font-size:12.5px;cursor:pointer}
+#modal-partes .pd-pie a{margin-left:auto;color:#0A3D62;font-weight:700;text-decoration:none}
+</style>
+    <div class="pd-box">
+        <h2>📋 Partes del día <span class="pd-cnt" id="modal-partes-cnt"></span></h2>
+        <div class="pd-sub">Lo que cada encargado marcó al cerrar su día en Mi día · tú decides: leído, comentar o actuar sobre la obra</div>
+        <div id="modal-partes-list"></div>
+        <div class="pd-pie"><span>Volver a mostrar en:</span><button onclick="partesPosponer(15)">15 min</button><button onclick="partesPosponer(60)">1 hora</button><button onclick="partesPosponerManana()">Mañana</button><a href="parte-diario-seguimiento.html">Ver todos en Seguimiento ›</a></div>
+    </div>
+</div>
 <div id="modal-mediciones" style="display:none;position:fixed;inset:0;z-index:9980;background:rgba(10,30,50,.72);backdrop-filter:blur(3px);align-items:center;justify-content:center;padding:16px;">
     <div style="background:#fff;border-radius:18px;max-width:720px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:22px 22px 18px;font-family:'Arimo',Arial,sans-serif;">
         <h2 style="margin:0 0 12px;color:#0A3D62;font-size:20px;">📏 ¿Qué hacemos con estas medidas?</h2>
