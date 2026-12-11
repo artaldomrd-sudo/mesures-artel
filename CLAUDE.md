@@ -2383,6 +2383,19 @@ apunta al 001); `idProveedorUsadoPorOtro` no avisa de repetido cuando el número
   `printing-sheets`; se quita en el `finally`. Resolución: ≤ 12 hojas escala 2 / 0.9, más hojas 1.6 / 0.86. Lección: medir el
   tiempo de html2canvas con el DOM real de una obra grande, no con una tarjeta; y `document.hidden` no era el motivo (la pestaña
   estaba al frente).
+- **Blindaje de la exportación (Dylan 2026-12-11: «aún no se descarga el PDF de las 9 villas, se queda frizado en la página… 3
+  minutos»; con el código del 16:52 el mismo proyecto tarda 12 s, así que lo más probable es que corriera la versión de las 16:16,
+  cuya fase de preparación no mostraba nada → comprobar el sello «Versión» del menú lateral antes de buscar otra causa)**. Tres
+  defensas en `index.html`: (1) TODA la preparación (armar hojas, reemplazar campos, rasterizar los 86 dibujos, componer fotos) va
+  dentro del `try/finally` de `exportPDF` (`blankedPlaceholders`/`fieldReplacements`/`drawingReplacements`/`notasVacias` se declaran
+  antes del `try`): un error en esa fase antes dejaba la página en `printing-sheets` con el botón bloqueado para siempre (pantalla
+  «congelada»); ahora sale el alert y la pantalla vuelve. (2) `pdfProgreso(i, n, t0, txt)` también en la preparación: «Preparando el
+  PDF… armando las hojas» y «… dibujo k de N». (3) `saveProgress` no hace nada mientras `body.printing-sheets` (el DOM es el del PDF:
+  orden por casa, campos reemplazados → daba un «cambio real» falso que subía a la nube), y `mergeCloudProject` del proyecto abierto
+  se reintenta a los 6 s mientras se genera (un `restoreData` a mitad rompía la exportación; en la captura de Dylan llegaban
+  actualizaciones de la nube cada ~26 s). Probado en navegador con las 9 villas: 27 hojas en 12,5 s con una llegada de la nube y un
+  tick de autosave a los 2 s (0 restauraciones durante, firma intacta, la versión se aplica al terminar) y con un error forzado en
+  la preparación (alert + pantalla normal).
 - **Entrega del PDF: barra «📄 PDF listo» y nada de `pdf.save()` (Dylan 2026-12-10: «al generar el PDF se abre la página pero no se
   descarga; en el caso de las 9 villas ¿es porque pesa mucho o hay un fallo?»)**. Las dos cosas: en iPadOS `pdf.save()` abre el PDF
   en una pestaña y no lo guarda, y la obra de 9 villas (28 hojas a escala 2, calidad 0.9) pasaba de 20 MB y agotaba la memoria de

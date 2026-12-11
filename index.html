@@ -932,7 +932,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-10 16:52</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-11 13:45</div>
         </div>
     </div>
 
@@ -1420,13 +1420,15 @@
     // propósito: el guardrail de verify.mjs prohíbe createObjectURL dentro de exportPDF (allí era para el SVG intermedio).
     // Aviso de progreso a la vista mientras se genera el PDF (la pantalla está en formato de impresión y el menú oculto):
     // «Generando PDF… hoja 5 / 27 · ≈ 40 s». pdfProgreso(null) lo quita.
-    function pdfProgreso(i, n, t0) {
+    function pdfProgreso(i, n, t0, txt) {
         let el = document.getElementById('pdf-prog');
         if (i === null) { if (el) el.remove(); return; }
         if (!el) { el = document.createElement('div'); el.id = 'pdf-prog'; el.innerHTML = '<div class="pp-txt"></div><div class="pp-bar"><i></i></div>'; document.body.appendChild(el); }
-        const hechas = i, resta = hechas > 0 ? Math.round((Date.now() - t0) / hechas * (n - hechas) / 1000) : null;
-        el.querySelector('.pp-txt').textContent = `Generando PDF… hoja ${i + 1} de ${n}${resta !== null ? ` · ≈ ${resta >= 60 ? Math.ceil(resta / 60) + ' min' : resta + ' s'}` : ''}`;
-        el.querySelector('.pp-bar i').style.width = Math.round(100 * i / n) + '%';
+        const hechas = i, resta = (t0 && hechas > 0) ? Math.round((Date.now() - t0) / hechas * (n - hechas) / 1000) : null;
+        // `txt` = fase de preparación (armar hojas, rasterizar los dibujos): antes esa fase no mostraba nada y con 86 tarjetas
+        // la pantalla parecía congelada (Dylan 2026-12-10: «se queda frizado en la página y no hace nada»).
+        el.querySelector('.pp-txt').textContent = txt || `Generando PDF… hoja ${i + 1} de ${n}${resta !== null ? ` · ≈ ${resta >= 60 ? Math.ceil(resta / 60) + ' min' : resta + ' s'}` : ''}`;
+        el.querySelector('.pp-bar i').style.width = Math.round(100 * i / Math.max(1, n)) + '%';
     }
     const esIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && ('ontouchend' in document));   // iPadOS se presenta como Mac: lo delata la pantalla táctil
     function entregarPdf(pdf, nombre, info) {
@@ -1486,12 +1488,18 @@
         const btn = document.querySelector('.side-btn.pdf');
         const originalBtnHtml = btn ? btn.innerHTML : '';
         if (btn) { btn.disabled = true; btn.innerHTML = 'Generando PDF…'; }
+        // TODO lo que sigue va dentro del try/finally: si algo falla al preparar las hojas (rasterizar un dibujo, componer una
+        // foto…), el `finally` devuelve la pantalla a su estado normal. Antes, un error en esta fase dejaba la página en formato de
+        // impresión y el botón bloqueado para siempre (se veía «congelada»).
+        const blankedPlaceholders = [], fieldReplacements = [], drawingReplacements = [];
+        let notasVacias = [];
+        try {
+        pdfProgreso(0, 1, null, 'Preparando el PDF… armando las hojas');
 
         // html2canvas dibuja el placeholder ENCIMA del valor real (no solo cuando el campo
         // está vacío) — con un campo lleno esto se ve como texto recortado/superpuesto en la
         // parte de arriba. Se quita el placeholder de TODOS los inputs antes de capturar
         // (tengan o no valor) y se restaura después.
-        const blankedPlaceholders = [];
         document.querySelectorAll('#print-area input[placeholder]').forEach(inp => {
             blankedPlaceholders.push({ el: inp, placeholder: inp.placeholder });
             inp.placeholder = '';
@@ -1524,7 +1532,7 @@
         // con límite de tiempo.
         // Un <textarea> de notas VACÍO lo dibuja html2canvas como un recuadro gris con borde punteado
         // (se veía como un campo "por llenar" en cada tarjeta): se oculta durante la captura.
-        const notasVacias = Array.from(document.querySelectorAll('#print-area textarea')).filter(t => !t.value.trim());
+        notasVacias = Array.from(document.querySelectorAll('#print-area textarea')).filter(t => !t.value.trim());
         notasVacias.forEach(t => { t.style.display = 'none'; });
         // Con el layout de impresión aplicado (y las fuentes cargadas), repartir las tarjetas por
         // altura real ANTES de medir las cajas de dibujo para rasterizar.
@@ -1534,7 +1542,6 @@
         // Los campos con texto se reemplazan DESPUÉS de repaginar (el ancho fijo se mide en la hoja definitiva)
         // y nunca más anchos que su caja (max-width 100 %): antes un span medido en una hoja de 2 ítems viajaba a
         // una de 4 y ensanchaba su columna, recortando el dibujo de la tarjeta vecina.
-        const fieldReplacements = [];
         document.querySelectorAll('#print-area input[type="text"], #print-area textarea').forEach(field => {
             if (!field.value) return;
             const isTextarea = field.tagName === 'TEXTAREA';
@@ -1548,7 +1555,6 @@
         });
         await new Promise(r => setTimeout(r, 30));
         reflowPrintSheets();
-        const drawingReplacements = [];
         // Tarjetas de foto: foto + trazos → UNA imagen JPEG del tamaño de la caja (html2canvas no compone bien <img> + SVG encima).
         for (const wrap of document.querySelectorAll('#print-area .item-card.foto-card .foto-wrap')) {
             const card = wrap.closest('.item-card'), id = card && card.id.replace('card-', ''), st = cardsState[id];
@@ -1563,7 +1569,10 @@
             container.insertBefore(img, wrap); wrap.style.display = 'none';
             drawingReplacements.push({ svg: wrap, img });
         }
-        for (const svg of document.querySelectorAll('#print-area .drawing-area svg:not(.foto-ov)')) {
+        const svgsPdf = Array.from(document.querySelectorAll('#print-area .drawing-area svg:not(.foto-ov)'));
+        for (let k = 0; k < svgsPdf.length; k++) {
+            const svg = svgsPdf[k];
+            pdfProgreso(k, svgsPdf.length, null, `Preparando el PDF… dibujo ${k + 1} de ${svgsPdf.length}`);
             const container = svg.parentElement;
             // Quitar el filter="url(#shadow-...)" (sombra del vidrio, feDropShadow) SOLO para
             // esta rasterización: Safari, al pintar un SVG cargado como <img> (no en vivo en el
@@ -1624,7 +1633,6 @@
             drawingReplacements.push({ svg, img });
         }
 
-        try {
             // Si la fuente Arimo (Google Fonts) todavía no terminó de cargar cuando
             // html2canvas captura, dibuja con la fuente de reemplazo del navegador — que tiene
             // métricas (alto de línea, ascendente/descendente) distintas — y el texto sale
@@ -2306,6 +2314,9 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             const localTs = (local && local.header && local.header._syncUpdatedAt) || 0;
             const incomingTs = (jsonData.header && jsonData.header._syncUpdatedAt) || 0;
             if (incomingTs > localTs) {
+                // Mientras se genera un PDF (tarjetas movidas a #print-area, campos reemplazados) un restoreData rompería la
+                // exportación a medias: se reintenta a los 6 s, igual que cuando la persona está escribiendo.
+                if (document.body.classList.contains('printing-sheets')) { setTimeout(() => { try { mergeCloudProject(cliente, obra, jsonData); } catch (e) { console.error(e); } }, 6000); return; }
                 // Fase 1 (2026-12-10): si esta pantalla no editó nada después de la versión que llega, se aplica SOLA con un aviso
                 // breve; si la persona está escribiendo, se espera; solo con cambios propios más nuevos (conflicto real) se pregunta.
                 const ae = document.activeElement;
@@ -5136,6 +5147,10 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
 
     function saveProgress() {
         let json;
+        // Mientras exportPDF tiene las tarjetas repartidas en hojas (#print-area), el DOM no es el de la hoja de trabajo: el orden
+        // de las tarjetas va por casa y los campos están reemplazados. Leerlo ahora daría un «cambio real» falso (y subiría a la
+        // nube el orden del PDF). El tick de 8 s vuelve a pasar en cuanto termina.
+        if (document.body.classList.contains('printing-sheets')) { updateSavedStatusBadge(); return; }
         try { refreshRelevoResumen(); } catch (e) { console.error('refreshRelevoResumen', e); }
         try { refreshTandasUI(); } catch (e) { console.error('refreshTandasUI', e); }
         try { json = getAppJSON(); }
