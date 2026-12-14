@@ -392,6 +392,15 @@
                 txt: obras.map(i => `${i.label}: ${pdEstadoTxt(i)}`).join(' · ').slice(0, 220),
                 acciones: `<button class="n-done" onclick="partesVer()">Ver y decidir</button>` });
         });
+        // Quién no envió el parte hoy (desde las 7 pm): tarjeta, no pop-up (Dylan 2026-12-14: «ahí no hay nada que yo pueda hacer»).
+        if (pdSinParteHtml()) {
+            const hoy = pdYmdRD();
+            const con = new Set(partesCache.filter(p => p.fecha === hoy && p.borrador !== true).map(p => String(p.encargadoEmail || '').toLowerCase()));
+            const faltan = (pdConfig.encargados || []).filter(e => e && e.email && (!e.desde || e.desde <= hoy) && !con.has(String(e.email).toLowerCase()));
+            N.push({ key: `sp:${hoy}:${faltan.map(e => e.email).sort().join(',')}`, tipo: 'tarea', ic: '⚠️', titulo: 'Sin parte hoy: ' + faltan.map(e => (e.nombre || e.email).split(' ')[0]).join(', '), sub: pdFmtDia(hoy),
+                txt: 'Desde las 6 pm el sistema les exige el parte al entrar. Si no lo envían, mañana el bloqueo los lleva a completarlo.',
+                acciones: `<a class="n-done" href="parte-diario-seguimiento.html" style="text-decoration:none;display:inline-block">Ver en Seguimiento</a>` });
+        }
         // 3d) Anticipos registrados en Citrus que el Panel no pudo asignar solo a una obra (solo admin; Dylan 2026-10-06).
         anticiposPend.forEach(({ id, a }) => {
             // Anny 2026-10-14: «no sabría cuál seleccionar de las miles de opciones… ambas obras son la misma». Los candidatos se agrupan
@@ -880,7 +889,11 @@
         </div>`;
     }
     function partesPospuestasHasta() { try { return Number(localStorage.getItem(PD_CLAVE_POSPONER) || 0); } catch (_) { return 0; } }
-    window.partesVer = () => { try { localStorage.removeItem(PD_CLAVE_POSPONER); } catch (_) { } renderPartes(); const box = document.getElementById('modal-partes'); if (box && box.style.display !== 'none') box.scrollIntoView(); };
+    const PD_CLAVE_CERRADO = 'artal_partes_cerrado_firma';
+    let pdAbiertoAMano = false;   // abierto desde la tarjeta de notificaciones: se muestra aunque solo haya el aviso de «sin parte»
+    function pdFirmaCerrada() { try { return localStorage.getItem(PD_CLAVE_CERRADO) || ''; } catch (_) { return ''; } }
+    window.partesVer = () => { try { localStorage.removeItem(PD_CLAVE_POSPONER); localStorage.removeItem(PD_CLAVE_CERRADO); } catch (_) { } pdAbiertoAMano = true; renderPartes(); const box = document.getElementById('modal-partes'); if (box && box.style.display !== 'none') box.scrollIntoView(); };
+    window.partesCerrar = () => { pdAbiertoAMano = false; const firma = partesPendientes().map(p => p._id).sort().join(','); try { localStorage.setItem(PD_CLAVE_CERRADO, firma); } catch (_) { } const box = document.getElementById('modal-partes'); if (box) box.style.display = 'none'; };
     window.partesPosponer = (min) => { try { localStorage.setItem(PD_CLAVE_POSPONER, String(Date.now() + min * 60000)); } catch (_) { } renderPartes(); };
     window.partesPosponerManana = () => { const m = new Date(); m.setHours(24, 0, 0, 0); try { localStorage.setItem(PD_CLAVE_POSPONER, String(m.getTime())); } catch (_) { } renderPartes(); };
     function renderPartes() {
@@ -889,7 +902,12 @@
         const hasta = partesPospuestasHasta(); clearTimeout(pdTimer);
         if (hasta > Date.now()) { box.style.display = 'none'; pdTimer = setTimeout(renderPartes, Math.min(hasta - Date.now() + 500, 3600000)); return; }
         const pend = partesPendientes(); const sin = pdSinParteHtml();
-        if (!pend.length && !sin) { box.style.display = 'none'; list.innerHTML = ''; return; }
+        // (Dylan 2026-12-14, captura: el pop-up salía solo con «Sin parte hoy» y nada que hacer) Solo se abre solo cuando hay un parte
+        // QUE LEER; el aviso de quién no envió va como tarjeta en notificaciones. «✕ Cerrar» lo esconde hasta que llegue un parte nuevo
+        // (firma de los ids pendientes); «Ver y decidir» de la tarjeta lo vuelve a abrir siempre.
+        const firma = pend.map(p => p._id).sort().join(',');
+        if (!pend.length && !(sin && pdAbiertoAMano)) { box.style.display = 'none'; list.innerHTML = ''; return; }
+        if (!pdAbiertoAMano && pend.length && pdFirmaCerrada() === firma) { box.style.display = 'none'; return; }
         document.getElementById('modal-partes-cnt').textContent = pend.length ? pend.length + ' sin leer' : '';
         list.innerHTML = sin + pend.map(pdParteHtml).join('');
         box.style.display = 'flex';
@@ -1063,6 +1081,7 @@
 #modal-partes h2{margin:0;color:#0A3D62;font-size:19px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #modal-partes .pd-cnt{background:#f6b93b;color:#1b2730;border-radius:999px;padding:2px 10px;font-size:13px}
 #modal-partes .pd-cnt:empty{display:none}
+#modal-partes .pd-x{margin-left:auto;background:#f0f3f7;color:#0A3D62;border:none;border-radius:8px;padding:8px 12px;font-weight:bold;font-family:'Arimo';font-size:13px;cursor:pointer;min-height:40px}
 #modal-partes .pd-sub{color:#5b6a78;font-size:13px;margin:4px 0 14px}
 #modal-partes .pd-sin{background:#fde8e6;color:#b3261e;border-radius:10px;padding:9px 12px;font-size:13.5px;margin-bottom:12px}
 #modal-partes .pd-parte{border:1px solid #e3e8ee;border-radius:14px;padding:14px;margin-bottom:12px}
@@ -1094,7 +1113,7 @@
 #modal-partes .pd-pie a{margin-left:auto;color:#0A3D62;font-weight:700;text-decoration:none}
 </style>
     <div class="pd-box">
-        <h2>📋 Partes del día <span class="pd-cnt" id="modal-partes-cnt"></span></h2>
+        <h2>📋 Partes del día <span class="pd-cnt" id="modal-partes-cnt"></span><button type="button" class="pd-x" onclick="partesCerrar()" title="Cerrar (vuelve a salir cuando llegue un parte nuevo)">✕ Cerrar</button></h2>
         <div class="pd-sub">Lo que cada encargado marcó al cerrar su día en Mi día · tú decides: leído, comentar o actuar sobre la obra</div>
         <div id="modal-partes-list"></div>
         <div class="pd-pie"><span>Volver a mostrar en:</span><button onclick="partesPosponer(15)">15 min</button><button onclick="partesPosponer(60)">1 hora</button><button onclick="partesPosponerManana()">Mañana</button><a href="parte-diario-seguimiento.html">Ver todos en Seguimiento ›</a></div>
