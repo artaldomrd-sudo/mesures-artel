@@ -16,6 +16,11 @@
 
     .new-cita-btn { background: var(--artal-yellow); color: var(--artal-blue); border: none; border-radius: 10px; padding: 14px; font-weight: bold; font-size: 15px; cursor: pointer; font-family: 'Arimo'; min-height: 48px; }
 
+    /* Pestañas de arriba (Dylan 2026-12-14): «📅 Agenda» (el calendario de siempre) y «🔧 Programa de instalación» (ops/programa-instalacion.js). */
+    .vista-tabs { display: flex; gap: 6px; }
+    .vista-tabs button { flex: 1; padding: 11px 8px; border: 1.5px solid var(--artal-blue); background: #fff; color: var(--artal-blue); border-radius: 10px; font-weight: bold; font-size: 13.5px; cursor: pointer; font-family: 'Arimo'; min-height: 44px; }
+    .vista-tabs button.active { background: var(--artal-blue); color: #fff; }
+    #vista-agenda { display: flex; flex-direction: column; gap: 12px; }
     .persona-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .persona-tabs button { flex: 1; min-width: 70px; padding: 9px 6px; border: 1.5px solid var(--artal-blue); background: #fff; color: var(--artal-blue); border-radius: 8px; font-weight: bold; font-size: 12.5px; cursor: pointer; font-family: 'Arimo'; }
     .persona-tabs button.active { background: var(--artal-blue); color: #fff; }
@@ -110,6 +115,12 @@
 </header>
 
 <main>
+    <div class="vista-tabs" id="vista-tabs">
+        <button type="button" class="active" onclick="setVistaCal('agenda')">📅 Agenda</button>
+        <button type="button" onclick="setVistaCal('programa')">🔧 Programa de instalación</button>
+    </div>
+    <div id="vista-programa" hidden><p class="empty">Cargando el programa…</p></div>
+    <div id="vista-agenda">
     <button class="new-cita-btn" onclick="abrirNuevaCita()">+ Nuevo evento</button>
     <!-- Dylan 2026-10-13: eventos FIJADOS (📌) y recordatorios SIN FECHA viven arriba de todo, fuera del mes. -->
     <div id="fijados-wrap"></div>
@@ -136,6 +147,7 @@
         <a href="#" onclick="limpiarSeleccion(); return false;">Ver todo el mes</a>
     </div>
     <div id="citas-list"><p class="empty">Cargando…</p></div>
+    </div><!-- /vista-agenda -->
 </main>
 
 <div class="modal-overlay" id="modal-overlay">
@@ -281,6 +293,7 @@
     import { enableNotifications } from './notifications.js';
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js';
     import { confChipsHTML, confEstadoTxt, confEstado, refrescarConfInline } from './citas-confirmar.js';   // confirmación con el cliente (2026-12-09)
+    import { montarPrograma } from './programa-instalacion.js';   // pestaña «🔧 Programa de instalación» (Dylan 2026-12-14)
     import {
         collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, deleteField, doc, getDoc, getDocs, Timestamp, serverTimestamp
     } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
@@ -296,6 +309,20 @@
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
         }[c]));
     }
+
+    // ---------- Pestañas Agenda / Programa de instalación (Dylan 2026-12-14) ----------
+    // El programa vive en ops/programa-instalacion.js y escribe lo mismo que Instalación («Reprogramar», «Lo tomo yo»). Se recuerda la
+    // última pestaña; `?v=programa` la abre directo (enlaces desde el Panel / notificaciones).
+    let vistaCal = 'agenda';
+    let programa = null;
+    window.setVistaCal = function (v) {
+        vistaCal = v === 'programa' ? 'programa' : 'agenda';
+        document.getElementById('vista-agenda').hidden = vistaCal !== 'agenda';
+        document.getElementById('vista-programa').hidden = vistaCal !== 'programa';
+        document.querySelectorAll('#vista-tabs button').forEach((b, i) => b.classList.toggle('active', (i === 1) === (vistaCal === 'programa')));
+        try { localStorage.setItem('artal_cal_vista', vistaCal); } catch (_) { }
+        if (vistaCal === 'programa' && programa) programa.render();
+    };
 
     // ---------- Agenda ----------
     let currentMonth = new Date(); currentMonth.setDate(1);
@@ -678,11 +705,16 @@
     // (auditoría 2026-11-12) solo pedidos en estados activos para «Ligada a un pedido» (antes bajaba `orders` entera).
     onSnapshot(query(collection(db, 'orders'), where('status', 'in', ['pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar', 'parcialmente_instalado', 'solicitada', 'costeada', 'enviada_cliente'])), (snap) => {
         ordersCache = snap.docs.map(d => ({ id: d.id, data: d.data() }));
+        if (programa) programa.render();   // el estado del material de cada obra sale de aquí
         const sel = document.getElementById('cita-pedido');
         sel.innerHTML = ordersCache.map(o =>
             `<option value="${o.id}">${esc(o.data.cliente) || 'Sin cliente'} — ${esc(o.data.obra)}</option>`
         ).join('') || '<option value="">(no hay pedidos)</option>';
     });
+
+    // Programa de instalación: comparte la lista de pedidos activos de arriba (para el estado del material de cada obra).
+    programa = montarPrograma({ db, usuario, cont: document.getElementById('vista-programa'), getOrders: () => ordersCache, esc });
+    { const q = new URLSearchParams(location.search); let v = q.get('v'); if (!v) { try { v = localStorage.getItem('artal_cal_vista'); } catch (_) { } } if (v === 'programa') setVistaCal('programa'); }
 
     onSnapshot(query(collection(db, 'equipo'), where('rol', 'array-contains', 'instalador')), (snap) => {
         instaladoresCache = snap.docs.map(d => ({ email: d.id, ...d.data() })).filter(u => u.activo !== false);

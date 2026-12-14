@@ -4970,6 +4970,36 @@ de unidad «unidad» a «unidades».
   llega un comentario nuevo en el mismo pedido cambia la huella y vuelve a salir. Pie "N ocultas por ti ·
   volver a mostrar" (`notifMostrarOcultas`); al guardar se podan las claves de tarjetas que ya no existen.
 
+### Programa de instalación de la semana: pestaña del Calendario (Dylan 2026-12-14)
+
+Dylan: «una pantalla para que administración pueda ver el programa de instalación de la semana; se puede integrar a calendario una
+pestaña "Programa de Instalación"» → maqueta validada («dale, pestaña en calendario, arrastrar también y lo vamos probando»).
+`ops/calendario.html` tiene arriba dos pestañas (`.vista-tabs`, `setVistaCal`): «📅 Agenda» (todo lo de siempre, envuelto en
+`#vista-agenda`) y «🔧 Programa de instalación» (`#vista-programa`); se recuerda en `localStorage.artal_cal_vista` y `?v=programa` la abre
+directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usuario, cont, getOrders, esc})`, CSS inyectado `#pg-css`):
+- **Datos**: `instalaciones where estado in [pendiente, en_proceso, sin_fecha]`, `equipo` (activos con rol instalador/ayudante; filas en el
+  orden de `rrhhConfig/parteDiario.encargados` → Wilson › Miki › Roosevelt, luego instaladores, luego ayudantes), `rrhhFeriados`, y los
+  pedidos activos del Calendario (`ordersCache`, vía `getOrders`; el listener de orders llama `programa.render()`).
+- **Semana** lun–sáb (dom solo si hay algo), ‹ › y «volver a esta semana»; KPIs (trabajos, sin equipo, material aún en fábrica, abiertas sin
+  fecha). **Por día**: tarjeta por obra (hora o «sin hora», cliente — obra, tipo, estado, Nº PRY, equipo con chips, misiones pendientes,
+  material por pedido con `partes.js` (`entregaCompleta`/`estadoEntrega`/`fabsDe`: ✓ en la obra · en fábrica + salida estimada · listo
+  para cargar · en ruta · lo trae e instala X · compra directa) y avisos que salen solos: sin equipo (rojo), material que sale de fábrica
+  ese día o después, la misma persona en 3 obras, la misma persona ya ocupada antes ese día). **Por persona**: cuadrícula persona × día
+  + fila «Sin equipo»; **arrastrar** (Pointer Events, ratón e iPad; `touch-action:none` en la celda, umbral 8 px, fantasma `.pg-ghost`,
+  `td.drop`): a otro día = mover conservando la hora; a otra fila = pasar la obra de una persona a otra (confirm; a «Sin equipo» = quitarla);
+  toque corto abre la obra en Instalación. **Abiertas sin fecha** (`details#pg-sinfecha`: sin fecha, `enPausa` o `porAgendar`; material
+  listo primero, pausadas al final) con «📅 Agendar» en línea (día/hora + chips de equipo; sin equipo pide confirm).
+- **Escrituras = las de Instalación**: `cambiosFecha` (= `reprogramarJob`: fecha, fechaFin null, modoFecha 'unica', recordatoriosEnviados [],
+  recordatoriosPendientes, enPausa false, pausadoDesde null, porAgendar false; `sin_fecha` → pendiente), `cambiosEquipo` (= «Lo tomo yo»:
+  `asignados` + `instaladorEmail/Nombre`), y siempre un movimiento en `movimientosInstalaciones` con «… desde el Programa de instalación».
+  No hay push al equipo (igual que reprogramar desde Instalación): la obra aparece en Mi día el día agendado.
+- `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
+  propias pasan `true` (en Safari un botón no roba el foco: sin eso, tras «Guardar» la pantalla se quedaba sin refrescar).
+- Probado con Firestore simulado por import map (`ops/_prueba-programa.html` + `ops/_pr/fs-stub.js`, borrados): 13 trabajos reales de la
+  semana 14–19/12, avisos, cuadrícula, arrastre a otro día y a otra persona, Mover, Asignar, Agendar pausada y sin fecha (escrituras
+  idénticas a Instalación). La página real es solo admin: la prueba con sesión la hace Dylan. **Pendiente**: guía de la Academia
+  (`guia-calendario`, apartado «Programa de instalación»).
+
 ### Citas de mañana por confirmar: pop-up para Sara + mensaje de WhatsApp (2026-12-02)
 
 Dylan: «esta semana dos clientes se olvidaron de citas agendadas; que un día antes a Sara le llegue un pop-up para que escriba al
