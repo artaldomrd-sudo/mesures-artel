@@ -935,7 +935,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 16:42</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 16:45</div>
         </div>
     </div>
 
@@ -11803,7 +11803,10 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     function mcReparto(st) {
         const cols = (st.cols || []).map(c => parseInt(c.w) || 0);
         let rows = (st.muro && Array.isArray(st.muro.rows) && st.muro.rows.length) ? st.muro.rows.slice() : null;
-        if (!rows) { const c = (st.cols || []).slice().sort((a, b) => (b.rows || []).length - (a.rows || []).length)[0]; rows = c ? (c.rows || []).map(r => parseInt(r.h) || 0) : []; }
+        const cReal = (st.cols || []).slice().sort((a, b) => (b.rows || []).length - (a.rows || []).length)[0], real = cReal ? (cReal.rows || []).map(r => parseInt(r.h) || 0) : [];
+        // Reparto guardado viejo (las filas se cambiaron después en el modo avanzado: caso LOCAL TERRENAS, 2 × 1375 vs 1700 / 2300) → manda la grilla real
+        if (rows && real.length && rows.reduce((a, b) => a + b, 0) !== real.reduce((a, b) => a + b, 0)) rows = null;
+        if (!rows) rows = real;
         return { cols, rows };
     }
     // Aplica un reparto nuevo. Mismo número de columnas y filas → solo cambian las medidas (las fusiones se conservan: cada fila
@@ -12562,10 +12565,17 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     //    (mejor ajuste, sin descontar viruta ni sanear). Tapa y embellecedor = los mismos largos → las mismas barras cada uno.
     const MC_BARRA_MM = 6400;
     const MC_DESC_MM = { montante: 90, travesano: 90 };   // descuentos al cortar: montante entre suelo y plafón; travesaño intermedio entre montantes
+    // El mapa se arma con la geometría REAL de cada columna (no con el reparto guardado en `st.muro`, que puede quedar viejo: caso
+    // «Fachada LOCAL TERRENAS», reparto 2 × 1375 pero filas reales 1700 / 2300 y una columna 1100 / 2900): las filas base son todas las
+    // líneas horizontales distintas; una celda cubre las filas base que caen dentro de su alto. `vacio` = nada; alucobond / chapa /
+    // louvers son paneles dentro de la misma retícula y cuentan como módulo.
     function muroMapa(st) {
-        const rep = mcReparto(st), nc = rep.cols.length, nr = rep.rows.length, mod = rep.cols.map(() => Array(nr).fill(null));
-        (st.cols || []).forEach((c, ci) => { let b = 0; (c.rows || []).forEach(r => { const n = r._rb || 1; const key = r.celda === 'vacio' ? null : (r.celda === 'fus' ? `${r.de}:${b}` : `${ci}:${b}`); for (let k = b; k < b + n && k < nr; k++) mod[ci][k] = key; b += n; }); });
-        return { rep, nc, nr, mod };
+        const colsSt = st.cols || [], cols = colsSt.map(c => parseInt(c.w) || 0), nc = cols.length;
+        const lim = new Set([0]); colsSt.forEach(c => { let y = 0; (c.rows || []).forEach(r => { y += parseInt(r.h) || 0; lim.add(y); }); });
+        const ys = [...lim].sort((a, b) => a - b), rows = ys.slice(1).map((y, i) => y - ys[i]), nr = rows.length, mod = cols.map(() => Array(nr).fill(null));
+        colsSt.forEach((c, ci) => { let y = 0; (c.rows || []).forEach((r, ri) => { const h = parseInt(r.h) || 0, y1 = y + h; const key = r.celda === 'vacio' ? null : (r.celda === 'fus' ? `${r.de}:${y}` : `${ci}:${y}`); for (let b = 0; b < nr; b++) { if (ys[b] >= y && ys[b + 1] <= y1) mod[ci][b] = key; } y = y1; }); });
+        // módulos con `span` (fusión a lo ancho del modo avanzado): las columnas absorbidas ya traen `fus` con `de`; nada más que hacer
+        return { rep: { cols, rows }, nc, nr, mod };
     }
     function muroBarras(piezas) { const cap = MC_BARRA_MM, barras = []; [...piezas].sort((a, b) => b - a).forEach(L => { let mejor = null, resto = Infinity; barras.forEach(b => { const r = cap - b.uso - L; if (r >= 0 && r < resto) { resto = r; mejor = b; } }); if (!mejor) { mejor = { uso: 0, n: 0 }; barras.push(mejor); } mejor.uso += L; mejor.n++; }); return barras.length; }
     function muroPerfiles(st) {
@@ -12578,9 +12588,12 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const partir = arr => { const out = [], emp = []; arr.forEach(L => { if (L <= MC_BARRA_MM) out.push(L); else { emp.push(L); let r = L; while (r > MC_BARRA_MM) { out.push(MC_BARRA_MM); r -= MC_BARRA_MM; } if (r > 0) out.push(r); } }); return { piezas: out, empalmes: emp }; };
         const grupo = (arr, perf) => { const p = partir(arr); const ml = arr.reduce((a, b) => a + b, 0) / 1000; const g = {}; arr.forEach(L => { g[L] = (g[L] || 0) + 1; }); return { perf, n: arr.length, ml: Math.round(ml * 100) / 100, barras: muroBarras(p.piezas), empalmes: p.empalmes.length, largos: Object.entries(g).sort((a, b) => b[0] - a[0]).map(([L, n]) => `${n} × ${L}`).join(' · ') }; };
         const m = st.muro || {}, v = grupo(vert, (m.perfV || '4') + '"'), h = grupo(hor, (m.perfH || '4') + '"');
-        const cant = Math.max(1, parseInt(st.cantidad) || 1), barras = v.barras + h.barras;
-        const txt = `<b>Perfilería del muro cortina</b> (barras de 6.40 m, largos nominales; suelo y plafón enteros, montantes entre los dos (−${MC_DESC_MM.montante} mm al cortar), travesaños intermedios entre montantes (−${MC_DESC_MM.travesano} mm); tapa y embellecedor acompañan a cada perfil): verticales ${v.perf}: ${v.n} piezas (${v.largos}) = ${v.ml.toFixed(2)} ml → <b>${v.barras} barras</b>${v.empalmes ? ` (${v.empalmes} con empalme)` : ''} · horizontales ${h.perf}: ${h.n} piezas (${h.largos}) = ${h.ml.toFixed(2)} ml → <b>${h.barras} barras</b>${h.empalmes ? ` (${h.empalmes} con empalme)` : ''} · <b>Total: ${barras} perfiles + ${barras} tapas + ${barras} embellecedores</b>${cant > 1 ? ` · × ${cant} = ${barras * cant} de cada uno` : ''}`;
-        return { vert: v, hor: h, barras, tapas: barras, embellecedores: barras, cant, txt };
+        // Mismo perfil en los dos sentidos (lo normal: 4" y 4") → las piezas verticales y horizontales se acomodan en las MISMAS barras.
+        const compartidas = v.perf === h.perf, barras = compartidas ? muroBarras(partir(vert).piezas.concat(partir(hor).piezas)) : v.barras + h.barras;
+        const cant = Math.max(1, parseInt(st.cantidad) || 1), emp = v.empalmes + h.empalmes;
+        const sent = (g, nom) => `${nom} ${g.perf}: ${g.n} piezas (${g.largos}) = ${g.ml.toFixed(2)} ml${compartidas ? '' : ` → <b>${g.barras} barras</b>`}`;
+        const txt = `<b>Perfilería del muro cortina</b> (barras de 6.40 m, largos nominales; suelo y plafón enteros, montantes entre los dos (−${MC_DESC_MM.montante} mm al cortar), travesaños intermedios entre montantes (−${MC_DESC_MM.travesano} mm); tapa y embellecedor acompañan a cada perfil): ${sent(v, 'verticales')} · ${sent(h, 'horizontales')} · <b>Total: ${barras} barras de perfil${compartidas ? ' ' + v.perf + ' (verticales y horizontales comparten barras)' : ''} + ${barras} tapas + ${barras} embellecedores</b>${emp ? ` · ${emp} pieza${emp > 1 ? 's' : ''} más larga${emp > 1 ? 's' : ''} que la barra (empalme)` : ''}${cant > 1 ? ` · × ${cant} = ${barras * cant} de cada uno` : ''}`;
+        return { vert: v, hor: h, barras, tapas: barras, embellecedores: barras, compartidas, cant, txt };
     }
     function muroM2Real(st) {
         const cols = st.cols || []; let mc = 0, otros = 0, resto = 0, nMc = 0;

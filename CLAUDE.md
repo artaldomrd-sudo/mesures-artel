@@ -1377,7 +1377,11 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   verdad absoluta»): el de SUELO y el de PLAFÓN toman todo el ancho (pieza continua por tramo de muro), los montantes van entre los dos
   (−90 mm al cortar) y los travesaños INTERMEDIOS van entre montantes (−90 mm al cortar), una pieza por tramo**; los largos se cuentan
   NOMINALES (lo que importa es la cantidad exacta de barras; `MC_DESC_MM` guarda los 90 mm para la herramienta de muros cortina del
-  Taller); piezas > 6400 se parten (empalme); `muroBarras` = mejor ajuste en barras de 6.40 **sin
+  Taller); piezas > 6400 se parten (empalme); **mapa con la geometría REAL de cada columna** (`muroMapa`: las filas base son todas las
+  líneas horizontales distintas; `vacio` = nada; alucobond / chapa / louvers = módulo), no con `st.muro.rows`, que puede quedar viejo —
+  `mcReparto` también descarta un reparto guardado cuya suma no cuadra con las filas reales (caso «Fachada LOCAL TERRENAS»: 2 × 1375 vs
+  1700 / 2300); **mismo perfil en los dos sentidos → las piezas comparten barras** (`compartidas`; Terrenas: 6 montantes de 4000 + 8
+  horizontales = 11 barras de 4", no 12); `muroBarras` = mejor ajuste en barras de 6.40 **sin
   viruta ni sanear (supuesto)**; tapa y embellecedor = mismas barras que el perfil. Perfil = `st.muro.perfV` / `perfH`: **por defecto 4" en los dos sentidos (Dylan 2026-12-15: «ya por casos especiales cambiamos el tipo de perfil»)**; antes el constructor v2 arrancaba el vertical en 6". Sale en el
   resumen/PDF («Perfilería del muro cortina: verticales 6": 5 piezas (5 × 3000) = 15.00 ml → 3 barras · horizontales … · Total: 6 perfiles
   + 6 tapas + 6 embellecedores · × cant»), en la nota del constructor (`mcPanelHtml`) y en la perfilería del proveedor (`perfFachadaGrid`:
