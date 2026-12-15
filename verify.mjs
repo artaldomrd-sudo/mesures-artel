@@ -235,6 +235,14 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     ctx.mcSeparar(st, 2, 1); if (st.cols[2].rows.length !== 4 || st.cols[3].rows.length !== 4 || st.cols[2].rows.some(r => r.celda !== 'mc')) throw new Error('separar: ' + JSON.stringify(st.cols[2].rows));
     // cambiar el número de módulos → grilla nueva, el elemento simple se conserva por posición
     st.cols[1].rows[0].celda = 'ventana'; ctx.mcAplicarReparto(st, [1000, 1000, 1000], [1200, 1200]); if (st.cols.length !== 3 || st.cols[1].rows[0].celda !== 'ventana' || st.cols[0].rows[1].celda !== 'mc') throw new Error('reparto con otro número');
+    // perfilería del muro cortina (Dylan 2026-12-15): montantes continuos, travesaños entre montantes, barras de 6.40 con tapa y embellecedor
+    const mk = (nc, nr, w, h) => ({ type: 'fachada_grid', categoria: 'fachada_grid', cantidad: 1, muro: { w: w * nc, h: h * nr, nc, nr, cols: Array(nc).fill(w), rows: Array(nr).fill(h), perfV: '6', perfH: '4' }, cols: Array.from({ length: nc }, () => ({ w, rows: Array.from({ length: nr }, () => ({ celda: 'mc', h, alu: '' })) })) });
+    let mp = ctx.muroPerfiles(mk(4, 3, 1000, 1000)); if (mp.vert.n !== 5 || mp.vert.barras !== 3 || mp.hor.n !== 16 || mp.hor.barras !== 3 || mp.barras !== 6 || mp.tapas !== 6) throw new Error('muro 4×3: ' + JSON.stringify([mp.vert, mp.hor]));
+    const stF = mk(4, 3, 1000, 1000); if (ctx.mcFusionar(stF, 1, 0, 2, 1)) throw new Error('fusión 2×2'); mp = ctx.muroPerfiles(stF); if (mp.vert.n !== 5 || mp.vert.ml !== 13 || mp.hor.n !== 13 || !/1 × 2000/.test(mp.hor.largos)) throw new Error('muro con módulo 2×2: ' + JSON.stringify([mp.vert, mp.hor]));
+    const stV = mk(3, 2, 1200, 1500); stV.cols[2].rows[1].celda = 'vacio'; mp = ctx.muroPerfiles(stV); if (mp.vert.n !== 4 || mp.vert.ml !== 10.5 || mp.hor.n !== 8) throw new Error('muro con tapado: ' + JSON.stringify([mp.vert, mp.hor]));
+    mp = ctx.muroPerfiles(mk(2, 1, 1500, 7000)); if (mp.vert.empalmes !== 3 || mp.vert.barras !== 4) throw new Error('empalmes: ' + JSON.stringify(mp.vert));
+    const pfm = ctx.perfFachadaGrid(stF); if (pfm.perfiles.length !== 6 || pfm.vidrios.length !== 9 || pfm.perfiles.some(p => !/Muro cortina/.test(p.serie))) throw new Error('perfilería del muro: ' + pfm.perfiles.length + '/' + pfm.vidrios.length);
+    if (ctx.muroPerfiles({ type: 'fachada_grid', cols: [{ w: 1000, rows: [{ h: 1000, celda: 'pf' }] }] }) !== null) throw new Error('fachada sin mc no calcula perfil de muro');
     ok++; console.log('MURO CORTINA OK');
   } catch (e) { fail++; console.error('  muro cortina', e.message); }
   // Agregar una hoja a un proyecto existente (2026-12-15): ids nuevos, orden al final, casa del destino, cabecera sin pisar

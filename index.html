@@ -935,7 +935,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 13:35</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 16:24</div>
         </div>
     </div>
 
@@ -2996,7 +2996,13 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         };
         const add = (nombre, mini) => { if (!mini) return; const r = perfElemento(mini); out.partes.push({ nombre, w: mini.ancho, h: mini.alto, r }); out.perfiles.push(...r.perfiles); out.vidrios.push(...r.vidrios); out.accesorios.push(...r.accesorios); };
         const cols = st.cols || [];
-        cols.forEach((c, ci) => (c.rows || []).forEach((r, ri) => { if (r.celda === 'fus') return; const w = perfMm(c.w) * (r.span ? Math.max(1, r.span) : 1); add(`Columna ${ci + 1}${(c.rows || []).length > 1 ? ' fila ' + (ri + 1) : ''} (${r.celda})`, celdaMini(r, Math.min(w, perfMm(r.elW) || w), Math.min(perfMm(r.h), perfMm(r.elH) || perfMm(r.h)))); }));
+        const mp = muroPerfiles(st);
+        if (mp) {   // muro cortina: montantes / travesaños reales (+ tapa + embellecedor de cada uno), no marcos P40 por módulo
+            [['Muro cortina vertical', mp.vert], ['Muro cortina horizontal', mp.hor]].forEach(([rol, g]) => { if (!g.n) return; const serie = `Muro cortina ${g.perf}`; const mm = Math.round(g.ml * 1000); out.perfiles.push({ rol: rol + ' (perfil)', serie, mm, nota: `${g.n} piezas: ${g.largos}` }); out.perfiles.push({ rol: rol + ' (tapa)', serie, mm, nota: 'una por perfil' }); out.perfiles.push({ rol: rol + ' (embellecedor)', serie, mm, nota: 'una por perfil' }); });
+            cols.forEach((c, ci) => (c.rows || []).forEach((r, ri) => { if (r.celda !== 'mc') return; const w = perfMm(c.w) * (r.span ? Math.max(1, r.span) : 1), h = perfMm(r.h); out.vidrios.push({ n: 1, w, h, nota: `módulo ${ci + 1}${(c.rows || []).length > 1 ? '.' + (ri + 1) : ''} · medida del módulo, descuento del muro cortina por definir`, tipo: [st.vidrio, st.espesor].filter(Boolean).join(' ') }); }));
+            out.notas.push('Muro cortina: perfil vertical / horizontal con tapa y embellecedor por cada uno (barras de 6.40 m); vidrio por módulo sin descuento todavía.');
+        }
+        cols.forEach((c, ci) => (c.rows || []).forEach((r, ri) => { if (r.celda === 'fus' || (mp && r.celda === 'mc')) return; const w = perfMm(c.w) * (r.span ? Math.max(1, r.span) : 1); add(`Columna ${ci + 1}${(c.rows || []).length > 1 ? ' fila ' + (ri + 1) : ''} (${r.celda})`, celdaMini(r, Math.min(w, perfMm(r.elW) || w), Math.min(perfMm(r.h), perfMm(r.elH) || perfMm(r.h)))); }));
         const totalW = cols.reduce((a, c) => a + perfMm(c.w), 0) + gridEntreExtraW(st);
         ['fajaArriba', 'fajaAbajo'].forEach(k => { const f = st[k]; if (!f) return; const h = perfMm(f.h); if (!h) return; if (Array.isArray(f.cols) && f.cols.length) f.cols.forEach((fc, i) => add(`Faja ${k === 'fajaArriba' ? 'superior' : 'inferior'} ${i + 1} (${fc.celda || f.celda})`, celdaMini({ ...f, ...fc }, perfMm(fc.w), h))); else add(`Faja ${k === 'fajaArriba' ? 'superior' : 'inferior'} (${f.celda})`, celdaMini(f, totalW, h)); });
         const tb = st.tubos || {}, totalH = gridBandAlto(st) + (st.fajaArriba ? perfMm(st.fajaArriba.h) : 0) + (st.fajaAbajo ? perfMm(st.fajaAbajo.h) : 0);
@@ -3459,6 +3465,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     ${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? '' : `<div style="color:#2c3742; font-size:12.5px; margin-top:3px;">${escHtml(gridFraseObra(state))}</div>`}
                     ${state.muro && state.muro.nc && cols.length === state.muro.nc ? `<div style="margin-top:2px;"><b>Muro de cortina:</b> ${state.muro.nc} × ${state.muro.nr} módulos (${Math.round(state.muro.w / state.muro.nc)} × ${Math.round(state.muro.h / state.muro.nr)} mm al generar)${state.muro.perfV || state.muro.perfH ? ` · <b>Perfil de muro cortina:</b> vertical ${state.muro.perfV || '4'}" · horizontal ${state.muro.perfH || '4'}"` : ''}</div>` : ''}
                     ${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? `<div style="margin-top:2px;">${muroM2Real(state).txt}</div>` : ''}
+                    ${(() => { const mp = cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? muroPerfiles(state) : null; return mp ? `<div style="margin-top:2px;">${mp.txt}</div>` : ''; })()}
                     ${(() => {
                         const lado = (cols.length >= 2 && (state.esquinaLado === 'izq' || state.esquinaLado === 'der')) ? state.esquinaLado : '';
                         if (!lado) return '';
@@ -12251,6 +12258,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             <div class="fed-row"><b>2 · Columnas</b><input type="text" class="fed-in mc-in" value="${rep.cols.join(' ')}" onchange="mcRepartoTxt(${id}, 'cols', this.value)" title="Anchos de las columnas, de izquierda a derecha, en mm"> <small>o</small> <input type="number" class="fed-in mc-n" value="${rep.cols.length}" min="1" max="30" id="mc-nc-${id}"> ${fedChip(false, `mcIgualesUI(${id}, 'cols', document.getElementById('mc-nc-${id}').value)`, 'iguales')}</div>
             <div class="fed-row"><b>&nbsp;&nbsp;&nbsp;&nbsp;Filas</b><input type="text" class="fed-in mc-in" value="${rep.rows.join(' ')}" onchange="mcRepartoTxt(${id}, 'rows', this.value)" title="Altos de las filas, de arriba abajo, en mm"> <small>o</small> <input type="number" class="fed-in mc-n" value="${rep.rows.length}" min="1" max="20" id="mc-nr-${id}"> ${fedChip(false, `mcIgualesUI(${id}, 'rows', document.getElementById('mc-nr-${id}').value)`, 'iguales')}</div>
             <div class="fed-nota">${rep.cols.length} columnas × ${rep.rows.length} filas · ${nMc} módulos de vidrio${nEl ? ' · ' + nEl + ' elemento' + (nEl > 1 ? 's' : '') : ''} · ${m2(sumC * sumR)} m² · módulo tipo ${Math.round(sumC / rep.cols.length)} × ${Math.round(sumR / rep.rows.length)} mm</div>
+            ${(() => { const mp = muroPerfiles(st); return mp ? `<div class="fed-nota">Perfil ${mp.vert.perf} / ${mp.hor.perf}: ${mp.vert.n} verticales (${mp.vert.ml.toFixed(1)} ml) + ${mp.hor.n} horizontales (${mp.hor.ml.toFixed(1)} ml) → <b>${mp.barras} barras</b> de 6.40 de perfil, ${mp.barras} tapas y ${mp.barras} embellecedores</div>` : ''; })()}
             <div class="fed-hint"><b>3 · Toca un módulo</b> del dibujo para poner una puerta, corredera, ventana… o taparlo con muro. Para un elemento que ocupe varios módulos: toca el primero, «hasta otro módulo» y toca el último. ${fedChip(false, `fedMuroSalir(${id})`, '⟲ Fachada normal')}</div>
         </div>`;
         h += `<div class="fed-sheet" id="fed-sheet-${id}">${fedSheetHtml(id, st, FED_SEL[id] || {})}</div>`;
@@ -12538,6 +12546,38 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // elementos), × cantidad. Va en el resumen / PDF y en la frase de obra.
     const m2 = mm2 => (Math.round(mm2 / 1e4) / 100).toFixed(2);
     const muroM2Txt = (w, h, nc, nr) => { const W = parseInt(w) || 0, H = parseInt(h) || 0; if (!(W > 0 && H > 0)) return ''; return ` · Superficie total <b>${m2(W * H)} m²</b> (${m2(W / nc * H / nr)} m² por módulo)`; };
+    // PERFILERÍA DEL MURO CORTINA (Dylan 2026-12-15: «calcula la cantidad de perfil que lleva; los perfiles miden 6.40 (perfil, tapa,
+    // embellecedor); siempre que calculas 1 perfil lleva una tapa y un embellecedor»). Mi lógica, a verificar por él:
+    //  · Mapa de módulos sobre la grilla BASE (reparto de columnas × filas; un módulo fusionado ocupa varias celdas; un muro `vacio` = nada).
+    //  · VERTICALES (montantes): hay perfil en cada línea entre dos columnas (y en los dos bordes) donde a un lado y otro NO está el mismo
+    //    módulo; los tramos seguidos de una misma línea forman UNA pieza (el montante corre de arriba abajo; se corta donde lo cruza un
+    //    módulo fusionado o un muro). Largo = suma de los altos de fila.
+    //  · HORIZONTALES (travesaños): perfil en cada línea entre dos filas (y arriba / abajo) donde arriba y abajo no está el mismo módulo;
+    //    van ENTRE verticales: una pieza por tramo entre dos montantes (si a la izquierda de una celda hay montante en esa línea, el
+    //    travesaño se corta ahí). Largo = suma de anchos de columna.
+    //  · Una pieza más larga que la barra se parte en tramos de 6400 + resto (empalme). Barras: las piezas se acomodan en barras de 6.40 m
+    //    (mejor ajuste, sin descontar viruta ni sanear: supuesto). Tapa y embellecedor = los mismos largos → las mismas barras cada uno.
+    const MC_BARRA_MM = 6400;
+    function muroMapa(st) {
+        const rep = mcReparto(st), nc = rep.cols.length, nr = rep.rows.length, mod = rep.cols.map(() => Array(nr).fill(null));
+        (st.cols || []).forEach((c, ci) => { let b = 0; (c.rows || []).forEach(r => { const n = r._rb || 1; const key = r.celda === 'vacio' ? null : (r.celda === 'fus' ? `${r.de}:${b}` : `${ci}:${b}`); for (let k = b; k < b + n && k < nr; k++) mod[ci][k] = key; b += n; }); });
+        return { rep, nc, nr, mod };
+    }
+    function muroBarras(piezas) { const cap = MC_BARRA_MM, barras = []; [...piezas].sort((a, b) => b - a).forEach(L => { let mejor = null, resto = Infinity; barras.forEach(b => { const r = cap - b.uso - L; if (r >= 0 && r < resto) { resto = r; mejor = b; } }); if (!mejor) { mejor = { uso: 0, n: 0 }; barras.push(mejor); } mejor.uso += L; mejor.n++; }); return barras.length; }
+    function muroPerfiles(st) {
+        if (!esMuroCortinaSt(st)) return null;
+        const { rep, nc, nr, mod } = muroMapa(st); if (!nc || !nr) return null;
+        const vert = [], hor = [];
+        for (let k = 0; k <= nc; k++) { let L = 0; for (let b = 0; b < nr; b++) { const iz = k > 0 ? mod[k - 1][b] : null, de = k < nc ? mod[k][b] : null; const hay = (iz || de) && iz !== de; if (hay) L += rep.rows[b]; else if (L) { vert.push(L); L = 0; } } if (L) vert.push(L); }
+        const vertEn = (k, b) => { if (b < 0 || b >= nr) return false; const iz = k > 0 ? mod[k - 1][b] : null, de = k < nc ? mod[k][b] : null; return !!((iz || de) && iz !== de); };
+        for (let j = 0; j <= nr; j++) { let L = 0; for (let c = 0; c < nc; c++) { const ar = j > 0 ? mod[c][j - 1] : null, ab = j < nr ? mod[c][j] : null; const hay = (ar || ab) && ar !== ab; const corta = vertEn(c, j - 1) || vertEn(c, j); if (hay) { if (corta && L) { hor.push(L); L = 0; } L += rep.cols[c]; } else if (L) { hor.push(L); L = 0; } } if (L) hor.push(L); }
+        const partir = arr => { const out = [], emp = []; arr.forEach(L => { if (L <= MC_BARRA_MM) out.push(L); else { emp.push(L); let r = L; while (r > MC_BARRA_MM) { out.push(MC_BARRA_MM); r -= MC_BARRA_MM; } if (r > 0) out.push(r); } }); return { piezas: out, empalmes: emp }; };
+        const grupo = (arr, perf) => { const p = partir(arr); const ml = arr.reduce((a, b) => a + b, 0) / 1000; const g = {}; arr.forEach(L => { g[L] = (g[L] || 0) + 1; }); return { perf, n: arr.length, ml: Math.round(ml * 100) / 100, barras: muroBarras(p.piezas), empalmes: p.empalmes.length, largos: Object.entries(g).sort((a, b) => b[0] - a[0]).map(([L, n]) => `${n} × ${L}`).join(' · ') }; };
+        const m = st.muro || {}, v = grupo(vert, (m.perfV || '4') + '"'), h = grupo(hor, (m.perfH || '4') + '"');
+        const cant = Math.max(1, parseInt(st.cantidad) || 1), barras = v.barras + h.barras;
+        const txt = `<b>Perfilería del muro cortina</b> (barras de 6.40 m; tapa y embellecedor acompañan a cada perfil): verticales ${v.perf}: ${v.n} piezas (${v.largos}) = ${v.ml.toFixed(2)} ml → <b>${v.barras} barras</b>${v.empalmes ? ` (${v.empalmes} con empalme)` : ''} · horizontales ${h.perf}: ${h.n} piezas (${h.largos}) = ${h.ml.toFixed(2)} ml → <b>${h.barras} barras</b>${h.empalmes ? ` (${h.empalmes} con empalme)` : ''} · <b>Total: ${barras} perfiles + ${barras} tapas + ${barras} embellecedores</b>${cant > 1 ? ` · × ${cant} = ${barras * cant} de cada uno` : ''}`;
+        return { vert: v, hor: h, barras, tapas: barras, embellecedores: barras, cant, txt };
+    }
     function muroM2Real(st) {
         const cols = st.cols || []; let mc = 0, otros = 0, resto = 0, nMc = 0;
         cols.forEach(c => (c.rows || []).forEach(r => { if (r.celda === 'fus' || r.celda === 'vacio') return; const w = (parseInt(c.w) || 0) * (r.span ? Math.max(1, r.span) : 1), h = parseInt(r.h) || 0, a = w * h; if (r.celda === 'mc') { mc += a; nMc++; } else { const el = Math.min(w, parseInt(r.elW) || w) * Math.min(h, parseInt(r.elH) || h); otros += el; resto += a - el; } }));   // los muros vacíos no son superficie; un elemento más chico que su hueco deja el resto como vidrio fijo del muro
