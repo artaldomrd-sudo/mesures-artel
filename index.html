@@ -932,7 +932,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 12:57</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 13:00</div>
         </div>
     </div>
 
@@ -3331,7 +3331,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const s = (specsArr || []).filter(Boolean);
                 return `<div style="margin:3px 0;"><b>${name}</b> &nbsp;<span style="color:#e74c3c;">${medida}</span>${s.length ? `<div style="color:#666; padding-left:12px; font-size:12px;">${s.join(' · ')}</div>` : ''}</div>`;
             };
-            const fajaLine = (f, pos) => f.celda === 'vacio' && !(f.cols && f.cols.length) ? `<div style="color:#999; font-size:11.5px;">Faja ${pos}: muro (no se fabrica)</div>` : (f.cols && f.cols.length)
+            const esHuecoDeMuro = r => r.celda === 'fus' && (((cols[r.de || 0] || {}).rows || []).some(x => x.span > 1 && x.celda === 'vacio'));
+            const fajaLine = (f, pos) => f.celda === 'vacio' && !(f.cols && f.cols.length) ? '' : (f.cols && f.cols.length)
                 ? `<div style="margin:3px 0;"><b>Faja ${pos}</b> &nbsp;<span style="color:#e74c3c;">alto ${f.h} mm</span>${f.cols.map(sc => `<div style="color:#666; padding-left:12px; font-size:12px;"><b style="color:#333;">${nomC(sc.celda)}</b> — ancho ${sc.w} mm${specList(sc.celda, sc).length ? ' · ' + specList(sc.celda, sc).join(' · ') : ''}</div>`).join('')}</div>`
                 : detRow(`${nomC(f.celda)} ${pos}`, `ancho completo × ${f.h} mm alto`, specList(f.celda, { ...f, w: totalW }));
             let filas = '';
@@ -3343,13 +3344,14 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const spanTxt = r => r.span > 1 ? ` <span style="color:#1e8449;">(fusión de ${r.span} módulos a lo ancho)</span>` : '';
                 if (rows.length === 1) {
                     const r = rows[0];
-                    if (r.celda === 'fus') { filas += `<div style="color:#999; font-size:11.5px;">Columna ${ci + 1} (${c.w} mm): fusionada con la columna ${(r.de || 0) + 1}</div>`; }
-                    else if (r.celda === 'vacio') { filas += `<div style="color:#999; font-size:11.5px;">Columna ${ci + 1}: muro (no se fabrica)</div>`; }   // Dylan 2026-12-15: sin especificaciones para los muros vacíos
+                    if (r.celda === 'vacio' || esHuecoDeMuro(r)) { /* Dylan 2026-12-15: nada de los muros vacíos en el resumen */ }
+                    else if (r.celda === 'fus') { filas += `<div style="color:#999; font-size:11.5px;">Columna ${ci + 1} (${c.w} mm): fusionada con la columna ${(r.de || 0) + 1}</div>`; }
                     else filas += detRow(nomC(r.celda) + spanTxt(r), `${wDe(r)} × ${r.h} mm` + penetracionCelda(r), specList(r.celda, { ...r, w: wDe(r) }));
                 } else {
                     // Filas consecutivas idénticas (mismo tipo, alto y opciones) se agrupan: "3 × Paño Fijo — alto 850 mm" (muro de cortina)
-                    const grupos = []; rows.forEach(r => { if (r.celda === 'fus') return; const key = JSON.stringify({ ...r }); const u = grupos[grupos.length - 1]; if (u && u.key === key) u.k++; else grupos.push({ key, r, k: 1 }); });
-                    const inner = grupos.map(({ r, k }) => r.celda === 'vacio' ? `<div style="color:#999; padding-left:12px; font-size:11.5px;">muro (no se fabrica)</div>` : `<div style="color:#666; padding-left:12px; font-size:12px;"><b style="color:#333;">${k > 1 ? k + ' × ' : ''}${nomC(r.celda)}</b>${spanTxt(r)} — ${r.span > 1 ? `${wDe(r)} × ` : 'alto '}${r.h} mm${penetracionCelda(r)}${specList(r.celda, { ...r, w: wDe(r) }).length ? ' · ' + specList(r.celda, { ...r, w: c.w }).join(' · ') : ''}</div>`).join('');
+                    const grupos = []; rows.forEach(r => { if (r.celda === 'fus' || r.celda === 'vacio') return; const key = JSON.stringify({ ...r }); const u = grupos[grupos.length - 1]; if (u && u.key === key) u.k++; else grupos.push({ key, r, k: 1 }); });
+                    if (!grupos.length) return;   // columna solo de muros / huecos: no se lista
+                    const inner = grupos.map(({ r, k }) => `<div style="color:#666; padding-left:12px; font-size:12px;"><b style="color:#333;">${k > 1 ? k + ' × ' : ''}${nomC(r.celda)}</b>${spanTxt(r)} — ${r.span > 1 ? `${wDe(r)} × ` : 'alto '}${r.h} mm${penetracionCelda(r)}${specList(r.celda, { ...r, w: wDe(r) }).length ? ' · ' + specList(r.celda, { ...r, w: c.w }).join(' · ') : ''}</div>`).join('');
                     filas += `<div style="margin:3px 0;"><b>Columna ${ci + 1}</b> &nbsp;<span style="color:#e74c3c;">ancho ${c.w} mm</span>${inner}</div>`;
                 }
             });
@@ -11771,17 +11773,17 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const wSpan = (ci, n) => { let t = 0; for (let k = 0; k < n && cols[ci + k]; k++) t += parseInt(cols[ci + k].w) || 0; return t; };
         // Un módulo que cruza varias partes (span) se cuenta aparte, como una banda: «Arriba, sobre las partes 1 a 2: …»
         const bandas = [];
-        cols.forEach((c, ci) => (c.rows || []).forEach((r, k) => { if (r.span > 1 && r.celda !== 'fus') bandas.push(`${k === 0 ? 'Arriba' : k === c.rows.length - 1 ? 'Abajo' : 'En medio'}, sobre las partes ${ci + 1} a ${ci + r.span} (${wSpan(ci, r.span)} de ancho): ${nom(r.celda)} de ${parseInt(r.h) || 0} de alto${det(r)}.`); }));
+        cols.forEach((c, ci) => (c.rows || []).forEach((r, k) => { if (r.span > 1 && r.celda !== 'fus' && r.celda !== 'vacio') bandas.push(`${k === 0 ? 'Arriba' : k === c.rows.length - 1 ? 'Abajo' : 'En medio'}, sobre las partes ${ci + 1} a ${ci + r.span} (${wSpan(ci, r.span)} de ancho): ${nom(r.celda)} de ${parseInt(r.h) || 0} de alto${det(r)}.`); }));
         const partes = [];
         cols.forEach((c, ci) => {
-            const rows = (c.rows || []).filter(r => r.celda !== 'fus' && !(r.span > 1)); const w = parseInt(c.w) || 0;
+            const rows = (c.rows || []).filter(r => r.celda !== 'fus' && r.celda !== 'vacio' && !(r.span > 1)); const w = parseInt(c.w) || 0;   // los muros vacíos no se nombran (Dylan 2026-12-15)
             if (!rows.length) return;
             if (rows.length === 1) { const r = rows[0]; partes.push(`${nom(r.celda)} ${w} × ${parseInt(r.h) || 0}${det(r)}`); return; }
             const txt = rows.map((r, k) => `${k === 0 ? 'arriba' : k === rows.length - 1 ? 'abajo' : 'en medio'} ${nom(r.celda)} de ${parseInt(r.h) || 0}${det(r)}`);
             partes.push(`parte de ${w} de ancho: ${txt.join('; ')}`);
         });
         let s = `Vista de afuera, de izquierda a derecha: ${partes.join(' · ')}.` + (bandas.length ? ' ' + bandas.join(' ') : '');
-        const faja = (f, pos) => f ? ` ${pos}, ${f.desde || f.hasta ? `sobre las partes ${f.desde || 1} a ${f.hasta || cols.length}` : 'a todo lo ancho'}: ${f.cols && f.cols.length ? f.cols.map(sc => nom(sc.celda) + ' ' + (parseInt(sc.w) || 0)).join(' + ') : nom(f.celda)} de ${parseInt(f.h) || 0} de alto.` : '';
+        const faja = (f, pos) => f && !(f.celda === 'vacio' && !(f.cols && f.cols.length)) ? ` ${pos}, ${f.desde || f.hasta ? `sobre las partes ${f.desde || 1} a ${f.hasta || cols.length}` : 'a todo lo ancho'}: ${f.cols && f.cols.length ? f.cols.map(sc => nom(sc.celda) + ' ' + (parseInt(sc.w) || 0)).join(' + ') : nom(f.celda)} de ${parseInt(f.h) || 0} de alto.` : '';
         s += faja(st.fajaArriba, 'Arriba') + faja(st.fajaAbajo, 'Abajo');
         const tb = st.tubos || {}; const t = [];
         if (tb.entre && cols.length > 1) t.push('tubos verticales entre las partes'); if (tb.entreH) t.push('tubo horizontal entre filas'); if (tb.sup || tb.inf || tb.izq || tb.der) t.push('tubos perimetrales');
@@ -12256,7 +12258,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     const muroM2Txt = (w, h, nc, nr) => { const W = parseInt(w) || 0, H = parseInt(h) || 0; if (!(W > 0 && H > 0)) return ''; return ` · Superficie total <b>${m2(W * H)} m²</b> (${m2(W / nc * H / nr)} m² por módulo)`; };
     function muroM2Real(st) {
         const cols = st.cols || []; let mc = 0, otros = 0, nMc = 0;
-        cols.forEach(c => (c.rows || []).forEach(r => { if (r.celda === 'fus') return; const a = (parseInt(c.w) || 0) * (r.span ? Math.max(1, r.span) : 1) * (parseInt(r.h) || 0); if (r.celda === 'mc') { mc += a; nMc++; } else otros += a; }));
+        cols.forEach(c => (c.rows || []).forEach(r => { if (r.celda === 'fus' || r.celda === 'vacio') return; const a = (parseInt(c.w) || 0) * (r.span ? Math.max(1, r.span) : 1) * (parseInt(r.h) || 0); if (r.celda === 'mc') { mc += a; nMc++; } else otros += a; }));   // los muros vacíos no son superficie de fachada
         const cant = Math.max(1, parseInt(st.cantidad) || 1);
         return { mc, otros, total: mc + otros, nMc, cant, txt: `<b>Superficie:</b> ${m2(mc + otros)} m²` + (otros ? ` (${m2(mc)} m² en ${nMc} módulos de muro cortina + ${m2(otros)} m² en otros elementos)` : ` en ${nMc} módulos`) + (cant > 1 ? ` · <b>× ${cant} = ${m2((mc + otros) * cant)} m²</b>` : '') };
     }
