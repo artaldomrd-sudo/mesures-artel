@@ -2439,6 +2439,12 @@ Dylan: «puedes utilizar las mismas formas de perfiles que Euroamerica, es el mi
   admins quedan fuera. La pestaña amarilla «🪚 Taller · cortes y etapas» de `ops/fabrica-interna.html` (`#btn-taller`, hecha desde la
   sesión del cuaderno con permiso) aplica la misma regla con un `getDoc` de ese documento. `taller.html` no está en `PAGINAS`
   (`idDeHref` solo reconoce rutas bajo `/ops/`); nota en `ops/paginas.js`. Banco `herramientas/probar-reglas.py`: 173/173.
+- **OB / abisagrada / puerta de 2 hojas y semi-fijo (Dylan 2026-12-15: «¿las oscilobatientes están funcionando en taller?»)**: la OB
+  usa las fórmulas P40 de la abisagrada (PYP06 / PYP04 / PYP24) con kit OB en herrajes. Con 2 hojas normales (`adentro_2`) se agrega el
+  **montante central** `mont` (código provisional `P40-MONT`, 90°, largo = H − `S.mont` 49.6, posición «VC»; el ancho de hoja aún no
+  descuenta su grosor: avisado en `confirmar`); con semi-fijo (`semifijo:'si'` o `adentro_2sf`) `t.sf` = `semifijo_ancho` (vacío =
+  mitad) → hojas de anchos distintos (`H1` y `SF`), sin montante, kit solo en la operable y pestillos + bisagras en la semi-fija; la
+  puerta igual (`zócalo` por hoja). `tiposDeItem` pasa `semifijo_ancho` también desde las celdas `puerta` / `osci` de la fachada.
 - **Pedido a mano** (`#nuevo`): una fila por tipo (cor2/3/4, abisagrada 1/2, OB, proyectada, puerta 1/2, fijo P40), serie, A × H,
   cantidad, vidrio, mosquitera → `ordenDeNuevo` arma un `appJSON` mínimo y pasa por el mismo `tiposDeOrden`.
 - `verify.mjs` (`TALLER OK`): sintaxis de los dos scripts, fórmula E70 2435 × 2100 (1206.5 × 2030, vidrio 1104.5 × 1928), P40 790 ×
