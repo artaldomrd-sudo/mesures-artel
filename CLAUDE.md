@@ -1369,6 +1369,30 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   debajo «ELEMENTOS INTEGRADOS EN EL MURO CORTINA» solo con las celdas que no son `mc`/`vacio`/`fus` (medida + «columnas 1–2, fila 4» +
   `specList`); las fajas siguen con `fajaLine`. La línea «Muro de cortina: 4 × 4 módulos (788 × 1285 mm al generar) · Perfil…» se
   acortó. Las fachadas sin `mc` siguen listando columna por columna.
+- **Constructor de MURO CORTINA en 3 pasos (Dylan 2026-12-15: «la construcción ahora es fastidiante, vamos a mejorar el proceso»;
+  «que pueda tener medidas distintas»; hecho directo, sin maqueta)**. Es un MODO del drawer v2 (`FED_MC[id]`, título «🏢 Muro
+  cortina»), no otro editor: mismo `fedAbrir`/`fedBind`/capa táctil y el MISMO modelo de datos (`cols/rows/span/fus/muro`), así que
+  el modo avanzado, el resumen agrupado y lo guardado siguen valiendo. Entradas: botón del catálogo «Muro cortina» (familia Fachadas,
+  `agregarMuroCortina` → `FED_MURO_NEXT`), la plantilla «Muro cortina 3 × 2» del v2 (`fedMuroModo`) y «✏️ Construir la fachada» de
+  una fachada que ya tiene módulos `mc` (`fedAbrir` lo detecta con `esMuroCortinaSt`); «⟲ Fachada normal» vuelve al v2. Panel
+  (`mcPanelHtml`): **1 · Hueco** A × H (`mcHueco` reparte en proporción), perfil vertical / horizontal 4" / 6" (`st.muro.perfV/perfH`),
+  vidrio y color de la fachada; **2 · Columnas / Filas** como listas de medidas («780 780 795 795» / «1040 1366 1366 1366»,
+  `mcRepartoTxt` → `mcAplicarReparto`; «N iguales» → `mcIguales`, la última absorbe el redondeo); línea con módulos, m² y módulo tipo;
+  **3 · tocar un módulo** → `mcSheetHtml`: «Esto es…» (Vidrio = `mc`, puerta, corredera, ventana, OB, proyectada, plegable, galandaje,
+  puerta flotante, louver, chapa, alucobond, Muro (tapar) = `vacio`; `mcPonerEl` → `fedPonerEl`), «⤡ hasta otro módulo…» (`mcHasta` +
+  el siguiente toque en el dibujo → `mcFusionarHasta` → `mcFusionar(st, c0, r0, c1, r1)`: fusiona el RECTÁNGULO de una vez —a lo alto
+  dentro de cada columna y a lo ancho con `span`/`fus`—, conserva lo que era el primer módulo; cada fila fusionada guarda `_rb` = filas
+  base que cubre), «⇲ Separar en módulos» (`mcSeparar`: vuelve a los `mc` del reparto, el elemento se quita), **«Medida del elemento»**
+  (`r.elW`/`r.elH`, `mcSetEl`: solo si es menor que el hueco; el resto queda como vidrio fijo del muro: el dibujo pinta el hueco como
+  `mc` y el elemento encima centrado —puertas, correderas, plegables y galandajes apoyados abajo—; el resumen dice «Puerta 700 × 1200
+  mm · columna 2, fila 3 · en un hueco de 780 × 1366 mm (el resto, vidrio fijo…)»; `muroM2Real` separa ese resto («+ 0.23 m² de vidrio
+  fijo alrededor de ellos»); `perfFachadaGrid` usa la medida propia) y `fedDetallesHtml` de siempre. `mcReparto(st)` lee el reparto
+  base de `st.muro.rows` (o de la columna con más filas); `mcAplicarReparto` con el mismo número de columnas y filas solo cambia medidas
+  (las fusiones se conservan vía `_rb`), con otro número rehace la grilla conservando los elementos simples por posición. El generador
+  viejo del pop-up avanzado sigue existiendo. `verify.mjs`: `MURO CORTINA OK` (asegurar, reparto, fusión en fila y en rectángulo,
+  rechazo de un rectángulo que cruza una fusión, reparto que conserva fusiones, render con `elW/elH`, capa táctil = 10 rects —los
+  huecos `fus` no llevan—, m² con resto, separar, cambio de número de módulos). Probado en navegador: catálogo → drawer en modo muro,
+  reparto por listas, corredera sobre 2 columnas, muro sobre 2 × 3, puerta 700 × 1200 dentro de su módulo, resumen agrupado.
 - **Encabezado del pop-up con la referencia** (2026-09-17, "ayudará a no equivocarse"): bajo
   "🧩 Fachada compuesta" va en amarillo `czRefUbiTxt(id)` ("Ref. F2 · Fachada frontal") o, si la
   tarjeta no tiene ref/ubicación, un aviso gris para escribirlas.

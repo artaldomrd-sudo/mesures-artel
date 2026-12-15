@@ -210,6 +210,33 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     const svgD = ctx.__render('card1', { type: 'door_abat', categoria: 'ventana', ancho: 1000, alto: 2100, color_perfil: 'blanco', vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', apertura: 'adentro_1', hoja_layout: { cols: [{ w: 1, filas: [{ h: 1, relleno: 'chapa', dir: 'h', color_chapa: 'negro' }] }] } }); if (!/#1a1a1a/.test(svgD)) throw new Error('color de chapa en puerta suelta');
     ok++; console.log('FACHADA V2 OK');
   } catch (e) { fail++; console.error('  fachada v2', e.message); }
+  // Muro cortina (2026-12-15): reparto por listas, fusión de un rectángulo de módulos, separar, elemento con medida propia
+  try {
+    const st = { type: 'fachada_grid', categoria: 'fachada_grid', vidrio: 'templado', espesor: '10mm', color_vidrio: 'natural', color_perfil: 'negro', cols: [], tubos: {}, muro: { w: 3150, h: 5138, nc: 4, nr: 4 } };
+    ctx.mcAsegurar(st); if (st.cols.length !== 4 || st.cols[0].rows.length !== 4 || !ctx.esMuroCortinaSt(st)) throw new Error('mcAsegurar');
+    if (!ctx.mcAplicarReparto(st, [780, 780, 795, 795], [1040, 1366, 1366, 1366])) throw new Error('reparto');
+    const rep = ctx.mcReparto(st); if (rep.cols.join() !== '780,780,795,795' || rep.rows.join() !== '1040,1366,1366,1366' || st.muro.w !== 3150 || ctx.gridBandAlto(st) !== 5138) throw new Error('reparto leído: ' + JSON.stringify(rep));
+    // corredera sobre 2 columnas × 1 fila (abajo), muro sobre 2 columnas × 3 filas
+    st.cols[0].rows[3].celda = 'cor2'; st.cols[0].rows[3].alu = 'P92';
+    let err = ctx.mcFusionar(st, 0, 3, 1, 3); if (err) throw new Error('fusión h: ' + err);
+    if (st.cols[0].rows[3].span !== 2 || st.cols[0].rows[3].celda !== 'cor2' || st.cols[1].rows[3].celda !== 'fus') throw new Error('fusión h resultado');
+    err = ctx.mcFusionar(st, 2, 1, 3, 3); if (err) throw new Error('fusión rect: ' + err);
+    const m = st.cols[2].rows[1]; if (m.span !== 2 || m._rb !== 3 || m.h !== 4098 || st.cols[2].rows.length !== 2 || st.cols[3].rows.length !== 2 || st.cols[3].rows[1].celda !== 'fus') throw new Error('fusión rect resultado: ' + JSON.stringify(st.cols[2].rows));
+    m.celda = 'vacio';
+    if (!ctx.mcFusionar(st, 0, 0, 2, 1)) throw new Error('debía rechazar un rectángulo que cruza una fusión');
+    // mismo número de filas/columnas → solo medidas; las fusiones se conservan
+    ctx.mcAplicarReparto(st, [800, 800, 800, 800], [1000, 1400, 1400, 1400]); if (st.cols[2].rows[1].h !== 4200 || st.cols[2].rows[1].span !== 2 || st.cols[0].rows[3].span !== 2) throw new Error('reparto conserva fusiones: ' + JSON.stringify(st.cols[2].rows));
+    // elemento con medida propia: se dibuja y el resumen de m² lo descuenta
+    st.cols[0].rows[3].elW = 1200; st.cols[0].rows[3].elH = 1100;
+    const svg = ctx.__render('card1', st); if (!/<svg/.test(svg)) throw new Error('render muro cortina');
+    ctx.fedTestOn('card1'); const svgH = ctx.__render('card1', st); ctx.fedTestOn(null); if ((svgH.match(/data-k="cell"/g) || []).length !== 10) throw new Error('capa táctil muro cortina (los huecos fus no llevan rect)');
+    const mm = ctx.muroM2Real(st); if (Math.round(mm.otros) !== 1200 * 1100 || mm.nMc !== 3 + 3 + 1 + 1 || Math.round(mm.resto) !== 1600 * 1400 - 1200 * 1100) throw new Error('m² con elemento propio: ' + JSON.stringify({ otros: mm.otros, nMc: mm.nMc }));
+    // separar: vuelve a los módulos del reparto base
+    ctx.mcSeparar(st, 2, 1); if (st.cols[2].rows.length !== 4 || st.cols[3].rows.length !== 4 || st.cols[2].rows.some(r => r.celda !== 'mc')) throw new Error('separar: ' + JSON.stringify(st.cols[2].rows));
+    // cambiar el número de módulos → grilla nueva, el elemento simple se conserva por posición
+    st.cols[1].rows[0].celda = 'ventana'; ctx.mcAplicarReparto(st, [1000, 1000, 1000], [1200, 1200]); if (st.cols.length !== 3 || st.cols[1].rows[0].celda !== 'ventana' || st.cols[0].rows[1].celda !== 'mc') throw new Error('reparto con otro número');
+    ok++; console.log('MURO CORTINA OK');
+  } catch (e) { fail++; console.error('  muro cortina', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
     try {
     const pfLay = { cols: [{ w: 1, filas: [{ h: 0.6, relleno: 'vidrio' }, { h: 0.4, relleno: 'chapa', dir: 'h' }] }] };
