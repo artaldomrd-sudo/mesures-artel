@@ -538,5 +538,45 @@ try {
   if (/flood-color="url/.test(r)) throw new Error('flood-color con url()');
   ok++;
 } catch (e) { fail++; console.error('  tema render:', e.message); }
+
+// ───────────── TALLER (taller.html): motor de cortes, aparte del cuaderno ─────────────
+try {
+  const thtml = fs.readFileSync(new URL('./taller.html', import.meta.url), 'utf8');
+  const tcode = [...thtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+  new vm.Script(tcode);
+  const tmod = [...thtml.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+  new vm.Script(tmod.replace(/^\s*import\s[^\n]*$/gm, ''));
+  const tctx = { console, Math, JSON, Date, parseInt, parseFloat, isNaN, Infinity, Object, Array, String, Set, Number, setTimeout, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
+  tctx.globalThis = tctx; vm.createContext(tctx); vm.runInContext(tcode, tctx);
+  const M = tctx.TALLER_MOTOR, A = (c, m) => { if (!c) throw new Error(m); };
+  // E70 corredera 2 hojas 2435 × 2100 (hoja de Euroamerica): hoja = A/2 − 11 = 1206.5 × (H − 70) = 2030; vidrio hoja − 102
+  const d = M.despiece({ cod: 'PV1', fam: 'cor', serie: 'E70', A: 2435, H: 2100, n: 1, hojas: 2, mosq: true, vid: 'Laminado 4+4' });
+  const hs = d.P.find(p => p.k === 'hoja' && p.pos === 'HS'), vd = d.P.find(p => p.k === 'hoja' && p.pos === 'VD');
+  A(hs.largo === 1206.5 && vd.largo === 2030, 'fórmula E70 hoja: ' + hs.largo + ' × ' + vd.largo);
+  A(d.V[0].w === 1104.5 && d.V[0].h === 1928 && d.V[0].n === 2, 'vidrio E70: ' + JSON.stringify(d.V[0]));
+  A(d.P.filter(p => p.k === 'marco').length === 4 && d.P.filter(p => p.k === 'scr').length === 4, 'marco y bareta de screen');
+  // P40 ventana 790 × 490: hoja = marco − 49.6; tapa = hoja − 92.8; vidrio = hoja − 101.4
+  const v = M.despiece({ cod: 'V1', fam: 'abat', serie: 'P40', A: 790, H: 490, n: 2, hojas: 1, vid: 'Laminado 4+4' });
+  A(v.P.find(p => p.k === 'hojaV' && p.pos === 'HS').largo === 740.4 && v.P.find(p => p.k === 'tapa' && p.pos === 'HS').largo === 647.6, 'fórmula P40');
+  A(v.V[0].w === 639 && v.V[0].n === 2 && v.P.length === 24, 'vidrio/piezas P40 ×2 ud');
+  // Optimizador: cap = barra − sanear, viruta por corte; nunca se pasa de la barra
+  const bars = M.optimizar(d.P, 6400); const cap = 6400 - M.AJ.sanear;
+  A(bars.every(b => b.piezas.reduce((s, p) => s + p.largo, 0) + b.vir <= cap + 1e-6 && b.retal >= 0), 'barra pasada de largo');
+  A(M.optimizar([{ largo: 3000, ang: 45 }, { largo: 3000, ang: 45 }, { largo: 280, ang: 45 }], 6400).length === 1, 'BFD: 3000+3000+280 (+3 virutas de 7) cabe en una barra de 6400 − 80');
+  const b2 = M.optimizar([{ largo: 3160, ang: 45 }, { largo: 3160, ang: 45 }], 6400); A(b2.length === 2, 'dos de 3160 no caben (viruta)');
+  // Del cuaderno al taller: fachada compuesta → celdas; fabricante ajeno se salta; cantidad
+  const tipos = M.tiposDeOrden({ fabricantes: { '2': 'alucufel' }, appJSON: { order: ['1', '2', '3'], inputsData: { 1: { ref: 'PV1' } }, cardsState: {
+    1: { type: 'cor3', categoria: 'corredera', ancho: 3000, alto: 2200, cantidad: 2, tipo_aluminio: 'E200', vidrio: 'laminado', espesor: '5+5' },
+    2: { type: 'win_ob', categoria: 'ventana', ancho: 900, alto: 1200 },
+    3: { type: 'fachada_grid', categoria: 'fachada_grid', cantidad: 1, vidrio: 'templado', espesor: '10mm', cols: [{ w: 1500, rows: [{ h: 2200, celda: 'cor2', alu: 'E100' }] }, { w: 900, rows: [{ h: 2200, celda: 'puerta', apertura: 'adentro_1' }] }, { w: 800, rows: [{ h: 1200, celda: 'pf' }, { h: 1000, celda: 'vacio' }] }], fajaArriba: { h: 400, celda: 'louvers' } } } } });
+  A(tipos.map(t => t.cod).join() === 'PV1,FC·1,FC·2,FC·3', 'tipos de la orden: ' + tipos.map(t => t.cod).join());
+  A(tipos[0].serie === 'E200' && tipos[0].hojas === 3 && tipos[0].n === 2 && tipos[1].serie === 'E100' && tipos[2].fam === 'pta' && tipos[3].fam === 'fijo', 'mapeo de celdas');
+  const demo = M.pedidoDemo(), r = M.resumenPedido(demo);
+  A(r.barras > 20 && r.piezas === 135 && r.largas.length === 0 && r.hc[0].barras.every(b => b.retal >= 0), 'demo: ' + r.barras + '/' + r.piezas);
+  A(M.hojaCorte(demo).every(a => a.barraMm === (a.k === 'scr' ? 5900 : 6400)), 'bareta de screen en barra de 5900');
+  M.aplicarAjustes({ sanear: 100, series: { E70: { hojaAlto: 72 } } });
+  A(M.AJ.sanear === 100 && M.AJ.series.E70.hojaAlto === 72 && M.AJ.series.E70.perf.hoja.cod === 'CXP01' && M.AJ.series.P40.hoja === 49.6, 'aplicarAjustes conserva perfiles');
+  console.log('TALLER OK (' + r.barras + ' barras, ' + r.piezas + ' cortes en el ejemplo)');
+} catch (e) { fail++; console.error('  TALLER:', e.message); }
 console.log(`RENDER OK: ${ok} FAIL: ${fail}`);
 process.exit(fail ? 1 : 0);

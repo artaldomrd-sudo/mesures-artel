@@ -2386,6 +2386,58 @@ alto = H −70 · vidrio = hoja −89»; probado: con 1800×1200 y hoja 889×113
 en `localStorage.artal_hoja_campo_v1` en cada tecla; «Otra igual» duplica el registro con medidas en blanco; salida: «Copiar texto»
 (`texto()`, legible para pegar en el chat), «⬇ JSON», «Compartir» (`navigator.share` con archivo) e imprimir. No toca `index.html`.
 
+## Taller · cortes y etapas (`taller.html`, 2026-12-15, Dylan: «sigue con el sistema de cortes»)
+
+Sistema de corte de perfiles para la FÁBRICA PROPIA, **página aparte como el cuaderno** (raíz del repo, misma Pages:
+`…/mesures-artel/taller.html`; imágenes de sección en `taller-secc/*.png`). Nació de 20 fotos de una HOJA DE CORTES + LISTADO
+DE MONTAJE reales de Euroamerica (obra del 23/11/2026) y de la maqueta validada (https://claude.ai/artifact/MtJDXS6jm8wFo1jDkVqXJu;
+Dylan: «puedes utilizar las mismas formas de perfiles que Euroamerica, es el mismo material»). Hecho desde la sesión del cuaderno.
+- **Dos scripts**: el clásico es el MOTOR (sin Firebase; `verify.mjs` lo carga y comprueba el bloque `TALLER OK`) y expone
+  `globalThis.TALLER_MOTOR`; el módulo pone Firebase (sesión Google + MFA como el cuaderno, `onSnapshot` de `orders` con
+  `destino == 'interno'` y `status in [pendiente_fabrica, en_fabrica, parcialmente_listo, listo_para_cargar]`, sin COT ni compra
+  directa; roles `admin` | `taller` | `instalador` | `ayudante` leídos de `usuarios/{email}` — el rol `taller` todavía NO existe en
+  `ops/usuarios.html`, área sistema). Sin sesión: solo el ejemplo (`?demo=1`) y los pedidos a mano de este dispositivo
+  (`localStorage.artal_taller_locales`). UI por `location.hash`: Oficina (`#pedidos`, `#pedido` con pestañas Montaje / Hoja de
+  corte / Vidrios / Herrajes / Etiquetas / Avance, `#nuevo`, `#ajustes`) y Taller (`#corte`, `#ensamble`, `#vidrio`,
+  `#herrajes`, `#calidad`, `#tv` pantalla grande). Un pedido activo en el taller a la vez (`S.activo`).
+- **Del cuaderno al taller** (`tiposDeItem(st, ref, iid)` / `tiposDeOrden(o)`): cada tarjeta de `appJSON.cardsState` → tipos
+  `{cod, fam, serie, A, H, n, hojas, mosq, vid, nota, avisos}`; `fam` ∈ cor (cor2/3/4/6, serie de `tipo_aluminio`, E70 si falta) ·
+  abat / ob / proy / souf / pta (P40; 2 hojas por `apertura _2`, semi-fijo y OB sin montante se avisan) · fijo (`fachada_din` P40
+  por paño; sin marco / conectores / moldura = solo vidrio) · paños adosados (`·A` / `·B`) · `fachada_grid` celda por celda (`·k`,
+  span y `elW/elH` respetados; vacio / louvers / chapa / alucobond / fus no cuentan; faja `pf` = fijo del ancho total) · otro
+  (galandaje, plegable, ducha, baranda, cortina, lamas, mosquitera, puerta flotante: se listan sin barras). Los ítems con
+  `fabricantes[iid] !== 'taller'` se saltan (los hace ALUCUFEL u otro). El código del tipo = la referencia de la tarjeta, o
+  PV/V/P/F + correlativo.
+- **Fórmulas** en `AJ.series` (⚙️ Ajustes, nube en `calculadores/taller` con «Guardar en la nube»; copia local
+  `artal_taller_ajustes`): E70 / E100 / E200 de la hoja del proveedor del 17/11 (alto de hoja H − 70 / 85 / 88; ancho A/n + delta;
+  vidrio = hoja − 102); P92 copia E70 (sin datos); **P40 DEDUCIDAS de la hoja real: hoja = marco − 49.6, tapa (junquillo) = hoja −
+  92.8, vidrio = hoja − 101.4, fijo vidrio = marco − 66.2, puerta hoja V = H − 51 / H = A − 89, zócalo = A − 214, vidrio de puerta
+  hoja − 141.6 / − 157** — todas marcadas `confirmar` y la cabecera del pedido las avisa en ámbar. Perfiles por serie con código,
+  nombre, ángulo (45 / 90) y barra (6400; bareta de screen CEP14 5900): E70 = CXP01 hoja, CXP02 enganche, CXP03 marco 2V, CXP04
+  marco 3V; P40 = PYP06 marco ventana, PYP04 hoja int. ventana, PYP02 hoja ext. (proyectada), PYP07 marco puerta, PYP03 hoja int.
+  puerta, PYP08 zócalo, PYP24 tapa recta 23.2 (V10-12), PYP13 tapa 19.5 vidrio doble; E100/E200/P92 con códigos provisionales
+  `E100-…` («sin dibujo»). `SECC_OK` = las 13 secciones reales recortadas de las fotos (PYP02 reusa el dibujo de PYP04).
+- **Motor**: `despiece(t)` → piezas `{tipo, u, art, nom, serie, k, ang, largo, pos VD/VI/HS/HI, hoja}` + vidrios `{w, h, n, clase,
+  nota}` + herrajes genéricos (rodamientos, cierres, bisagras, felpa, escuadras); `optimizar(piezas, barraMm)` = Best Fit Decreasing
+  con capacidad barra − sanear (80) y viruta por corte (7 mm a 45°, 5 mm a 90°; `retal` ≥ `retalMin` 1000 = «guardar»);
+  `hojaCorte(ped)` agrupa por artículo en el orden de los perfiles y calcula aprovechamiento; `resumenPedido` → barras, cortes,
+  vidrios, avance, piezas más largas que la barra (aviso rojo). Dibujo `svgBarra` = la fila de la hoja de Euroamerica (largo arriba,
+  tipo dentro, posición + ángulo debajo, viruta negra, retal rayado, sanear gris). Vidrio: `vidrioTallerM2` 0.35 m² separa «cortar
+  en taller (recorte)» de «pedir al proveedor»; «lo trae el cliente» si la clase lo dice.
+- **Etapas por tipo** (`etapaTipo`): Corte (todas las barras que contienen piezas del tipo marcadas) → Ensamble → Vidrio → Herrajes →
+  Calidad (10 puntos de `AJ.calidad`, casillas en `calChk`) → Listo. Estado por puesto en **`orders/{id}.taller`** (`corte.{art_i}`,
+  `ens/vid/her/cal.{tipo}`, `calChk.{tipo}.{i}`, `ultimo`) vía `persistir` (el módulo hace `updateDoc` campo a campo; `false` en vez
+  de borrar); pedidos a mano y demo en localStorage. **Pendiente**: que «Calidad aprobada» escriba `partesFabrica` /
+  `itemsListosFabrica` del pedido (hoy la fábrica interna los marca en su tablero) y la pestaña de acceso en
+  `ops/fabrica-interna.html` + rol `taller` (área sistema). Regla de `orders`: `obra()` puede escribir `taller.*` (no está en
+  `protegidosObra()`); si se crea el rol `taller` hay que sumarlo a `obra()` en `firestore.rules`.
+- **Pedido a mano** (`#nuevo`): una fila por tipo (cor2/3/4, abisagrada 1/2, OB, proyectada, puerta 1/2, fijo P40), serie, A × H,
+  cantidad, vidrio, mosquitera → `ordenDeNuevo` arma un `appJSON` mínimo y pasa por el mismo `tiposDeOrden`.
+- `verify.mjs` (`TALLER OK`): sintaxis de los dos scripts, fórmula E70 2435 × 2100 (1206.5 × 2030, vidrio 1104.5 × 1928), P40 790 ×
+  490, optimizador (capacidad, viruta), mapeo de una orden con fachada compuesta y fabricante ajeno, demo 31 barras / 135 cortes,
+  bareta en 5900, `aplicarAjustes`. Probado en navegador (desktop y tablet) con `?demo=1`: hoja de corte, puesto de corte (marcar
+  barra, persistencia), ensamble, TV, ajustes, pedido a mano. Sin sesión real: la lectura de `orders` la verá Dylan.
+
 ## Perfilería y accesorios — resumen para cotizar al proveedor (2026-11-01, primer paso de la fábrica propia)
 
 Dylan: la fábrica interna propia arranca a inicios de 2027 y ALUCUFEL pasa a secundario; el módulo de producción (barras,
