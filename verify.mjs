@@ -237,6 +237,19 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     st.cols[1].rows[0].celda = 'ventana'; ctx.mcAplicarReparto(st, [1000, 1000, 1000], [1200, 1200]); if (st.cols.length !== 3 || st.cols[1].rows[0].celda !== 'ventana' || st.cols[0].rows[1].celda !== 'mc') throw new Error('reparto con otro número');
     ok++; console.log('MURO CORTINA OK');
   } catch (e) { fail++; console.error('  muro cortina', e.message); }
+  // Agregar una hoja a un proyecto existente (2026-12-15): ids nuevos, orden al final, casa del destino, cabecera sin pisar
+  try {
+    const dest = { header: { cliente: 'C', obra: 'O', ubicacion: '', unidades: ['C1', 'C2'], unidadActiva: 'C1' }, itemId: 7, order: ['3', '7'], cardsState: { 3: { type: 'cor2', casa: 'C1' }, 7: { type: 'win_ob', casa: 'C2' } }, inputsData: { 3: { ref: 'PV1' }, 7: { ref: 'V1' } } };
+    const hoja = { header: { cliente: 'x', obra: 'y', ubicacion: 'Calle 1', notas: 'nota' }, itemId: 2, order: ['2', '1'], cardsState: { 1: { type: 'door_abat', casa: 'Z', copiaDe: 'C1', tanda: 1 }, 2: { type: 'fachada_grid', cols: [] } }, inputsData: { 1: { ref: 'P1' }, 2: { ref: 'F1' } } };
+    const r = ctx.mezclarHojaEnProyecto(dest, hoja, 'C2');
+    if (r.nuevos.join() !== '8,9' || r.dest.order.join() !== '3,7,8,9' || r.dest.itemId !== 9) throw new Error('ids: ' + JSON.stringify(r.nuevos) + ' ' + r.dest.order.join());
+    if (r.dest.cardsState[8].type !== 'fachada_grid' || r.dest.cardsState[9].type !== 'door_abat' || r.dest.inputsData[9].ref !== 'P1') throw new Error('orden de la hoja (F1 antes que P1)');
+    if (r.dest.cardsState[9].casa !== 'C2' || r.dest.cardsState[9].copiaDe || r.dest.cardsState[9].tanda !== undefined || r.dest.header.unidadActiva !== 'C2') throw new Error('casa / marcas: ' + JSON.stringify(r.dest.cardsState[9]));
+    if (r.dest.header.cliente !== 'C' || r.dest.header.obra !== 'O' || r.dest.header.ubicacion !== 'Calle 1' || r.dest.header.notas !== 'nota') throw new Error('cabecera: ' + JSON.stringify(r.dest.header));
+    if (dest.order.length !== 2 || hoja.cardsState[1].copiaDe !== 'C1') throw new Error('no debe tocar los objetos de entrada');
+    const r2 = ctx.mezclarHojaEnProyecto({ header: {}, cardsState: {}, inputsData: {} }, hoja); if (r2.nuevos.join() !== '1,2' || r2.dest.cardsState[2].casa !== undefined) throw new Error('destino vacío / sin casas');
+    ok++; console.log('AGREGAR HOJA OK');
+  } catch (e) { fail++; console.error('  agregar hoja', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
     try {
     const pfLay = { cols: [{ w: 1, filas: [{ h: 0.6, relleno: 'vidrio' }, { h: 0.4, relleno: 'chapa', dir: 'h' }] }] };

@@ -887,6 +887,7 @@
                         <button class="side-btn ghost" onclick="mostrarVersionesAnteriores()" title="Últimas versiones de este proyecto guardadas en la nube (se crean solas con cada cambio y con cada Guardar)">🕘 Versiones anteriores</button>
                         <button class="side-btn ghost" onclick="nuevaParteProyecto()" title="Arranca una hoja nueva del mismo proyecto (2da etapa, barandas, adicional…) sin pisar la parte anterior">➕ Nueva parte del proyecto</button>
                         <button class="side-btn ghost" onclick="nuevaVersionProyecto()" title="Copia los ítems de esta hoja (todos, o solo los marcados con ☑) a un proyecto nuevo «v2» del mismo cliente">📄 Nueva versión del proyecto</button>
+                        <button class="side-btn ghost" onclick="agregarHojaAProyecto()" title="Pega las tarjetas de esta hoja al final de un proyecto ya guardado (cliente y proyecto existentes) y lo deja abierto y guardado">📎 Agregar esta hoja a un proyecto existente</button>
                         <button id="btn-casas" class="side-btn ghost" onclick="activarUnidades()" title="Para obras con varias casas, villas o apartamentos: cada una tiene su pestaña, se copia una casa a otra y se verifica tarjeta por tarjeta.">🏘️ Esta obra tiene varias casas / apartamentos</button>
                         <button class="side-btn ghost" onclick="moverProyectoSeleccionado()" title="Mover el proyecto elegido arriba a otro cliente (aquí y en la nube)">↪ Mover a otro cliente</button>
                         <button class="side-btn ghost" onclick="backupAllProjects()" title="Descarga TODOS tus proyectos en un archivo de respaldo">⬇ Copia de seguridad</button>
@@ -934,7 +935,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 13:29</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 13:35</div>
         </div>
     </div>
 
@@ -1845,7 +1846,15 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const targetKey = (cliKey + '|' + obraKey).toLowerCase();
         const yaExiste = projects[cliKey][obraKey] !== undefined;
         if (yaExiste && targetKey !== openedProjectKey) {
-            if (!confirm(`Ya existe un proyecto "${obraKey}" del cliente "${cliKey}" guardado.\n\n¿Seguro que quieres reemplazarlo? Se perderá lo que tenía guardado.`)) return;
+            // Dylan 2026-12-15: antes solo «¿reemplazarlo?». Ahora lo normal es AGREGAR las tarjetas de esta hoja al proyecto guardado.
+            const n = Object.keys(cardsState).length, m = Object.keys((projects[cliKey][obraKey] || {}).cardsState || {}).length;
+            const op = await dialogoOpciones('📎 Ese proyecto ya existe', `Ya hay un proyecto <b>"${escHtml(obraKey)}"</b> del cliente <b>"${escHtml(cliKey)}"</b> guardado con ${m} tarjeta${m === 1 ? '' : 's'}. Esta hoja tiene ${n}.`, [
+                { id: 'agregar', estilo: 'p', label: `📎 Agregar ${n > 1 ? 'las ' + n + ' tarjetas' : 'la tarjeta'} de esta hoja a ese proyecto`, sub: `Quedará con ${m + n}. Nada se pierde. (Lo normal cuando dibujaste en una hoja en blanco.)` },
+                { id: 'reemplazar', estilo: 'mal', label: `🗑️ Reemplazar el proyecto guardado por esta hoja`, sub: `Se PIERDEN las ${m} tarjeta${m === 1 ? '' : 's'} que tenía guardadas (recuperables solo desde «Versiones anteriores» en la nube).` },
+                { id: 'cancel', estilo: 'g', label: 'Cancelar (no guardar nada)' }]);
+            if (op === 'agregar') { agregarHojaAProyecto(cliKey, obraKey, { directo: true }); return; }
+            if (op !== 'reemplazar') return;
+            if (!confirm(`¿Seguro? Se BORRARÁN las tarjetas guardadas de "${obraKey}" y quedará solo lo de esta hoja.`)) return;
         }
 
         asegurarIdProyecto();   // todo proyecto guardado lleva su Nº de proyecto
@@ -2157,12 +2166,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const projects = getProjects();
         const cliKey = projects[cliente] ? cliente : Object.keys(projects).find(c => normNombreKey(c) === normNombreKey(cliente));
         if (!cliKey || projects[cliKey][obra] === undefined) { alert('No se encontró ese proyecto de este cliente.'); if (sel) sel.value = ''; return; }
-        // Aviso si la hoja actual tiene ítems y NO está guardada, para no perderlos sin querer.
-        const badge = document.getElementById('saved-status-badge');
-        const hayContenido = Object.keys(cardsState || {}).length > 0;
-        if (hayContenido && badge && badge.classList.contains('unsaved')) {
-            if (!confirm('La hoja actual no está guardada. Si abres otro proyecto se reemplazará lo que hay en pantalla.\n\n¿Abrir de todos modos?')) { if (sel) sel.value = ''; return; }
-        }
+        // Hoja con tarjetas sin proyecto (Dylan 2026-12-15): ofrecer LLEVARLAS al proyecto que se abre en vez de perderlas.
+        if (hojaSinProyecto()) { if (sel) sel.value = ''; abrirConHojaPendiente(cliKey, obra); return; }
         restoreData(projects[cliKey][obra]);
         openedProjectKey = (cliKey + '|' + obra).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obra;
         try { toggleAbrir(false); } catch (_) { }
@@ -2594,7 +2599,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         let txt, cls = 'saved', sinSalida = false;
         if (!openedProjectObra) {
             if (!n) { txt = '○ Hoja vacía'; cls = 'unsaved'; }
-            else if (_autoCrearEstado === 'existe') { txt = '⚠ Ya existe un proyecto con este nombre: ábrelo, o cambia el nombre'; cls = 'warn'; sinSalida = true; }
+            else if (_autoCrearEstado === 'existe') { txt = '⚠ Ya existe un proyecto con este nombre · toca aquí para agregarle estas tarjetas'; cls = 'warn'; sinSalida = true; }
             else if (_autoCrearEstado === 'parecido') { txt = '⚠ Nombre parecido a otro proyecto: pulsa «Guardar proyecto» para decidir'; cls = 'warn'; sinSalida = true; }
             else { txt = '⚠ Solo en este dispositivo: escribe cliente y obra para que suba a la nube'; cls = 'warn'; sinSalida = true; }
         } else {
@@ -2609,6 +2614,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         }
         badge.textContent = txt;
         badge.classList.remove('saved', 'unsaved', 'warn'); badge.classList.add(cls);
+        const existeSinProy = !openedProjectObra && n > 0 && _autoCrearEstado === 'existe';
+        badge.style.cursor = existeSinProy ? 'pointer' : ''; badge.onclick = existeSinProy ? () => agregarHojaAProyecto() : null;
         // Aviso rojo grande sobre el lienzo cuando hay tarjetas y el relevo no puede salir de este dispositivo.
         try {
             let bn = document.getElementById('nube-banner');
@@ -2617,7 +2624,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const mostrar = n > 0 && sinSalida && !document.body.classList.contains('readonly-view');
                 bn.classList.toggle('on', mostrar);
                 if (mostrar) {
-                    if (!openedProjectObra) bn.innerHTML = `<span>⚠️ Este relevo está SOLO en este dispositivo. ${_autoCrearEstado === 'existe' ? 'Ya existe un proyecto con ese nombre: ábrelo desde «Abrir» o cambia el nombre.' : _autoCrearEstado === 'parecido' ? 'El nombre se parece a otro proyecto: pulsa «Guardar proyecto» para decidir si es el mismo.' : 'Escribe el cliente y el nombre de la obra arriba y se guardará solo en la nube.'}</span>`;
+                    if (!openedProjectObra) bn.innerHTML = `<span>⚠️ Este relevo está SOLO en este dispositivo. ${_autoCrearEstado === 'existe' ? 'Ya existe un proyecto con ese nombre. <button type="button" onclick="agregarHojaAProyecto()" style="margin-left:6px;padding:5px 10px;border:none;border-radius:7px;background:#f6b93b;color:#1a1a1a;font-weight:bold;cursor:pointer;font-family:Arimo;">📎 Agregar estas tarjetas a ese proyecto</button> o cambia el nombre.' : _autoCrearEstado === 'parecido' ? 'El nombre se parece a otro proyecto: pulsa «Guardar proyecto» para decidir si es el mismo.' : 'Escribe el cliente y el nombre de la obra arriba y se guardará solo en la nube.'}</span>`;
                     else bn.innerHTML = `<span>⚠️ Este relevo está SOLO en este dispositivo: ${window.nubeBloqueoTxt ? escHtml(window.nubeBloqueoTxt) : 'no hay sesión en la nube'}. Nadie más lo verá hasta que suba.</span>${window.nubeBloqueoTxt ? '' : '<button type="button" onclick="window.entrarParaNube && window.entrarParaNube()">☁️ Iniciar sesión</button>'}`;
                 }
             }
@@ -2674,12 +2681,28 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         document.body.appendChild(ov);
     }
 
+    // Al abrir un proyecto con una hoja dibujada sin proyecto: llevar las tarjetas, abrir sin ellas, o cancelar.
+    async function abrirConHojaPendiente(cliKey, obra) {
+        const n = Object.keys(cardsState).length;
+        const op = await dialogoOpciones('Esta hoja tiene tarjetas sin proyecto', `Hay <b>${n} tarjeta${n > 1 ? 's' : ''}</b> dibujada${n > 1 ? 's' : ''} en esta hoja que no pertenecen a ningún proyecto. Vas a abrir <b>"${escHtml(obra)}"</b> (${escHtml(cliKey)}).`, [
+            { id: 'llevar', estilo: 'p', label: `📎 Llevar ${n > 1 ? 'las ' + n + ' tarjetas' : 'la tarjeta'} a "${escHtml(obra)}"`, sub: 'Se agregan al final de ese proyecto y queda guardado.' },
+            { id: 'abrir', estilo: 'mal', label: 'Abrir y descartar lo dibujado en esta hoja', sub: `Las ${n} tarjeta${n > 1 ? 's' : ''} se pierden.` },
+            { id: 'cancel', estilo: 'g', label: 'Cancelar' }]);
+        if (op === 'llevar') { agregarHojaAProyecto(cliKey, obra, { directo: true }); return; }
+        if (op !== 'abrir') return;
+        const projects = getProjects();
+        restoreData(projects[cliKey][obra]);
+        openedProjectKey = (cliKey + '|' + obra).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obra;
+        try { toggleAbrir(false); } catch (_) { }
+        saveProgress(); updateSavedStatusBadge(); fillHeaderObraSel();
+    }
     function loadProject() {
         const cliente = document.getElementById('select-cliente').value;
         const obra = document.getElementById('select-proyecto').value;
         if (!cliente || !obra) { alert('Selecciona un Cliente y un Proyecto para abrir.'); return; }
         const projects = getProjects();
         if (projects[cliente] && projects[cliente][obra]) {
+            if (hojaSinProyecto()) { abrirConHojaPendiente(cliente, obra); return; }   // Dylan 2026-12-15: no pisar en silencio una hoja dibujada
             restoreData(projects[cliente][obra]);
             openedProjectKey = (cliente + '|' + obra).toLowerCase(); openedProjectCli = cliente; openedProjectObra = obra;
             saveProgress();
@@ -5432,6 +5455,106 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // proveedor), nombre «<obra> v2» — y lo deja guardado y abierto. El original queda como estaba.
     const VERSION_RE = /^(.*?)\s+v(\d+)$/i;
     function obraBaseVersion(o) { const m = VERSION_RE.exec(String(o || '').trim()); return m ? m[1] : String(o || '').trim(); }
+    // ───────── AGREGAR ESTA HOJA A UN PROYECTO EXISTENTE (Dylan 2026-12-15: «si creo un dibujo en una hoja en blanco, después es
+    // muy difícil vincularlo a un cliente y un proyecto ya existentes») ─────────
+    // Antes la única salida era «Guardar» → «¿Reemplazarlo?» (pisaba el proyecto) o «Abrir» (pisaba la hoja). Ahora las tarjetas de
+    // la hoja se PEGAN al final del proyecto elegido (ids nuevos, con ref/ubicación/notas/candado), el proyecto se abre así y se guarda.
+    // Función pura (verify.mjs: AGREGAR HOJA OK): devuelve el proyecto destino con las tarjetas de `hoja` añadidas y los ids nuevos.
+    function mezclarHojaEnProyecto(dest, hoja, casa) {
+        const d = JSON.parse(JSON.stringify(dest || {})), h = JSON.parse(JSON.stringify(hoja || {}));
+        d.cardsState = d.cardsState || {}; d.inputsData = d.inputsData || {}; d.header = d.header || {};
+        d.order = Array.isArray(d.order) ? d.order.slice() : Object.keys(d.cardsState);
+        let max = Math.max(0, parseInt(d.itemId) || 0, ...Object.keys(d.cardsState).map(k => parseInt(k) || 0), ...d.order.map(k => parseInt(k) || 0));
+        const conCasas = Array.isArray(d.header.unidades) && d.header.unidades.length >= 2;
+        const ids = (Array.isArray(h.order) && h.order.length ? h.order : Object.keys(h.cardsState || {})).filter(id => h.cardsState && h.cardsState[id]);
+        const nuevos = [];
+        ids.forEach(id => {
+            const nid = String(++max), st = { ...h.cardsState[id] };
+            if (conCasas) st.casa = casa || d.header.unidadActiva || d.header.unidades[0]; else delete st.casa;
+            delete st.copiaDe; delete st.tanda;
+            d.cardsState[nid] = st; d.inputsData[nid] = h.inputsData && h.inputsData[id] ? h.inputsData[id] : {}; d.order.push(nid); nuevos.push(nid);
+        });
+        d.itemId = max;
+        // Datos de cabecera que el destino no tenía y la hoja sí (ubicación, teléfono, notas) se completan; nunca se pisan.
+        ['ubicacion', 'telefono', 'clienteId', 'vidrio', 'color', 'material'].forEach(k => { if (!d.header[k] && h.header && h.header[k]) d.header[k] = h.header[k]; });
+        if (h.header && h.header.notas && !d.header.notas) d.header.notas = h.header.notas;
+        d.header.fechaModificacion = new Date().toLocaleDateString('es-ES'); d.header._syncUpdatedAt = Date.now();
+        if (conCasas && casa && d.header.unidades.includes(casa)) d.header.unidadActiva = casa;
+        return { dest: d, nuevos };
+    }
+    // Diálogo genérico de opciones (botones grandes que dicen lo que pasará). Devuelve una Promise con el id elegido o null.
+    function dialogoOpciones(titulo, texto, opciones) {
+        return new Promise(resolve => {
+            const ov = document.createElement('div');
+            ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;';
+            const btn = 'width:100%;padding:12px 14px;border:none;border-radius:9px;font-weight:bold;font-size:14px;cursor:pointer;font-family:Arimo;text-align:left;line-height:1.35;';
+            const est = { p: 'background:#0A3D62;color:#fff;', mal: 'background:#fff;color:#b03a2e;border:1.5px solid #e2b8b2;', g: 'background:#fff;color:#888;border:1.5px solid #ddd;text-align:center;' };
+            ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:540px;width:100%;padding:22px;font-family:Arimo;">
+                <h2 style="color:#0A3D62;font-size:18px;margin:0 0 10px;">${titulo}</h2>
+                <p style="font-size:14px;color:#445;margin:0 0 16px;">${texto}</p>
+                <div style="display:flex;flex-direction:column;gap:9px;">${opciones.map(o => `<button data-op="${escAttr(o.id)}" style="${btn}${est[o.estilo || 'g']}">${o.label}${o.sub ? `<br><span style="font-weight:normal;font-size:12px;">${o.sub}</span>` : ''}</button>`).join('')}</div>
+            </div>`;
+            ov.querySelectorAll('button[data-op]').forEach(b => { b.onclick = () => { ov.remove(); resolve(b.dataset.op); }; });
+            ov.onclick = e => { if (e.target === ov) { ov.remove(); resolve(null); } };
+            document.body.appendChild(ov);
+        });
+    }
+    const hojaSinProyecto = () => Object.keys(cardsState || {}).length > 0 && !openedProjectObra;
+    // Ejecuta la unión: abre el proyecto destino con las tarjetas de la hoja pegadas al final, lo guarda y lo sube.
+    async function ejecutarAgregadoHoja(cliKey, obra, casa) {
+        const projects = getProjects(), dest = projects[cliKey] && projects[cliKey][obra];
+        if (!dest) { alert('No se encontró ese proyecto.'); return false; }
+        const hoja = JSON.parse(JSON.stringify(getAppJSON()));
+        const { dest: unido, nuevos } = mezclarHojaEnProyecto(dest, hoja, casa);
+        if (!nuevos.length) { alert('La hoja no tiene tarjetas que agregar.'); return false; }
+        try { saveProgress(); } catch (_) { }
+        selIds.clear();
+        openedProjectKey = (cliKey + '|' + obra).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obra;   // evita el «¿reemplazarlo?» de finalizarGuardadoProyecto
+        unido.header._openedCli = cliKey; unido.header._openedObra = obra;
+        restoreData(unido);
+        await finalizarGuardadoProyecto(projects, cliKey, obra, null, true);
+        try { toggleAbrir(false); } catch (_) { }
+        fillHeaderObraSel(); selRefresh(); updateSavedStatusBadge();
+        const total = Object.keys(cardsState).length;
+        alert(`✓ ${nuevos.length} tarjeta${nuevos.length > 1 ? 's' : ''} agregada${nuevos.length > 1 ? 's' : ''} al final de "${obra}" (${cliKey}). El proyecto queda abierto con ${total} tarjeta${total > 1 ? 's' : ''} y guardado.`);
+        setTimeout(() => { const c = document.getElementById('card-' + nuevos[0]), mc = document.getElementById('main-canvas'); if (c && mc) { mc.scrollTop = Math.max(0, c.offsetTop - 12); c.classList.add('recien-creada'); setTimeout(() => c.classList.remove('recien-creada'), 1600); } }, 150);
+        return true;
+    }
+    // Modal: elegir cliente → proyecto (→ casa) y ver «Se agregarán N tarjetas al final de … (que tiene M)». `directo` = ya se eligió
+    // el proyecto en otro diálogo: solo pregunta la casa si el destino tiene casas; si no, agrega sin más preguntas.
+    window.agregarHojaAProyecto = async function (cliPre, obraPre, opts) {
+        opts = opts || {};
+        const n = Object.keys(cardsState || {}).length;
+        if (!n) { alert('La hoja no tiene tarjetas que agregar. Dibuja primero y luego vincúlala a un proyecto.'); return; }
+        const projects = getProjects(), clientes = Object.keys(projects).filter(c => Object.keys(projects[c] || {}).length).sort((a, b) => a.localeCompare(b));
+        if (!clientes.length) { alert('No hay proyectos guardados en este dispositivo. Inicia sesión en la nube (botón ☁️) para que aparezcan.'); return; }
+        const hc = (document.getElementById('header-cliente').value || '').trim(), ho = (document.getElementById('header-obra').value || '').trim();
+        const cliIni = clientes.find(c => normNombreKey(c) === normNombreKey(cliPre || hc)) || '';
+        const obraIni = cliIni ? (Object.keys(projects[cliIni]).find(o => normNombreKey(o) === normNombreKey(obraPre || ho)) || '') : '';
+        const casasDe = (c, o) => { const u = (((projects[c] || {})[o] || {}).header || {}).unidades; return Array.isArray(u) && u.length >= 2 ? u : []; };
+        if (opts.directo && cliIni && obraIni && !casasDe(cliIni, obraIni).length) { await ejecutarAgregadoHoja(cliIni, obraIni, ''); return; }
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;';
+        const sel = 'width:100%;font-size:15px;padding:9px 10px;border:1.5px solid #c9d4df;border-radius:8px;font-family:Arimo;background:#fff;color:#1e2a35;';
+        ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:540px;width:100%;padding:22px;font-family:Arimo;">
+            <h2 style="color:#0A3D62;font-size:18px;margin:0 0 6px;">📎 Agregar esta hoja a un proyecto existente</h2>
+            <p style="font-size:13px;color:#667;margin:0 0 14px;">Las ${n} tarjeta${n > 1 ? 's' : ''} de esta hoja se pegan al final del proyecto que elijas, con sus referencias, medidas y notas. El proyecto queda abierto y guardado.</p>
+            <label style="display:block;font-size:12px;font-weight:bold;color:#445;margin-bottom:4px;">Cliente</label><select id="ah-cli" style="${sel}"></select>
+            <label style="display:block;font-size:12px;font-weight:bold;color:#445;margin:12px 0 4px;">Proyecto</label><select id="ah-obra" style="${sel}"></select>
+            <div id="ah-casa-w" style="display:none;"><label style="display:block;font-size:12px;font-weight:bold;color:#445;margin:12px 0 4px;">¿En qué casa van?</label><select id="ah-casa" style="${sel}"></select></div>
+            <div id="ah-prev" style="margin:14px 0;padding:10px 12px;background:#eef6ff;border:1px solid #cfe0f5;border-radius:8px;font-size:13.5px;color:#1e2a35;"></div>
+            <div style="display:flex;gap:9px;"><button id="ah-ok" style="flex:1;padding:12px;border:none;border-radius:9px;background:#f6b93b;color:#1a1a1a;font-weight:bold;font-size:15px;cursor:pointer;font-family:Arimo;">📎 Agregar</button><button id="ah-x" style="padding:12px 16px;border:1.5px solid #ddd;border-radius:9px;background:#fff;color:#666;font-weight:bold;cursor:pointer;font-family:Arimo;">Cancelar</button></div>
+        </div>`;
+        document.body.appendChild(ov);
+        const sc = ov.querySelector('#ah-cli'), so = ov.querySelector('#ah-obra'), sk = ov.querySelector('#ah-casa'), skw = ov.querySelector('#ah-casa-w'), prev = ov.querySelector('#ah-prev');
+        sc.innerHTML = '<option value="">— elige el cliente —</option>' + clientes.map(c => `<option value="${escAttr(c)}" ${c === cliIni ? 'selected' : ''}>${escHtml(c)} (${Object.keys(projects[c]).length})</option>`).join('');
+        const llenarObras = () => { const c = sc.value, obras = c ? Object.keys(projects[c]).sort((a, b) => a.localeCompare(b)) : []; so.innerHTML = '<option value="">— elige el proyecto —</option>' + obras.map(o => { const d = projects[c][o] || {}, m = Object.keys(d.cardsState || {}).length, nId = idProyDe(c, o); return `<option value="${escAttr(o)}" ${c === cliIni && o === obraIni ? 'selected' : ''}>${escHtml(o)} · ${m} tarjeta${m === 1 ? '' : 's'}${nId ? ' · ' + escHtml(nId) : ''}${(d.header || {}).fechaModificacion ? ' · ' + escHtml(d.header.fechaModificacion) : ''}</option>`; }).join(''); llenarCasas(); };
+        const llenarCasas = () => { const cs = sc.value && so.value ? casasDe(sc.value, so.value) : []; skw.style.display = cs.length ? '' : 'none'; sk.innerHTML = cs.map(u => `<option value="${escAttr(u)}">${escHtml(nombreCasa(u))}</option>`).join(''); previa(); };
+        const previa = () => { const c = sc.value, o = so.value; if (!c || !o) { prev.innerHTML = 'Elige el cliente y el proyecto.'; return; } const m = Object.keys((projects[c][o] || {}).cardsState || {}).length; prev.innerHTML = `Se agregarán <b>${n} tarjeta${n > 1 ? 's' : ''}</b> al final de <b>"${escHtml(o)}"</b> (${escHtml(c)}), que tiene ${m}. Quedará con <b>${m + n}</b>.${skw.style.display === 'none' ? '' : ` Irán a la casa <b>${escHtml(nombreCasa(sk.value))}</b>.`}`; };
+        sc.onchange = llenarObras; so.onchange = llenarCasas; sk.onchange = previa; llenarObras();
+        ov.querySelector('#ah-x').onclick = () => ov.remove(); ov.onclick = e => { if (e.target === ov) ov.remove(); };
+        ov.querySelector('#ah-ok').onclick = async () => { const c = sc.value, o = so.value; if (!c || !o) { alert('Elige el cliente y el proyecto.'); return; } const casa = skw.style.display === 'none' ? '' : sk.value; ov.remove(); await ejecutarAgregadoHoja(c, o, casa); };
+    };
     window.nuevaVersionProyecto = function () {
         const cliente = (document.getElementById('header-cliente').value || '').trim();
         const obra = (document.getElementById('header-obra').value || '').trim();

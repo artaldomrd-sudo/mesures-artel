@@ -2124,6 +2124,25 @@ la versión. `idProveedorUsadoPorOtro` no avisa de número repetido entre «Obra
 3 ítems fijados, 2 marcados → «Casa Aaron v2» con esos 2 (candados, referencias, medidas), original con 3, cambio en la v2 no toca el
 original, tercera copia propone v3.
 
+**«📎 Agregar esta hoja a un proyecto existente» (Dylan 2026-12-15: «si creo un dibujo en una hoja en blanco, después es muy difícil
+vincularlo a un cliente y un proyecto ya existentes»)**. Antes la ruta estaba rota: con un nombre que ya existía el autoguardado decía
+«ábrelo o cambia el nombre», «Abrir» pisaba la hoja y «Guardar» solo ofrecía «¿reemplazarlo?» (pisaba el proyecto). Ahora las tarjetas
+de la hoja se PEGAN al final del proyecto elegido y ese proyecto queda abierto y guardado (local + nube con versión). Piezas (bloque
+antes de `nuevaVersionProyecto`): `mezclarHojaEnProyecto(dest, hoja, casa)` (pura; ids nuevos desde el mayor del destino, `order` al
+final, `inputsData` con ref/ubicación/notas/selects, `casa` = la elegida si el destino tiene casas o se borra, quita `copiaDe`/`tanda`,
+completa ubicación/teléfono/notas del destino solo si estaban vacíos; verify.mjs `AGREGAR HOJA OK`), `ejecutarAgregadoHoja(cliKey,
+obra, casa)` (fija `openedProject*` ANTES de `finalizarGuardadoProyecto(..., silencioso)` para que no pregunte «¿reemplazarlo?»,
+`restoreData`, alert y scroll a la primera tarjeta agregada), `agregarHojaAProyecto(cliPre, obraPre, {directo})` (modal cliente →
+proyecto «· N tarjetas · PRY · fecha» → casa si el destino tiene casas, con la frase «Se agregarán N al final de … que tiene M»; con
+`directo` y sin casas agrega sin más preguntas) y `dialogoOpciones(titulo, texto, opciones)` (Promise, botones que dicen lo que pasa).
+Entradas: (1) el badge «⚠ Ya existe un proyecto con este nombre · toca aquí para agregarle estas tarjetas» (clic) y el banner rojo con
+el botón «📎 Agregar estas tarjetas a ese proyecto»; (2) `finalizarGuardadoProyecto` con nombre existente → diálogo Agregar
+(recomendado) · Reemplazar (confirm extra) · Cancelar; (3) «Más del proyecto» → «📎 Agregar esta hoja a un proyecto existente»; (4)
+`abrirProyectoDeCliente` y `loadProject` con una hoja dibujada sin proyecto (`hojaSinProyecto`) → `abrirConHojaPendiente`: Llevar ·
+Abrir y descartar · Cancelar (antes `loadProject` pisaba sin avisar y el aviso de «Abrir otro proyecto de este cliente» nunca saltaba
+porque miraba la clase `unsaved` y una hoja con tarjetas lleva `warn`). Probado en navegador con un proyecto de prueba: las 4
+entradas, 2 + 1 + 1 + 1 tarjetas, orden y tipos correctos, proyecto abierto y guardado.
+
 **Botón «☑ Seleccionar todos los ítems» en la pista `#sel-hint`** (Dylan 2026-11-20, «copiar todos los ítems en un solo click»):
 visible cuando hay tarjetas y nada marcado; llama `selTodos()` y la barra amarilla pasa a «N de N» con «Nueva versión con estos».
 
