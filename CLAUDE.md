@@ -1357,6 +1357,11 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   + 0.96 m² en otros elementos) · × 2 = 38.40 m²» bajo la línea «Muro de cortina:» siempre que haya alguna celda `mc`; la frase de obra
   del muro dice «…, 19.20 m², vista de afuera». Helper `m2(mm²)` → texto con 2 decimales. Probado en navegador (5 × 4 de 6000 × 3200,
   un módulo convertido en puerta, cantidad 2).
+  **Muros vacíos sin especificaciones en el resumen (Dylan 2026-12-15: «quita las especificaciones de los muros vacíos, eso no tiene
+  importancia»)**: en DETALLE POR ELEMENTO una celda `vacio` ya no pasa por `detRow`/`specList` (antes arrastraba medida y restos
+  como «mosq. sí» de una celda convertida): columna de una fila → línea gris «Columna N: muro (no se fabrica)»; fila dentro de una
+  columna apilada → «muro (no se fabrica)» gris; faja `vacio` sin sub-columnas → «Faja superior: muro (no se fabrica)». La frase de
+  obra, el dibujo y la perfilería no cambian.
 - **Encabezado del pop-up con la referencia** (2026-09-17, "ayudará a no equivocarse"): bajo
   "🧩 Fachada compuesta" va en amarillo `czRefUbiTxt(id)` ("Ref. F2 · Fachada frontal") o, si la
   tarjeta no tiene ref/ubicación, un aviso gris para escribirlas.
