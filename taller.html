@@ -172,6 +172,10 @@ const AJ_DEFAULT = {
   calidad: ['Medidas exteriores = hoja de montaje (±1 mm)', 'Escuadría: diagonales iguales', 'Uniones a 45° cerradas y selladas', 'Hojas corren / abren y cierran sin roce', 'Herrajes completos y firmes (cierre, manija, bisagras)', 'Felpas y gomas en todo el perímetro', 'Drenajes abiertos', 'Vidrio correcto, limpio, sin rayas ni astillas', 'Color sin rayones; película de protección puesta', 'Etiqueta del tipo puesta; empacado'],
 };
 let AJ = JSON.parse(JSON.stringify(AJ_DEFAULT));
+let ACCESO = [];   // correos que entran sin el rol `taller` (calculadores/taller.acceso); lo rellena el módulo
+let USUARIO_ADMIN = false;
+function setAcceso(txt) { ACCESO = String(txt || '').split(/[\s,;]+/).map(e => e.trim().toLowerCase()).filter(e => /@/.test(e)); }
+if (typeof window !== 'undefined') window.setAcceso = setAcceso;
 function aplicarAjustes(obj) { if (!obj || typeof obj !== 'object') return; const base = JSON.parse(JSON.stringify(AJ_DEFAULT)); ['barra', 'sanear', 'kerf45', 'kerf90', 'retalMin', 'vidrioTallerM2'].forEach(k => { if (obj[k] != null && !isNaN(parseFloat(obj[k]))) base[k] = parseFloat(obj[k]); }); if (obj.series) Object.keys(obj.series).forEach(s => { base.series[s] = Object.assign({}, base.series[s] || {}, obj.series[s]); if (base.series[s] && obj.series[s].perf) base.series[s].perf = Object.assign({}, (AJ_DEFAULT.series[s] || {}).perf || {}, obj.series[s].perf); }); if (Array.isArray(obj.calidad) && obj.calidad.length) base.calidad = obj.calidad.slice(); AJ = base; }
 const ETAPAS = ['Corte', 'Ensamble', 'Vidrio', 'Herrajes', 'Calidad', 'Listo'];
 const r1 = v => Math.round(v * 10) / 10;
@@ -477,6 +481,7 @@ function vAjustes() {
   ['E70', 'E100', 'E200', 'P92'].forEach(s => { if (!S_[s]) return; h += `<div class="card"><h3>Fórmulas · ${S_[s].nombre}</h3><div class="fila" style="gap:12px;margin-top:10px">${num(`series.${s}.hojaAlto`, 'Alto de hoja = H −')}${num(`series.${s}.hoja.2`, '2 hojas: A/2 +')}${num(`series.${s}.hoja.3`, '3 hojas: A/3 +')}${num(`series.${s}.hoja.4`, '4 hojas: A/4 +')}${num(`series.${s}.hoja.6`, '6 hojas: A/6 +')}${num(`series.${s}.vidrio`, 'Vidrio = hoja −')}</div><p class="mini" style="margin-top:8px">${esc(S_[s].confirmar || '')}</p></div>`; });
   h += `<div class="card"><h3>Fórmulas · Practicable P40</h3><div class="fila" style="gap:12px;margin-top:10px">${num('series.P40.hoja', 'Hoja = marco −')}${num('series.P40.junq', 'Junquillo = hoja −')}${num('series.P40.vidrio', 'Vidrio = hoja −')}${num('series.P40.fijoVidrio', 'Fijo: vidrio = marco −')}${num('series.P40.fijoJunq', 'Fijo: junquillo = marco −')}${num('series.P40.ptaV', 'Puerta: hoja vert. = H −')}${num('series.P40.ptaH', 'Puerta: hoja horiz. = A −')}${num('series.P40.zocalo', 'Zócalo = A −')}${num('series.P40.ptaVidrioW', 'Puerta: vidrio ancho = hoja −')}${num('series.P40.ptaVidrioH', 'Puerta: vidrio alto = hoja −')}</div><p class="mini" style="margin-top:8px">${esc(S_.P40.confirmar)}</p></div>`;
   h += `<div class="card"><h3>Perfiles por serie</h3><div class="scroll"><table><thead><tr><th>Serie</th><th>Sección</th><th>Código</th><th>Artículo</th><th>Papel</th><th class="n">Corte</th><th class="n">Barra</th></tr></thead><tbody>${Object.entries(S_).flatMap(([s, d]) => Object.entries(d.perf || {}).map(([k, p]) => `<tr><td>${s}</td><td>${svgSecc(p.cod)}</td><td><input type="text" value="${esc(p.cod)}" style="width:110px" onchange="setAj('series.${s}.perf.${k}.cod', this.value)"></td><td><input type="text" value="${esc(p.nom)}" style="width:220px" onchange="setAj('series.${s}.perf.${k}.nom', this.value)"></td><td class="mini">${k}</td><td class="n">${p.ang}°</td><td class="n">${p.barra || AJ.barra}</td></tr>`)).join('')}</tbody></table></div><p class="mini" style="margin-top:8px">Secciones = recortes de la hoja de Euroamerica (mismo material). Los códigos «E100-…», «E200-…» y «P92-…» son provisionales hasta tener la lista del proveedor; la hoja exterior de proyectada (PYP02) usa el dibujo de PYP04.</p></div>`;
+  if (USUARIO_ADMIN) h += `<div class="card"><h3>Quién entra al taller</h3><p class="ayuda" style="margin:6px 0 8px">Mientras el sistema arranca, entran solo estos correos (uno por línea) y quien tenga el rol «Taller propio» en Usuarios y roles (hoy nadie). Con la lista vacía entra cualquier administrador. Se guarda con «Guardar en la nube».</p><textarea style="width:100%;min-height:70px;border:1px solid var(--linea);border-radius:8px;padding:8px" placeholder="correo@ejemplo.com" onchange="setAcceso(this.value)">${esc(ACCESO.join('\n'))}</textarea></div>`;
   h += `<div class="card"><h3>Control de calidad (10 puntos)</h3><ol style="margin:8px 0 0 18px;padding:0;font-size:14px">${AJ.calidad.map((c, i) => `<li><input type="text" value="${esc(c)}" style="width:100%" onchange="AJ.calidad[${i}]=this.value"></li>`).join('')}</ol></div></div>`;
   return h;
 }
@@ -557,7 +562,6 @@ import { db, auth, googleProvider } from './ops/firebase-config.js';
 import { signInWithPopup, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js';
 import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
 const ses = document.getElementById('sesion');
-const ROLES_TALLER = ['taller', 'instalador', 'ayudante'];   // + admin. ALUCUFEL (fabrica / contratista) NO: aquí solo hay pedidos internos
 let unsub = null, usuario = null;
 async function entrar() { try { await signInWithPopup(auth, googleProvider); } catch (e) { if (e && e.code === 'auth/multi-factor-auth-required') { try { const m = await import('./ops/mfa.js'); await m.resolverMFASignIn(e); } catch (e2) { if (!/cancelado/.test(String(e2 && e2.message))) alert('No se pudo iniciar sesión: ' + (e2 && e2.message || e2)); } } else alert('No se pudo iniciar sesión: ' + (e && e.message || e)); } }
 window.tallerEntrar = entrar; window.tallerSalir = () => signOut(auth);
@@ -567,12 +571,17 @@ onAuthStateChanged(auth, async user => {
   usuario = null;
   if (!user) { pintarSesion('Sin sesión: solo pedidos a mano de este dispositivo', true); setPedidosNube([]); return; }
   let roles = []; try { const s = await getDoc(doc(db, 'usuarios', user.email)); const d = s.exists() ? s.data() : null; if (d && d.activo !== false) roles = Array.isArray(d.rol) ? d.rol : (d.rol ? [d.rol] : []); } catch (e) { console.warn('usuarios', e); }
-  const ok = roles.includes('admin') || roles.some(r => ROLES_TALLER.includes(r));
-  if (!ok) { pintarSesion(`${user.email}: sin acceso al taller (pide el rol «taller» en Usuarios y roles)`, false); usuario = { email: user.email, roles }; setPedidosNube([]); return; }
-  usuario = { email: user.email, roles, nombre: user.displayName || user.email };
+  // Acceso (Dylan 2026-12-15: «de momento solo yo, hasta que entre en funcionamiento, para no confundir a nadie»): rol `taller` (hoy sin
+  // nadie), o correo en la lista «Quién entra» (calculadores/taller.acceso, editable en ⚙️ Ajustes); un admin entra solo mientras esa lista
+  // esté vacía (así Dylan se apunta a sí mismo y los demás admins quedan fuera). La pestaña de Fábrica interna aplica la misma regla.
+  let aj = null; try { const a = await getDoc(doc(db, 'calculadores', 'taller')); if (a.exists()) aj = a.data(); } catch (e) { console.warn('ajustes', e); }
+  ACCESO = (aj && Array.isArray(aj.acceso)) ? aj.acceso.map(e => String(e).toLowerCase()) : [];
+  const em = String(user.email || '').toLowerCase();
+  const ok = roles.includes('taller') || ACCESO.includes(em) || (roles.includes('admin') && !ACCESO.length);
+  if (!ok) { pintarSesion(`${user.email}: sin acceso al taller (rol «taller» o lista «Quién entra» de los ajustes)`, false); usuario = { email: user.email, roles }; setPedidosNube([]); return; }
+  usuario = { email: user.email, roles, nombre: user.displayName || user.email, admin: roles.includes('admin') }; USUARIO_ADMIN = usuario.admin;
   pintarSesion(`${usuario.nombre}`, false);
-  // Ajustes compartidos
-  try { const a = await getDoc(doc(db, 'calculadores', 'taller')); if (a.exists()) { aplicarAjustes(a.data()); render(); } } catch (e) { console.warn('ajustes', e); }
+  if (aj) { aplicarAjustes(aj); render(); }
   // Pedidos de fábrica interna que todavía no se entregaron (los completados salen del taller)
   const q = query(collection(db, 'orders'), where('destino', '==', 'interno'), where('status', 'in', ['pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar']));
   unsub = onSnapshot(q, snap => {
@@ -588,7 +597,7 @@ persistir = (p, path, val) => {
   const upd = {}; upd['taller.' + path.split('.')[0] + '.' + path.split('.').slice(1).join('_').replace(/[#/\[\]*~]/g, '_')] = val === null ? false : val;
   updateDoc(doc(db, 'orders', p.id), { ...upd, 'taller.ultimo': { por: usuario ? usuario.email : '', fechaISO: new Date().toISOString(), que: path, val: val === null ? false : val } }).catch(e => { console.error('taller', e); alert('No se pudo guardar en la nube: ' + (e.code || e.message) + '. El cambio se ve aquí pero no en las otras pantallas.'); });
 };
-guardarAjustes = async () => { try { localStorage.setItem('artal_taller_ajustes', JSON.stringify(AJ)); } catch (e) { } if (!usuario) return { ok: false, motivo: 'sin sesión' }; try { await setDoc(doc(db, 'calculadores', 'taller'), { ...JSON.parse(JSON.stringify(AJ)), actualizado: new Date().toISOString(), por: usuario.email }); return { ok: true }; } catch (e) { return { ok: false, motivo: e.code || e.message }; } };
+guardarAjustes = async () => { try { localStorage.setItem('artal_taller_ajustes', JSON.stringify(AJ)); } catch (e) { } if (!usuario) return { ok: false, motivo: 'sin sesión' }; try { await setDoc(doc(db, 'calculadores', 'taller'), { ...JSON.parse(JSON.stringify(AJ)), acceso: ACCESO, actualizado: new Date().toISOString(), por: usuario.email }); return { ok: true }; } catch (e) { return { ok: false, motivo: e.code || e.message }; } };
 </script>
 </body>
 </html>

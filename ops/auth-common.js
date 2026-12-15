@@ -278,7 +278,8 @@ export function homePorRol(roles) {
   if (roles.includes('chofer')) return 'chofer.html';
   if (roles.includes('contratista') || roles.includes('fabrica')) return 'alucufel/index.html';
   if (roles.includes('cotizaciones')) return 'cotizaciones.html';
-  if (roles.includes('dotacion')) return 'rrhh-dotacion.html';   // solo dotación (uniformes/EPP): su página es su inicio
+  if (roles.includes('dotacion')) return 'rrhh-dotacion.html';
+  if (roles.includes('taller')) return '../taller.html';   // taller propio (cortes y etapas): página en la raíz, como el cuaderno   // solo dotación (uniformes/EPP): su página es su inicio
   // (auditoría 2026-11-12) comunicaciones y capacitador SOLOS caían en index.html (solo admin) → «Sin autorización» sin salida.
   if (roles.includes('comunicaciones')) return 'mensajes.html';
   if (roles.includes('capacitador')) return 'academia.html';

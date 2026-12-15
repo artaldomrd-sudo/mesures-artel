@@ -31,6 +31,9 @@ export const PAGINAS = [
     { id: "calendario.html", titulo: "Calendario", grupo: "operaciones", roles: [], desc: "Calendario de gerencia: citas y recordatorios por persona (Anny, Dylan, Sara Inés), con etapas, recurrencia y push; pestaña «Programa de instalación» con la semana del equipo de obra." },
     { id: "compras.html", titulo: "Compra Directa", grupo: "operaciones", roles: [], desc: "Compra Directa: artículos que se compran hechos a un proveedor y van directo a transporte/instalación con su orden de compra en PDF." },
     { id: "etiquetas.html", titulo: "Etiquetas de fábrica", grupo: "operaciones", roles: ["fabrica"], desc: "Impresión de etiquetas de fábrica por pedido/ítem para marcar las piezas." },
+    // (2026-12-15) `taller.html` (Taller · cortes y etapas) vive en la RAÍZ como el cuaderno: no entra en este catálogo (idDeHref solo
+    // reconoce rutas bajo /ops/); su acceso lo decide la propia página: rol `taller`, o la lista «Quién entra» de calculadores/taller (admin
+    // entra solo mientras esa lista está vacía). La pestaña de Fábrica interna aplica la misma regla.
     { id: "fabrica-interna.html", titulo: "Fábrica Interna", grupo: "operaciones", roles: [], desc: "Tablero de fabricación del taller propio de ARTAL (pedidos con destino interno): pendiente, en fábrica, listo, completado." },
     { id: "historial.html", titulo: "Historial", grupo: "operaciones", roles: [], desc: "Todos los pedidos por estado y carpetas Cliente → Obra → Documentos; cambiar estados, asignar chofer/instalador, ver fichas y PDFs." },
     { id: "instalacion.html", titulo: "Instalación", grupo: "operaciones", roles: ["instalador", "ayudante"], desc: "Pantalla del equipo de instalación: agenda día a día, obras asignadas, avance por ítem, fotos, conversación con gerencia y cierre con biometría." },

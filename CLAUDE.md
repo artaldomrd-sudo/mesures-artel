@@ -2431,6 +2431,14 @@ Dylan: «puedes utilizar las mismas formas de perfiles que Euroamerica, es el mi
   `itemsListosFabrica` del pedido (hoy la fábrica interna los marca en su tablero) y la pestaña de acceso en
   `ops/fabrica-interna.html` + rol `taller` (área sistema). Regla de `orders`: `obra()` puede escribir `taller.*` (no está en
   `protegidosObra()`); si se crea el rol `taller` hay que sumarlo a `obra()` en `firestore.rules`.
+- **Acceso (Dylan 2026-12-15: «crea el rol taller pero de momento nadie dentro; solo Dylan tiene acceso hasta que entre en funcionamiento»)**:
+  rol **`taller`** («Taller propio (cortes y etapas)» en `ops/usuarios.html`; `homePorRol` → `../taller.html`; en `firestore.rules`
+  `taller()` solo puede actualizar `orders` tocando ÚNICAMENTE el campo `taller` y lee lo general como `miembro()`; no escribe
+  `calculadores`), o correo en la lista **«Quién entra al taller»** (`calculadores/taller.acceso`, tarjeta de ⚙️ Ajustes visible solo
+  para admin, se guarda con «Guardar en la nube»); **un admin entra solo mientras esa lista está vacía** → Dylan se apunta y los demás
+  admins quedan fuera. La pestaña amarilla «🪚 Taller · cortes y etapas» de `ops/fabrica-interna.html` (`#btn-taller`, hecha desde la
+  sesión del cuaderno con permiso) aplica la misma regla con un `getDoc` de ese documento. `taller.html` no está en `PAGINAS`
+  (`idDeHref` solo reconoce rutas bajo `/ops/`); nota en `ops/paginas.js`. Banco `herramientas/probar-reglas.py`: 173/173.
 - **Pedido a mano** (`#nuevo`): una fila por tipo (cor2/3/4, abisagrada 1/2, OB, proyectada, puerta 1/2, fijo P40), serie, A × H,
   cantidad, vidrio, mosquitera → `ordenDeNuevo` arma un `appJSON` mínimo y pasa por el mismo `tiposDeOrden`.
 - `verify.mjs` (`TALLER OK`): sintaxis de los dos scripts, fórmula E70 2435 × 2100 (1206.5 × 2030, vidrio 1104.5 × 1928), P40 790 ×
