@@ -5125,7 +5125,8 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   fecha). **Por día**: tarjeta por obra (hora o «sin hora», cliente — obra, tipo, estado, Nº PRY, equipo con chips, misiones pendientes,
   material por pedido con `partes.js` (`entregaCompleta`/`estadoEntrega`/`fabsDe`: ✓ en la obra · en fábrica + salida estimada · listo
   para cargar · en ruta · lo trae e instala X · compra directa) y avisos que salen solos: sin equipo (rojo), material que sale de fábrica
-  ese día o después, la misma persona en 3 obras, la misma persona ya ocupada antes ese día). **Por persona**: cuadrícula persona × día
+  ese día o después, y choque de horario SOLO si se pisan: la misma persona en otra obra a la MISMA hora, o una de las dos sin hora;
+  dos obras el mismo día a horas distintas no avisan y el aviso es una afirmación, no una pregunta (Dylan 2026-12-15 con captura)). **Por persona**: cuadrícula persona × día
   + fila «Sin equipo»; **arrastrar** (Pointer Events, ratón e iPad; `touch-action:none` en la celda, umbral 8 px, fantasma `.pg-ghost`,
   `td.drop`): a otro día = mover conservando la hora; a otra fila = pasar la obra de una persona a otra (confirm; a «Sin equipo» = quitarla);
   toque corto abre la obra en Instalación. **Abiertas sin fecha** (`details#pg-sinfecha`: sin fecha, `enPausa` o `porAgendar`; material

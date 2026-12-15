@@ -4,7 +4,7 @@
 //
 // Qué muestra: los trabajos ABIERTOS de `instalaciones` con fecha en la semana (lun–sáb, dom solo si hay algo), por día o en una
 // cuadrícula por persona; misiones pendientes, dónde está el material de sus pedidos y avisos que salen solos (sin equipo, material
-// que sale de fábrica el mismo día, la misma persona en 3 obras, la misma persona ya ocupada antes ese día). Abajo, las abiertas sin
+// que sale de fábrica el mismo día, la misma persona en dos obras a la misma hora o con una sin hora). Abajo, las abiertas sin
 // fecha / en pausa, con «Agendar». Escribe EXACTAMENTE lo mismo que Instalación: «📅 Mover» = `reprogramarJob` (fecha, fechaFin
 // null, modoFecha 'unica', avisos rearmados, enPausa false, porAgendar false), «👷 Asignar» = `asignados` + instaladorEmail/Nombre
 // («Lo tomo yo»), y deja movimiento en `movimientosInstalaciones`. Arrastrar una celda de la cuadrícula a otro día = Mover; a otra
@@ -255,10 +255,25 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         const avisos = [];
         if (!asg.length) avisos.push(['', '⚠ Agendado sin equipo. Nadie lo verá en Mi día hasta que se asigne.']);
         if (matSaleElMismoDia(j, f)) avisos.push(['warn', '⚠ El material sale de fábrica ese día o después: Transportes tiene que recogerlo antes, o la fecha no se cumple.']);
+        /* Solo cuando los horarios se PISAN (misma hora, o una de las dos sin hora: no se puede saber). Dos obras el mismo día
+           a horas distintas es lo normal y no avisa (Dylan 2026-12-15). Las personas con el mismo choque van en un solo aviso. */
+        const choques = new Map();
         asg.forEach(a => {
             const otros = (porPersonaDia[a.email.toLowerCase() + '|' + ymd(f)] || []).filter(x => x.id !== j.id);
-            if (otros.length >= 2) avisos.push(['warn', `⚠ ${E(nombreCorto(a))} tiene ${otros.length + 1} obras ese día. ¿Es realista?`]);
-            else { const antes = otros.filter(x => fechaDe(x) <= f && !sinHora(fechaDe(x))); if (antes.length && !sinHora(f)) avisos.push(['warn', `⚠ ${E(nombreCorto(a))} ya está en ${E(lugar(antes[0]))} a las ${horaTxt(fechaDe(antes[0]))} ese día. ¿Va después o lo toma otro?`]); }
+            otros.forEach(x => {
+                const fx = fechaDe(x); const mismaHora = !sinHora(f) && !sinHora(fx) && fx.getTime() === f.getTime();
+                const sinSaber = sinHora(f) || sinHora(fx);
+                if (!mismaHora && !sinSaber) return;
+                const k = x.id + '|' + (mismaHora ? 'h' : 's');
+                if (!choques.has(k)) choques.set(k, { x, mismaHora, nombres: [] });
+                choques.get(k).nombres.push(nombreCorto(a));
+            });
+        });
+        choques.forEach(({ x, mismaHora, nombres }) => {
+            const quien = nombres.length > 1 ? nombres.slice(0, -1).join(', ') + ' y ' + nombres[nombres.length - 1] : nombres[0];
+            avisos.push(['warn', mismaHora
+                ? `⚠ ${E(quien)} también ${nombres.length > 1 ? 'están' : 'está'} en ${E(lugar(x))} a la misma hora (${horaTxt(f)}).`
+                : `⚠ ${E(quien)} también ${nombres.length > 1 ? 'tienen' : 'tiene'} ${E(lugar(x))} ese día y ${sinHora(f) ? 'esta obra' : 'esa'} no tiene hora: pon la hora para ver si se pisan.`]);
         });
         const pry = idsProyectoObra(getOrders ? getOrders() : [], { cliente: j.cliente, obra: j.obra, ids: [j.orderId, j.pedidoReferenciaId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])] });
         const ab = abiertos[j.id];
