@@ -1363,6 +1363,12 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   `fus` de un muro fusionado → nada, `esHuecoDeMuro`); `muroM2Real` NO cuenta los muros en «Superficie» (la captura sumaba un muro
   de 1590 × 4098 como «otros elementos»); `gridFraseObra` no nombra los muros (ni como parte, ni como banda, ni como faja). El dibujo
   y la perfilería no cambian. Probado en navegador con la réplica de la captura (muro fusionado en 2 columnas) y con muro suelto + faja.
+  **Resumen del muro de cortina SIN módulo por módulo (Dylan 2026-12-15: «aunque se cree por módulos no es correcto que el detalle
+  sea módulo por módulo»)**: con alguna celda `mc` (`esMuroCortina`), DETALLE POR ELEMENTO imprime UNA línea «Módulos de vidrio: 8
+  (7.54 m²) · templado 3/8" (10mm)» con las medidas agrupadas («4 de 780 × 1366 mm · 2 de 795 × 1040 mm…», `anchoDe` suma el span) y
+  debajo «ELEMENTOS INTEGRADOS EN EL MURO CORTINA» solo con las celdas que no son `mc`/`vacio`/`fus` (medida + «columnas 1–2, fila 4» +
+  `specList`); las fajas siguen con `fajaLine`. La línea «Muro de cortina: 4 × 4 módulos (788 × 1285 mm al generar) · Perfil…» se
+  acortó. Las fachadas sin `mc` siguen listando columna por columna.
 - **Encabezado del pop-up con la referencia** (2026-09-17, "ayudará a no equivocarse"): bajo
   "🧩 Fachada compuesta" va en amarillo `czRefUbiTxt(id)` ("Ref. F2 · Fachada frontal") o, si la
   tarjeta no tiene ref/ubicación, un aviso gris para escribirlas.

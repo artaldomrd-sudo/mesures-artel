@@ -932,7 +932,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 13:00</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 13:12</div>
         </div>
     </div>
 
@@ -3337,7 +3337,21 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 : detRow(`${nomC(f.celda)} ${pos}`, `ancho completo × ${f.h} mm alto`, specList(f.celda, { ...f, w: totalW }));
             let filas = '';
             if (fa) filas += fajaLine(fa, 'superior' + rangoTxt(infoFa));
-            cols.forEach((c, ci) => {
+            // Muro de cortina (Dylan 2026-12-15: «aunque se cree por módulos no es correcto que el detalle sea módulo por módulo»):
+            // los módulos `mc` se resumen en UNA línea agrupada por medida (n × ancho × alto) con su vidrio; debajo, solo los
+            // elementos integrados (puerta, corredera, ventana…) con su medida y su posición (columna / fila).
+            const esMuroCortina = cols.some(c => (c.rows || []).some(r => r.celda === 'mc'));
+            const anchoDe = (ci, r) => r.span > 1 ? cols.slice(ci, ci + r.span).reduce((a, cc) => a + (parseInt(cc.w) || 0), 0) + (gridEntreSuma(state) ? (r.span - 1) * gridTuboG(state.tubos) : 0) : (parseInt(cols[ci].w) || 0);
+            if (esMuroCortina) {
+                const g = {}, vids = new Set(); let nMod = 0, areaMod = 0;
+                cols.forEach((c, ci) => (c.rows || []).forEach(r => { if (r.celda !== 'mc') return; const w = anchoDe(ci, r), h = parseInt(r.h) || 0; const k = w + 'x' + h; (g[k] = g[k] || { w, h, n: 0 }).n++; nMod++; areaMod += w * h; const ev = r.vidrio || state.vidrio || '', ee = r.espesor || state.espesor; vids.add(ev ? ((({ templado: 'templado', laminado: 'laminado', louvers: 'láminas de louver', tubos2040: 'ventilación tubos 20x40', sin: 'sin vidrio' })[ev] || ev) + ((ev === 'templado' || ev === 'laminado') && ee ? ' ' + espesorLabel(ee) : '')) : '<span style="color:#c0392b;">vidrio sin especificar</span>'); }));
+                const medidas = Object.values(g).sort((a, b) => b.n - a.n || b.w * b.h - a.w * a.h).map(x => `<b>${x.n}</b> de ${x.w} × ${x.h} mm`).join(' · ');
+                filas += `<div style="margin:3px 0;"><b>Módulos de vidrio:</b> ${nMod} (${m2(areaMod)} m²) &nbsp;·&nbsp; ${[...vids].join(' / ')}<div style="color:#666; padding-left:12px; font-size:12px;">${medidas}</div></div>`;
+                const integrados = [];
+                cols.forEach((c, ci) => (c.rows || []).forEach((r, ri) => { if (r.celda === 'mc' || r.celda === 'fus' || r.celda === 'vacio') return; const w = anchoDe(ci, r); const pos = (r.span > 1 ? `columnas ${ci + 1}–${ci + r.span}` : `columna ${ci + 1}`) + ((c.rows || []).length > 1 ? `, fila ${ri + 1}` : ''); integrados.push(detRow(nomC(r.celda), `${w} × ${r.h} mm` + penetracionCelda(r), [pos, ...specList(r.celda, { ...r, w })])); }));
+                if (integrados.length) filas += `<div style="color:#888; font-size:11px; letter-spacing:.5px; margin:6px 0 2px;">ELEMENTOS INTEGRADOS EN EL MURO CORTINA</div>` + integrados.join('');
+            }
+            else cols.forEach((c, ci) => {
                 const rows = c.rows || [];
                 // Módulo fusionado a lo ancho: ancho = suma de sus columnas (+ tubo en modo suma); el hueco 'fus' no se lista.
                 const wDe = r => r.span > 1 ? cols.slice(ci, ci + r.span).reduce((a, cc) => a + (parseInt(cc.w) || 0), 0) + (gridEntreSuma(state) ? (r.span - 1) * gridTuboG(state.tubos) : 0) : (parseInt(c.w) || 0);
@@ -3418,7 +3432,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                     <strong>${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? 'FACHADA MURO CORTINA' : 'FACHADA COMPUESTA'}</strong> &nbsp;·&nbsp; Cant: ${state.cantidad || 1}
                     <div style="margin-top:3px;">Ancho total <b style="color:#e74c3c;">${totalW} mm</b> &nbsp;·&nbsp; Alto total <b style="color:#e74c3c;">${totalH} mm</b>${state.vistaGrid === 'adentro' ? ' &nbsp;·&nbsp; <b>Dibujo visto de ADENTRO</b> (las columnas y los lados de abajo se describen vistos de afuera)' : ''}</div>
                     ${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? '' : `<div style="color:#2c3742; font-size:12.5px; margin-top:3px;">${escHtml(gridFraseObra(state))}</div>`}
-                    ${state.muro && state.muro.nc && cols.length === state.muro.nc ? `<div style="margin-top:2px;"><b>Muro de cortina:</b> ${state.muro.nc} × ${state.muro.nr} módulos de <b>${Math.round(state.muro.w / state.muro.nc)} × ${Math.round(state.muro.h / state.muro.nr)} mm</b> (${state.muro.nc * state.muro.nr} módulos; las columnas y filas editadas conservan su medida)${state.muro.perfV || state.muro.perfH ? ` · <b>Perfil de muro cortina:</b> vertical ${state.muro.perfV || '4'}" · horizontal ${state.muro.perfH || '4'}"` : ''}</div>` : ''}
+                    ${state.muro && state.muro.nc && cols.length === state.muro.nc ? `<div style="margin-top:2px;"><b>Muro de cortina:</b> ${state.muro.nc} × ${state.muro.nr} módulos (${Math.round(state.muro.w / state.muro.nc)} × ${Math.round(state.muro.h / state.muro.nr)} mm al generar)${state.muro.perfV || state.muro.perfH ? ` · <b>Perfil de muro cortina:</b> vertical ${state.muro.perfV || '4'}" · horizontal ${state.muro.perfH || '4'}"` : ''}</div>` : ''}
                     ${cols.some(c => (c.rows || []).some(r => r.celda === 'mc')) ? `<div style="margin-top:2px;">${muroM2Real(state).txt}</div>` : ''}
                     ${(() => {
                         const lado = (cols.length >= 2 && (state.esquinaLado === 'izq' || state.esquinaLado === 'der')) ? state.esquinaLado : '';
