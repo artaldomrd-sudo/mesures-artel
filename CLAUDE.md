@@ -1350,6 +1350,13 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   la fachada no es muro cortina); el hueco muestra "↤ Fila N: fusionada con la columna M". `gridSetRowH` del maestro
   arrastra el alto de sus huecos; `gridDelCol`/`gridDelRow` separan antes de borrar (`gridSepararEn`). `verify.mjs`:
   muro `mc` 5 × 4 con corredera de 2 módulos y puerta de 2 filas, tubos en modo suma, y con faja superior (RENDER OK: 280).
+  **m² del muro de cortina (Dylan 2026-12-15, «agrégame un cálculo de cantidad de m² cuando se construye un muro de cortina»; hecho
+  directo, sin maqueta)**: `muroM2Txt(w, h, nc, nr)` añade a la línea en vivo del generador «· Superficie total 19.20 m² (0.96 m² por
+  módulo)» (al abrir y en `gridSetMuro`); `muroM2Real(st)` mide la grilla REAL (módulos `mc` = muro cortina, el resto «otros
+  elementos», `span` incluido, `fus` no cuenta) y el resumen/PDF imprime «Superficie: 19.20 m² (18.24 m² en 19 módulos de muro cortina
+  + 0.96 m² en otros elementos) · × 2 = 38.40 m²» bajo la línea «Muro de cortina:» siempre que haya alguna celda `mc`; la frase de obra
+  del muro dice «…, 19.20 m², vista de afuera». Helper `m2(mm²)` → texto con 2 decimales. Probado en navegador (5 × 4 de 6000 × 3200,
+  un módulo convertido en puerta, cantidad 2).
 - **Encabezado del pop-up con la referencia** (2026-09-17, "ayudará a no equivocarse"): bajo
   "🧩 Fachada compuesta" va en amarillo `czRefUbiTxt(id)` ("Ref. F2 · Fachada frontal") o, si la
   tarjeta no tiene ref/ubicación, un aviso gris para escribirlas.
