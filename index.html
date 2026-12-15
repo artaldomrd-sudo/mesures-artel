@@ -935,7 +935,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 16:24</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 16:40</div>
         </div>
     </div>
 
@@ -12258,7 +12258,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
             <div class="fed-row"><b>2 · Columnas</b><input type="text" class="fed-in mc-in" value="${rep.cols.join(' ')}" onchange="mcRepartoTxt(${id}, 'cols', this.value)" title="Anchos de las columnas, de izquierda a derecha, en mm"> <small>o</small> <input type="number" class="fed-in mc-n" value="${rep.cols.length}" min="1" max="30" id="mc-nc-${id}"> ${fedChip(false, `mcIgualesUI(${id}, 'cols', document.getElementById('mc-nc-${id}').value)`, 'iguales')}</div>
             <div class="fed-row"><b>&nbsp;&nbsp;&nbsp;&nbsp;Filas</b><input type="text" class="fed-in mc-in" value="${rep.rows.join(' ')}" onchange="mcRepartoTxt(${id}, 'rows', this.value)" title="Altos de las filas, de arriba abajo, en mm"> <small>o</small> <input type="number" class="fed-in mc-n" value="${rep.rows.length}" min="1" max="20" id="mc-nr-${id}"> ${fedChip(false, `mcIgualesUI(${id}, 'rows', document.getElementById('mc-nr-${id}').value)`, 'iguales')}</div>
             <div class="fed-nota">${rep.cols.length} columnas × ${rep.rows.length} filas · ${nMc} módulos de vidrio${nEl ? ' · ' + nEl + ' elemento' + (nEl > 1 ? 's' : '') : ''} · ${m2(sumC * sumR)} m² · módulo tipo ${Math.round(sumC / rep.cols.length)} × ${Math.round(sumR / rep.rows.length)} mm</div>
-            ${(() => { const mp = muroPerfiles(st); return mp ? `<div class="fed-nota">Perfil ${mp.vert.perf} / ${mp.hor.perf}: ${mp.vert.n} verticales (${mp.vert.ml.toFixed(1)} ml) + ${mp.hor.n} horizontales (${mp.hor.ml.toFixed(1)} ml) → <b>${mp.barras} barras</b> de 6.40 de perfil, ${mp.barras} tapas y ${mp.barras} embellecedores</div>` : ''; })()}
+            ${(() => { const mp = muroPerfiles(st); return mp ? `<div class="fed-nota">Perfil ${mp.vert.perf} / ${mp.hor.perf}: ${mp.vert.n} verticales (${mp.vert.ml.toFixed(1)} ml) + ${mp.hor.n} horizontales (${mp.hor.ml.toFixed(1)} ml) → <b>${mp.barras} barras</b> de 6.40 de perfil, ${mp.barras} tapas y ${mp.barras} embellecedores (suelo y plafón enteros; montantes y travesaños intermedios entre ellos)</div>` : ''; })()}
             <div class="fed-hint"><b>3 · Toca un módulo</b> del dibujo para poner una puerta, corredera, ventana… o taparlo con muro. Para un elemento que ocupe varios módulos: toca el primero, «hasta otro módulo» y toca el último. ${fedChip(false, `fedMuroSalir(${id})`, '⟲ Fachada normal')}</div>
         </div>`;
         h += `<div class="fed-sheet" id="fed-sheet-${id}">${fedSheetHtml(id, st, FED_SEL[id] || {})}</div>`;
@@ -12552,12 +12552,16 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     //  · VERTICALES (montantes): hay perfil en cada línea entre dos columnas (y en los dos bordes) donde a un lado y otro NO está el mismo
     //    módulo; los tramos seguidos de una misma línea forman UNA pieza (el montante corre de arriba abajo; se corta donde lo cruza un
     //    módulo fusionado o un muro). Largo = suma de los altos de fila.
-    //  · HORIZONTALES (travesaños): perfil en cada línea entre dos filas (y arriba / abajo) donde arriba y abajo no está el mismo módulo;
-    //    van ENTRE verticales: una pieza por tramo entre dos montantes (si a la izquierda de una celda hay montante en esa línea, el
-    //    travesaño se corta ahí). Largo = suma de anchos de columna.
+    //  · HORIZONTALES (travesaños): perfil en cada línea entre dos filas (y arriba / abajo) donde arriba y abajo no está el mismo módulo.
+    //    REGLA DE DYLAN (2026-12-15, «no es una verdad absoluta, según el caso se fabrica de una u otra manera»): el de SUELO y el de PLAFÓN
+    //    toman TODO el ancho (una pieza continua por tramo de muro) y los montantes vienen entre los dos (al cortar: montante = alto − 90 mm);
+    //    los travesaños INTERMEDIOS van entre montantes: una pieza por tramo entre dos montantes (al cortar: ancho − 90 mm).
+    //  · Los largos se cuentan NOMINALES (sin los 90 mm): lo que importa es la cantidad exacta de barras; los descuentos se aplican al
+    //    cortar (`MC_DESC_MM`, guardado para la herramienta de muros cortina del Taller).
     //  · Una pieza más larga que la barra se parte en tramos de 6400 + resto (empalme). Barras: las piezas se acomodan en barras de 6.40 m
-    //    (mejor ajuste, sin descontar viruta ni sanear: supuesto). Tapa y embellecedor = los mismos largos → las mismas barras cada uno.
+    //    (mejor ajuste, sin descontar viruta ni sanear). Tapa y embellecedor = los mismos largos → las mismas barras cada uno.
     const MC_BARRA_MM = 6400;
+    const MC_DESC_MM = { montante: 90, travesano: 90 };   // descuentos al cortar: montante entre suelo y plafón; travesaño intermedio entre montantes
     function muroMapa(st) {
         const rep = mcReparto(st), nc = rep.cols.length, nr = rep.rows.length, mod = rep.cols.map(() => Array(nr).fill(null));
         (st.cols || []).forEach((c, ci) => { let b = 0; (c.rows || []).forEach(r => { const n = r._rb || 1; const key = r.celda === 'vacio' ? null : (r.celda === 'fus' ? `${r.de}:${b}` : `${ci}:${b}`); for (let k = b; k < b + n && k < nr; k++) mod[ci][k] = key; b += n; }); });
@@ -12570,12 +12574,12 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const vert = [], hor = [];
         for (let k = 0; k <= nc; k++) { let L = 0; for (let b = 0; b < nr; b++) { const iz = k > 0 ? mod[k - 1][b] : null, de = k < nc ? mod[k][b] : null; const hay = (iz || de) && iz !== de; if (hay) L += rep.rows[b]; else if (L) { vert.push(L); L = 0; } } if (L) vert.push(L); }
         const vertEn = (k, b) => { if (b < 0 || b >= nr) return false; const iz = k > 0 ? mod[k - 1][b] : null, de = k < nc ? mod[k][b] : null; return !!((iz || de) && iz !== de); };
-        for (let j = 0; j <= nr; j++) { let L = 0; for (let c = 0; c < nc; c++) { const ar = j > 0 ? mod[c][j - 1] : null, ab = j < nr ? mod[c][j] : null; const hay = (ar || ab) && ar !== ab; const corta = vertEn(c, j - 1) || vertEn(c, j); if (hay) { if (corta && L) { hor.push(L); L = 0; } L += rep.cols[c]; } else if (L) { hor.push(L); L = 0; } } if (L) hor.push(L); }
+        for (let j = 0; j <= nr; j++) { const perimetro = j === 0 || j === nr; let L = 0; for (let c = 0; c < nc; c++) { const ar = j > 0 ? mod[c][j - 1] : null, ab = j < nr ? mod[c][j] : null; const hay = (ar || ab) && ar !== ab; const corta = !perimetro && (vertEn(c, j - 1) || vertEn(c, j)); if (hay) { if (corta && L) { hor.push(L); L = 0; } L += rep.cols[c]; } else if (L) { hor.push(L); L = 0; } } if (L) hor.push(L); }
         const partir = arr => { const out = [], emp = []; arr.forEach(L => { if (L <= MC_BARRA_MM) out.push(L); else { emp.push(L); let r = L; while (r > MC_BARRA_MM) { out.push(MC_BARRA_MM); r -= MC_BARRA_MM; } if (r > 0) out.push(r); } }); return { piezas: out, empalmes: emp }; };
         const grupo = (arr, perf) => { const p = partir(arr); const ml = arr.reduce((a, b) => a + b, 0) / 1000; const g = {}; arr.forEach(L => { g[L] = (g[L] || 0) + 1; }); return { perf, n: arr.length, ml: Math.round(ml * 100) / 100, barras: muroBarras(p.piezas), empalmes: p.empalmes.length, largos: Object.entries(g).sort((a, b) => b[0] - a[0]).map(([L, n]) => `${n} × ${L}`).join(' · ') }; };
         const m = st.muro || {}, v = grupo(vert, (m.perfV || '4') + '"'), h = grupo(hor, (m.perfH || '4') + '"');
         const cant = Math.max(1, parseInt(st.cantidad) || 1), barras = v.barras + h.barras;
-        const txt = `<b>Perfilería del muro cortina</b> (barras de 6.40 m; tapa y embellecedor acompañan a cada perfil): verticales ${v.perf}: ${v.n} piezas (${v.largos}) = ${v.ml.toFixed(2)} ml → <b>${v.barras} barras</b>${v.empalmes ? ` (${v.empalmes} con empalme)` : ''} · horizontales ${h.perf}: ${h.n} piezas (${h.largos}) = ${h.ml.toFixed(2)} ml → <b>${h.barras} barras</b>${h.empalmes ? ` (${h.empalmes} con empalme)` : ''} · <b>Total: ${barras} perfiles + ${barras} tapas + ${barras} embellecedores</b>${cant > 1 ? ` · × ${cant} = ${barras * cant} de cada uno` : ''}`;
+        const txt = `<b>Perfilería del muro cortina</b> (barras de 6.40 m, largos nominales; suelo y plafón enteros, montantes entre los dos (−${MC_DESC_MM.montante} mm al cortar), travesaños intermedios entre montantes (−${MC_DESC_MM.travesano} mm); tapa y embellecedor acompañan a cada perfil): verticales ${v.perf}: ${v.n} piezas (${v.largos}) = ${v.ml.toFixed(2)} ml → <b>${v.barras} barras</b>${v.empalmes ? ` (${v.empalmes} con empalme)` : ''} · horizontales ${h.perf}: ${h.n} piezas (${h.largos}) = ${h.ml.toFixed(2)} ml → <b>${h.barras} barras</b>${h.empalmes ? ` (${h.empalmes} con empalme)` : ''} · <b>Total: ${barras} perfiles + ${barras} tapas + ${barras} embellecedores</b>${cant > 1 ? ` · × ${cant} = ${barras * cant} de cada uno` : ''}`;
         return { vert: v, hor: h, barras, tapas: barras, embellecedores: barras, cant, txt };
     }
     function muroM2Real(st) {

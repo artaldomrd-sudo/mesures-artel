@@ -1373,15 +1373,18 @@ Todo vive en el `<script>` clásico, bloque "FACHADA POR GRILLA (2D)" (~línea 5
   1 perfil lleva una tapa y un embellecedor; haz un cálculo según tu lógica y lo verifico»)**: `muroPerfiles(st)` (junto a `muroM2Real`;
   solo con celdas `mc`) arma el mapa de módulos sobre la grilla BASE (`muroMapa`: `mcReparto` + `_rb`/`span`/`fus`; `vacio` = nada) y
   cuenta **verticales** (montantes: una pieza por tramo continuo de cada línea entre columnas y en los bordes donde a ambos lados no está
-  el mismo módulo; se cortan donde cruza un módulo fusionado o un muro) y **horizontales** (travesaños: por línea entre filas y arriba /
-  abajo, una pieza por tramo ENTRE montantes); piezas > 6400 se parten (empalme); `muroBarras` = mejor ajuste en barras de 6.40 **sin
+  el mismo módulo; se cortan donde cruza un módulo fusionado o un muro) y **horizontales**: **regla de Dylan (2026-12-15, «no es una
+  verdad absoluta»): el de SUELO y el de PLAFÓN toman todo el ancho (pieza continua por tramo de muro), los montantes van entre los dos
+  (−90 mm al cortar) y los travesaños INTERMEDIOS van entre montantes (−90 mm al cortar), una pieza por tramo**; los largos se cuentan
+  NOMINALES (lo que importa es la cantidad exacta de barras; `MC_DESC_MM` guarda los 90 mm para la herramienta de muros cortina del
+  Taller); piezas > 6400 se parten (empalme); `muroBarras` = mejor ajuste en barras de 6.40 **sin
   viruta ni sanear (supuesto)**; tapa y embellecedor = mismas barras que el perfil. Perfil = `st.muro.perfV` / `perfH` (4" / 6"). Sale en el
   resumen/PDF («Perfilería del muro cortina: verticales 6": 5 piezas (5 × 3000) = 15.00 ml → 3 barras · horizontales … · Total: 6 perfiles
   + 6 tapas + 6 embellecedores · × cant»), en la nota del constructor (`mcPanelHtml`) y en la perfilería del proveedor (`perfFachadaGrid`:
   6 filas «Muro cortina vertical / horizontal (perfil · tapa · embellecedor)» serie «Muro cortina N"» y el vidrio por módulo con «descuento
-  del muro cortina por definir»; los `mc` ya no se cuentan como marco P40). `verify.mjs`: 4 × 3 simple (5 + 16 piezas, 3 + 3 barras),
-  módulo fusionado 2 × 2 (montante cortado a 1000, travesaño de 2000), muro tapado, piezas de 7 m con empalme. **Pendiente de que Dylan
-  verifique la lógica** (montante continuo vs travesaño continuo, viruta, descuento de vidrio).
+  del muro cortina por definir»; los `mc` ya no se cuentan como marco P40). `verify.mjs`: 4 × 3 simple (5 montantes + 2 × 4000 + 8 × 1000, 3 + 3 barras),
+  módulo fusionado 2 × 2 (montante cortado a 1000), muro tapado (plafón 3600, suelo 2400), piezas de 7 m con empalme. Lógica validada por
+  Dylan (suelo/plafón enteros); pendientes viruta y descuento de vidrio.
 - **Constructor de MURO CORTINA en 3 pasos (Dylan 2026-12-15: «la construcción ahora es fastidiante, vamos a mejorar el proceso»;
   «que pueda tener medidas distintas»; hecho directo, sin maqueta)**. Es un MODO del drawer v2 (`FED_MC[id]`, título «🏢 Muro
   cortina»), no otro editor: mismo `fedAbrir`/`fedBind`/capa táctil y el MISMO modelo de datos (`cols/rows/span/fus/muro`), así que
