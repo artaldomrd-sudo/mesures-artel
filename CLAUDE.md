@@ -5151,6 +5151,23 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   «Sin equipo». La cabecera de un día PASADO dice «N trabajos · todos terminados» (sin «libres»), y vacío «Ningún trabajo registrado
   ese día» sin el enlace de agendar; hoy vacío dice «Nada agendado para hoy»; el futuro sigue igual. Los KPIs y «N trabajos agendados»
   siguen contando solo las abiertas (+ «· M terminados» en la cabecera de la semana). Probado con Firestore simulado.
+- **Todas las fuentes combinadas (Dylan 2026-12-15: «verifica que todas las rutas estén conectadas para que todas las informaciones
+  sean combinadas»)**. Auditoría de lo que el programa lee frente a lo que escriben las demás pantallas; huecos cerrados:
+  (1) **terminadas por las dos vías** (`suscribirSemana`: `validadoFecha` en la semana Y `fecha` en la semana, unidas por id: una obra
+  agendada el lunes y validada semanas después seguía sin verse); (2) **partes diarios de la semana** (`partesDiarios where fecha` texto
+  AAAA-MM-DD en el rango; `parteDelDia(k)` agrupa líneas `tipo:'obra'` por `obraKey` → personas y horas, y `resumen.items[]` → estado
+  terminada / pausa / nofui + nota + motivo): cada tarjeta lleva la línea `.pg-parte` «📋 Parte: Miki 9 h · Emerson 9 h · ⏸ pausada —
+  «nota»»; una obra que SOLO está en el parte ese día (típico: pausada desde Mi día → `fecha null`, se iba del día en que se trabajó)
+  sale como tarjeta `.pg-ob.parte` «Trabajaron según el parte de Miki · sin tarjeta agendada ese día · ⏸ en pausa… / sigue abierta /
+  agendada de nuevo para el …»; en la cuadrícula `.pg-cel.parte` «📋 9 h Delvis» por persona (las líneas llevan nombre, no correo → por
+  primer nombre, `parteCasa` = id del ítem del resumen o `mismaObra` de `ops/obras-util.js`); un día pasado sin tarjetas pero con parte
+  dice «N obras según el parte»; los borradores cuentan, marcados; (3) **atrasadas** (`atrasada(j)`: abierta, fecha anterior a esta
+  semana, no en pausa): antes no salían en ningún sitio del programa; ahora encabezan «📋 Abiertas sin fecha o atrasadas» en rojo
+  («⚠ ATRASADA: agendada el 4 dic y no se cerró / en proceso y sin fecha de regreso», botón «Reagendar»); (4) una obra abierta en un
+  día pasado de la semana lleva aviso «Ese día ya pasó y la obra sigue en proceso / por empezar…»; (5) material: `salidaDe(o)` lee
+  `fechaSalidaEstimada` o la primera `fabSalida.{fab}` (fabricante por ítem), y un pedido `directoInstalacion` cuenta como «sin material
+  de fábrica»; (6) `fechaDe` acepta Timestamp, Date o texto ISO (como `tsMs` de Instalación). Probado con Firestore simulado (parte con
+  pausada sin fecha, parte terminada, borrador, atrasada, salida por fabricante, semana anterior vacía).
 - `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
   propias pasan `true` (en Safari un botón no roba el foco: sin eso, tras «Guardar» la pantalla se quedaba sin refrescar).
 - Probado con Firestore simulado por import map (`ops/_prueba-programa.html` + `ops/_pr/fs-stub.js`, borrados): 13 trabajos reales de la

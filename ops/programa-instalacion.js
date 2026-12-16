@@ -12,6 +12,7 @@
 import { etiquetaTrabajo } from './estados.js';
 import { estadoEntrega, entregaCompleta, fabsDe, fabMeta, itemsDeFab } from './partes.js';
 import { idsProyectoObra, pryChipHTML } from './proyecto-id.js';
+import { mismaObra, normTxt } from './obras-util.js';
 import {
     collection, query, where, onSnapshot, addDoc, updateDoc, doc, Timestamp, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
@@ -54,6 +55,8 @@ const CSS = `
 .pg-ob{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;border-left:6px solid var(--artal-blue);display:flex;flex-direction:column;gap:6px}
 .pg-ob.proc{border-left-color:#2ecc71}.pg-ob.alerta{border-left-color:#e74c3c}.pg-ob.done{border-left-color:#9fb6a8;background:#f6f9f7;box-shadow:none;opacity:.92}
 .pg-vacio.pasado{background:transparent;border-style:dotted;color:#8a95a3}
+.pg-parte{font-size:12.5px;color:#1f2a36;background:#fbf7ea;border-radius:8px;padding:5px 8px;line-height:1.4}.pg-parte .est{font-weight:bold;color:#7a5a00}
+.pg-ob.parte{border-left-color:#d9b03a;background:#fffdf5;box-shadow:none}
 .pg-ob .top{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
 .pg-ob .hora{font-weight:bold;color:var(--artal-blue);min-width:56px;font-size:14px}
 .pg-ob .hora.sin{color:#6b7684;font-weight:normal;font-size:12px}
@@ -100,7 +103,7 @@ const CSS = `
 .pg-cel{font-size:11.5px;line-height:1.25;border-radius:6px;padding:4px 6px;margin-bottom:4px;background:var(--artal-light);color:#1f2a36;border-left:3px solid var(--artal-blue);cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
 .pg-cel.proc{border-left-color:#2ecc71}.pg-cel.post{border-left-color:#9b59b6}.pg-cel.rep{border-left-color:#e67e22}.pg-cel.med{border-left-color:#117a65}
 .pg-cel.x3{background:#fff3e6;border-left-color:#e67e22}
-.pg-cel.sin{background:#fdecea;border-left-color:#e74c3c}.pg-cel.done{background:#f1f5f2;border-left-color:#9fb6a8;color:#5b6a78;cursor:pointer}
+.pg-cel.sin{background:#fdecea;border-left-color:#e74c3c}.pg-cel.done{background:#f1f5f2;border-left-color:#9fb6a8;color:#5b6a78;cursor:pointer}.pg-cel.parte{background:#fbf7ea;border-left-color:#d9b03a;color:#5b4a1a;cursor:pointer}
 .pg-cel b{display:block;color:var(--artal-blue);font-size:11px}
 .pg-cel.libre{background:transparent;border:1px dashed #d6dde6;color:#6b7684;text-align:center;cursor:default;touch-action:auto}
 .pg-cel.arrastrando{opacity:.4}
@@ -114,7 +117,7 @@ details.pg-sec>summary small{color:#6b7684;font-weight:normal;font-size:12px}
 details.pg-sec>summary .ar{color:#6b7684;transition:transform .15s}
 details.pg-sec[open]>summary .ar{transform:rotate(90deg)}
 .pg-sf{background:#fff;border-radius:10px;box-shadow:var(--shadow);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-left:4px solid #d6dde6}
-.pg-sf.pausa{border-left-color:#8a93a0}.pg-sf.listo{border-left-color:#2ecc71}
+.pg-sf.pausa{border-left-color:#8a93a0}.pg-sf.listo{border-left-color:#2ecc71}.pg-sf.atras{border-left-color:#e74c3c;background:#fff7f6}
 .pg-sf .t{flex:1;min-width:180px}
 .pg-sf .t b{display:block;font-size:14px;color:#1f2a36}
 .pg-sf .t small{color:#6b7684;font-size:12px}
@@ -142,7 +145,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
     const pad = (n) => String(n).padStart(2, '0');
     const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const fechaDe = (j) => j && j.fecha && j.fecha.toDate ? j.fecha.toDate() : null;
+    const fechaDe = (j) => { const v = j && j.fecha; if (!v) return null; if (v.toDate) return v.toDate(); if (v instanceof Date) return v; const d = new Date(v); return isNaN(d) ? null : d; };
     const sinHora = (d) => d.getHours() === 0 && d.getMinutes() === 0;
     const horaTxt = (d) => sinHora(d) ? '' : d.toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' }).replace(/\s?([ap])\.?\s?m\.?/i, ' $1m').toLowerCase();
     const fechaLarga = (d) => `${DIAS_L[d.getDay()]} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`;
@@ -164,12 +167,16 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const chipPersona = (a) => `<span class="pg-p" title="${E(a.email)}"><i style="background:${colorDe(a.email)}">${E(nombreCorto(a).slice(0, 1).toUpperCase())}</i>${E(nombreCorto(a))}</span>`;
     const enSemana = (j) => { const f = fechaDe(j); return f && f >= semanaIni && f < addD(semanaIni, 7) && !(j.enPausa === true && f < new Date(hoyYmd + 'T00:00')); };
     const sinFecha = (j) => { const f = fechaDe(j); return !f || j.enPausa === true || j.porAgendar === true; };
+    /* Atrasada: abierta, con fecha anterior a ESTA semana y sin estar en pausa. Antes no salía en ningún sitio del programa (ni en los
+       días de la semana ni en «sin fecha»): la oficina no la veía hasta buscarla en Instalación. */
+    const atrasada = (j) => { const f = fechaDe(j); return !!f && f < lunesDe(new Date()) && j.enPausa !== true && ['pendiente', 'en_proceso'].includes(j.estado || 'pendiente'); };
 
     function materialDe(j) {
         const orders = getOrders ? getOrders() : [];
         return ordenesDe(j).map(id => {
             const x = orders.find(o => o.id === id); const o = x && x.data;
             if (!o) return { cls: 'ok', txt: '✓ pedido cerrado' };
+            if (o.directoInstalacion === true) return { cls: 'ok', txt: '✓ directo a instalación (sin material de fábrica)' };
             if (o.docType === 'COMPRA_DIRECTA') return o.entregado === true ? { cls: 'ok', txt: '✓ compra directa en la obra' } : { cls: 'ext', txt: 'compra directa pendiente' + (o.proveedor ? ' · ' + o.proveedor : '') };
             if (entregaCompleta(o)) return { cls: 'ok', txt: '✓ en la obra' };
             if (o.entregado === true) { const e = estadoEntrega(o); return e.clave === 'completa' ? { cls: 'ok', txt: '✓ en la obra' } : { cls: 'fab', txt: '⚠ ' + (e.txt || 'entregado en parte') }; }
@@ -178,31 +185,83 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
             if (o.enRuta === true) partes.push({ cls: 'fab', txt: '🚚 en ruta' });
             else if (o.status === 'listo_para_cargar') partes.push({ cls: 'fab', txt: 'listo para cargar · lo recoge Transportes' });
             else if (o.status === 'parcialmente_listo') partes.push({ cls: 'fab', txt: 'parcialmente listo' });
-            else if (['pendiente_fabrica', 'en_fabrica'].includes(o.status)) { const s = o.fechaSalidaEstimada || ''; partes.push({ cls: 'fab', txt: '⏳ en fábrica' + (s ? ' · salida estimada ' + s.slice(8, 10) + '/' + s.slice(5, 7) : '') + (o.destino === 'interno' ? ' (interna)' : fabs.includes('alucufel') ? ' (ALUCUFEL)' : '') }); }
+            else if (['pendiente_fabrica', 'en_fabrica'].includes(o.status)) { const s = o.fechaSalidaEstimada || Object.values(o.fabSalida || {}).filter(Boolean).sort()[0] || ''; partes.push({ cls: 'fab', txt: '⏳ en fábrica' + (s ? ' · salida estimada ' + s.slice(8, 10) + '/' + s.slice(5, 7) : '') + (o.destino === 'interno' ? ' (interna)' : fabs.includes('alucufel') ? ' (ALUCUFEL)' : '') }); }
             else partes.push({ cls: 'mut', txt: etiquetaPedidoCorta(o) });
             if (contratista) partes.push({ cls: 'ext', txt: 'lo trae e instala ' + fabMeta(o, contratista).nombre.split(' (')[0] + ' (' + itemsDeFab(o, contratista).length + ' ítem' + (itemsDeFab(o, contratista).length === 1 ? '' : 's') + ')' });
             return partes.length === 1 ? partes[0] : { cls: 'fab', txt: partes.map(p => p.txt).join(' · ') };
         });
     }
     function etiquetaPedidoCorta(o) { return ({ solicitada: 'cotización solicitada', costeada: 'cotización costeada', enviada_cliente: 'cotización enviada al cliente', parcialmente_instalado: 'parcialmente instalado' })[o.status] || (o.status || '').replace(/_/g, ' '); }
-    const matSaleElMismoDia = (j, f) => ordenesDe(j).some(id => { const x = (getOrders ? getOrders() : []).find(o => o.id === id); const o = x && x.data; return o && !o.entregado && ['pendiente_fabrica', 'en_fabrica'].includes(o.status) && o.fechaSalidaEstimada && o.fechaSalidaEstimada >= ymd(f); });
+    const salidaDe = (o) => o.fechaSalidaEstimada || Object.values(o.fabSalida || {}).filter(Boolean).sort()[0] || '';
+    const matSaleElMismoDia = (j, f) => ordenesDe(j).some(id => { const x = (getOrders ? getOrders() : []).find(o => o.id === id); const o = x && x.data; return o && !o.entregado && ['pendiente_fabrica', 'en_fabrica'].includes(o.status) && salidaDe(o) && salidaDe(o) >= ymd(f); });
 
     // ---------- datos ----------
     /* Las obras TERMINADAS de la semana que se mira (Dylan 2026-12-15, captura: «cuando un día ya pasó marca todo el equipo como
        libre»): antes solo se bajaban las abiertas, así que al terminar una obra desaparecía del día y el día quedaba «vacío». Se
        suscribe por semana a `validadoFecha` dentro del rango (misma consulta de un solo campo que Instalación) y se pintan como
        terminadas, sin acciones. */
-    let cerrados = [], unsubCerr = null;
-    function suscribirCerrados() {
-        if (unsubCerr) { try { unsubCerr(); } catch (e) { /* nada */ } unsubCerr = null; }
+    let cerradosV = [], cerradosF = [], cerrados = [], partes = [], unsubs = [];
+    const esTerm = (j) => j.estado === 'completado' || j.estado === 'parcialmente_instalado';
+    const unirCerrados = () => { const m = new Map(); cerradosV.concat(cerradosF).forEach(j => m.set(j.id, j)); cerrados = [...m.values()]; render(); };
+    function suscribirSemana() {
+        unsubs.forEach(u => { try { u(); } catch (e) { /* nada */ } }); unsubs = [];
         const a = new Date(semanaIni), b = addD(semanaIni, 7);
-        unsubCerr = onSnapshot(query(collection(db, 'instalaciones'), where('validadoFecha', '>=', a), where('validadoFecha', '<', b)), (s) => {
-            cerrados = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(j => j.estado === 'completado' || j.estado === 'parcialmente_instalado');
-            render();
-        }, () => { cerrados = []; });
+        const col = collection(db, 'instalaciones');
+        /* (1) validadas esta semana (aunque estuvieran agendadas antes) y (2) agendadas esta semana aunque se validaran después:
+           las dos consultas son de un solo campo (sin índice compuesto). */
+        unsubs.push(onSnapshot(query(col, where('validadoFecha', '>=', a), where('validadoFecha', '<', b)), (s) => { cerradosV = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(esTerm); unirCerrados(); }, () => { cerradosV = []; }));
+        unsubs.push(onSnapshot(query(col, where('fecha', '>=', a), where('fecha', '<', b)), (s) => { cerradosF = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(esTerm); unirCerrados(); }, () => { cerradosF = []; }));
+        /* (3) PARTES DIARIOS de la semana (Dylan 2026-12-15: «todas las informaciones combinadas»): lo que de verdad hizo el equipo
+           cada día — quién estuvo en qué obra y cuántas horas, y cómo la dejó (terminada / pausada / no fueron, con su nota). Sin esto
+           una obra pausada desde Mi día (fecha null) desaparecía del día en que se trabajó. `fecha` es texto AAAA-MM-DD. */
+        unsubs.push(onSnapshot(query(collection(db, 'partesDiarios'), where('fecha', '>=', ymd(semanaIni)), where('fecha', '<=', ymd(addD(semanaIni, 6)))), (s) => { partes = s.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, () => { partes = []; }));
     }
-    suscribirCerrados();
-    const terminada = (j) => j.estado === 'completado' || j.estado === 'parcialmente_instalado';
+    suscribirSemana();
+    /* Lo que el parte registró un día: una entrada por obra con las personas y sus horas y, si el encargado la cerró en Mi día, el
+       estado (terminada / pausa / nofui) y la nota. Los borradores también cuentan (son horas reales), marcados. */
+    function parteDelDia(k) {
+        const obras = new Map();
+        const ent = (key, label) => { if (!obras.has(key)) obras.set(key, { key, label: label || key, personas: [], items: [], encargados: new Set(), borrador: false }); return obras.get(key); };
+        partes.filter(p => p.fecha === k).forEach(p => {
+            const encU = persona(p.encargadoEmail); const enc = encU ? (encU.nombre || '').split(' ')[0] : String(p.encargadoEmail || '').split('@')[0];
+            (Array.isArray(p.lineas) ? p.lineas : []).forEach(l => {
+                if (!l || l.tipo !== 'obra' || !l.obraKey || !(Number(l.horas) > 0)) return;
+                const e = ent(l.obraKey, l.obraLabel); e.personas.push({ nombre: String(l.nombre || '').split(' ')[0], horas: Number(l.horas) }); e.encargados.add(enc); if (p.borrador) e.borrador = true;
+            });
+            const items = p.resumen && Array.isArray(p.resumen.items) ? p.resumen.items : [];
+            items.filter(it => it && it.estadoObra && /^inst:/.test(it.ref || '')).forEach(it => {
+                const key = [...obras.keys()].find(kk => normTxt(obras.get(kk).label) === normTxt(it.label)) || normTxt(it.label).replace(' — ', '|');
+                const e = ent(key, it.label); e.items.push({ id: String(it.ref).slice(5), estado: it.estadoObra, nota: it.nota || '', motivo: it.motivo || '', por: p.resumen.por || enc });
+            });
+        });
+        return [...obras.values()];
+    }
+    const parteCasa = (e, j) => e.items.some(it => it.id === j.id) || (() => { const [c, o] = e.key.split('|'); return c && mismaObra(j.cliente, j.obra, c, o || ''); })();
+    const MOTIVO_TXT = { material: 'faltó material', cliente: 'por el cliente', otra_obra: 'estaban en otra obra', lluvia: 'lluvia', personal: 'motivo personal', oficina: 'por la oficina', transporte: 'transporte', otro: 'otro motivo' };
+    const estadoParteTxt = (it) => ({ terminada: '✅ terminada', pausa: '⏸ pausada', nofui: '❌ no fueron' + (it.motivo ? ' (' + (MOTIVO_TXT[it.motivo] || it.motivo) + ')' : '') })[it.estado] || it.estado;
+    function parteLineaHTML(entradas) {
+        if (!entradas.length) return '';
+        const pers = []; entradas.forEach(e => e.personas.forEach(x => pers.push(`${E(x.nombre)} ${x.horas} h`)));
+        const its = entradas.flatMap(e => e.items);
+        const borr = entradas.some(e => e.borrador);
+        return `<div class="pg-parte">📋 <b>Parte${borr ? ' (borrador)' : ''}:</b> ${pers.length ? pers.join(' · ') : 'sin horas cargadas'}${its.length ? ' · ' + its.map(it => `<span class="est">${E(estadoParteTxt(it))}</span>${it.nota ? ' — «' + E(it.nota) + '»' : ''}`).join(' · ') : ''}</div>`;
+    }
+    /* Obra que está en el parte del día pero no tenía tarjeta ese día (p. ej. pausada desde Mi día: su fecha quedó vacía). */
+    function parteExtraHTML(e, k) {
+        const j = jobs.find(x => e.items.some(it => it.id === x.id)) || jobs.find(x => parteCasa(e, x)) || cerrados.find(x => parteCasa(e, x));
+        const f = j ? fechaDe(j) : null;
+        let donde = '';
+        if (j && esTerm(j)) donde = '✓ ya cerrada';
+        else if (j && j.enPausa === true) donde = '⏸ en pausa, sin fecha · está abajo en «Abiertas sin fecha»';
+        else if (j && f && ymd(f) > k) donde = '📅 agendada de nuevo para el ' + f.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
+        else if (j) donde = 'sigue abierta';
+        return `<div class="pg-ob parte" ${j ? `id="pg-ob-x-${j.id}"` : ''}>
+            <div class="top"><span class="hora sin">parte</span><div class="tit"><b>${E(e.label)}</b><small>Trabajaron según el parte${e.encargados.size ? ' de ' + E([...e.encargados].join(', ')) : ''} · sin tarjeta agendada ese día${donde ? ' · ' + donde : ''}</small></div></div>
+            ${parteLineaHTML([e])}
+            ${j ? `<div class="pg-acc">${j.enPausa === true ? '<a href="#pg-sinfecha" onclick="document.getElementById(\'pg-sinfecha\').open=true">Ver abajo ›</a>' : ''}<a href="instalacion.html?job=${encodeURIComponent(j.id)}">Abrir en Instalación ›</a></div>` : ''}
+        </div>`;
+    }
+    const terminada = esTerm;
     const validadoDe = (j) => j.validadoFecha && j.validadoFecha.toDate ? j.validadoFecha.toDate() : (j.validadoFecha ? new Date(j.validadoFecha) : null);
     /* Día en que se pinta una obra: la abierta por su fecha; la terminada por su fecha si cae en la semana, si no por el día en que se validó. */
     const diaDe = (j) => { if (!terminada(j)) return fechaDe(j); const f = fechaDe(j); if (f && f >= semanaIni && f < addD(semanaIni, 7)) return f; return validadoDe(j) || f; };
@@ -231,8 +290,8 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         if (!forzar && ae && cont.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && !['checkbox', 'radio'].includes(ae.type)) return;
         const delaSemana = jobs.filter(enSemana).sort((a, b) => fechaDe(a) - fechaDe(b));
         const cerrSem = cerrados.filter(j => !jobs.some(x => x.id === j.id) && diaDe(j)).sort((a, b) => diaDe(a) - diaDe(b));
-        const todas = delaSemana.concat(cerrSem);   /* abiertas + terminadas: lo que se pinta por día y por persona */
-        const sinF = jobs.filter(j => !enSemana(j) && sinFecha(j));
+        const todas = delaSemana.concat(cerrSem).sort((a, b) => diaDe(a) - diaDe(b));   /* abiertas + terminadas: lo que se pinta por día y por persona */
+        const sinF = jobs.filter(j => !enSemana(j) && (sinFecha(j) || atrasada(j)));
         const hayDom = todas.some(j => diaDe(j).getDay() === 0);
         const dias = []; for (let i = 0; i < (hayDom ? 7 : 6); i++) dias.push(addD(semanaIni, i));
         const fin = dias[dias.length - 1];
@@ -245,49 +304,56 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
 
         let h = `
         <div class="pg-weeknav"><button type="button" onclick="pgSemana(-1)">‹ Anterior</button><b>Semana ${nSemana(semanaIni)} · ${rangoTxt}<small>${delaSemana.length} trabajo${delaSemana.length === 1 ? '' : 's'} agendado${delaSemana.length === 1 ? '' : 's'}${cerrSem.length ? ' · ' + cerrSem.length + ' terminado' + (cerrSem.length === 1 ? '' : 's') : ''}${ymd(semanaIni) !== ymd(lunesDe(new Date())) ? ' · <a href="#" onclick="pgSemana(0);return false" style="color:var(--artal-blue);font-weight:bold">volver a esta semana</a>' : ''}</small></b><button type="button" onclick="pgSemana(1)">Siguiente ›</button></div>
-        <div class="pg-kpis"><div class="pg-kpi"><b>${delaSemana.length}</b><span>trabajos esta semana</span></div><div class="pg-kpi ${sinEquipo ? 'red' : ''}"><b>${sinEquipo}</b><span>sin equipo asignado</span></div><div class="pg-kpi ${enFabrica ? 'warn' : ''}"><b>${enFabrica}</b><span>con material aún en fábrica</span></div><div class="pg-kpi"><b>${sinF.length}</b><span>abiertas sin fecha</span></div></div>
+        <div class="pg-kpis"><div class="pg-kpi"><b>${delaSemana.length}</b><span>trabajos esta semana</span></div><div class="pg-kpi ${sinEquipo ? 'red' : ''}"><b>${sinEquipo}</b><span>sin equipo asignado</span></div><div class="pg-kpi ${enFabrica ? 'warn' : ''}"><b>${enFabrica}</b><span>con material aún en fábrica</span></div><div class="pg-kpi"><b>${sinF.length}</b><span>sin fecha o atrasadas</span></div></div>
         <div class="pg-vista"><span class="lbl">Ver:</span><button type="button" class="${vista === 'dia' ? 'on' : ''}" onclick="pgVista('dia')">Por día</button><button type="button" class="${vista === 'per' ? 'on' : ''}" onclick="pgVista('per')">Por persona</button><span class="sp"></span><label><input type="checkbox" ${conMisiones ? 'checked' : ''} onchange="pgMisiones(this.checked)"> Mostrar misiones</label></div>
         <div class="pg-leyenda"><span><i style="background:#1C4E7A"></i>Por empezar</span><span><i style="background:#2ecc71"></i>En proceso</span><span><i style="background:#e74c3c"></i>Falta algo (equipo / material)</span></div>`;
 
         if (vista === 'dia') {
             h += dias.map(d => {
                 const lista = porDia(d); const k = ymd(d); const fer = feriados.get(k);
+                const parteDia = parteDelDia(k);
+                const extrasParte = parteDia.filter(e => !lista.some(j => parteCasa(e, j)));
                 const pasado = k < hoyYmd;
                 const libres = equipo.filter(u => !lista.some(j => asignadosDe(j).some(a => a.email.toLowerCase() === u.email))).map(u => (u.nombre || u.email).split(' ')[0]);
                 const nTerm = lista.filter(terminada).length;
+                const nParte = extrasParte.length;
                 /* Un día pasado describe lo que se hizo (no quién estaba «libre»); hoy y el futuro siguen diciendo quién queda libre. */
                 const resumen = lista.length
                     ? `${lista.length} trabajo${lista.length === 1 ? '' : 's'}` + (pasado
                         ? (nTerm ? ` · ${nTerm === lista.length ? (lista.length === 1 ? 'terminado' : 'todos terminados') : nTerm + ' terminado' + (nTerm === 1 ? '' : 's')}` : '')
                         : (nTerm ? ` · ${nTerm} terminado${nTerm === 1 ? '' : 's'}` : '') + (libres.length === 0 ? ' · todo el equipo ocupado' : libres.length < equipo.length ? ' · libre' + (libres.length > 1 ? 's' : '') + ': ' + libres.join(', ') : ''))
-                    : (pasado ? 'sin trabajos registrados' : 'nada agendado');
+                    : (pasado ? (nParte ? nParte + ' obra' + (nParte === 1 ? '' : 's') + ' según el parte' : 'sin trabajos registrados') : 'nada agendado');
                 return `<div class="pg-dia"><div class="pg-dia-h ${k === hoyYmd ? 'hoy' : ''}"><b>${DIAS_L[d.getDay()]} ${d.getDate()}</b><span>${E(resumen)}</span>${fer ? `<span class="fer">🎉 ${E(fer)}</span>` : ''}</div>
-                    ${lista.length ? lista.map(j => obraHTML(j, porPersonaDia)).join('') : pasado
+                    ${lista.map(j => obraHTML(j, porPersonaDia, parteDia.filter(e => parteCasa(e, j)))).join('')}${extrasParte.map(e => parteExtraHTML(e, k)).join('')}${(lista.length || extrasParte.length) ? '' : pasado
                         ? `<div class="pg-vacio pasado"><span>${fer ? 'Feriado.' : 'Ningún trabajo registrado ese día.'}</span></div>`
                         : `<div class="pg-vacio"><span>${fer ? 'Feriado.' : (k === hoyYmd ? 'Nada agendado para hoy.' : 'Todo el equipo libre.')}${sinF.length ? ` Hay ${sinF.length} obra${sinF.length === 1 ? '' : 's'} abierta${sinF.length === 1 ? '' : 's'} sin fecha abajo.` : ''}</span>${sinF.length ? '<a href="#pg-sinfecha" onclick="document.getElementById(\'pg-sinfecha\').open=true">Agendar una ›</a>' : ''}</div>`}</div>`;
             }).join('');
         } else {
-            h += gridHTML(dias, delaSemana, porPersonaDia);
+            h += gridHTML(dias, todas, porPersonaDia);
         }
 
         // abiertas sin fecha: material listo primero, pausadas al final
-        const peso = (j) => j.enPausa === true ? 2 : materialDe(j).some(m => m.cls === 'ok') ? 0 : 1;
+        const peso = (j) => atrasada(j) ? -1 : j.enPausa === true ? 2 : materialDe(j).some(m => m.cls === 'ok') ? 0 : 1;
         const sinOrd = sinF.slice().sort((a, b) => peso(a) - peso(b) || lugar(a).localeCompare(lugar(b), 'es'));
-        h += `<details class="pg-sec" id="pg-sinfecha" open><summary><span>📋 Abiertas sin fecha <small>· ${sinOrd.length} obra${sinOrd.length === 1 ? '' : 's'} · la oficina decide cuándo</small></span><span class="ar">›</span></summary>
+        h += `<details class="pg-sec" id="pg-sinfecha" open><summary><span>📋 Abiertas sin fecha o atrasadas <small>· ${sinOrd.length} obra${sinOrd.length === 1 ? '' : 's'}${sinOrd.filter(atrasada).length ? ' · ' + sinOrd.filter(atrasada).length + ' atrasada' + (sinOrd.filter(atrasada).length === 1 ? '' : 's') : ''} · la oficina decide cuándo</small></span><span class="ar">›</span></summary>
             ${sinOrd.length ? sinOrd.map(sinFechaHTML).join('') : '<div class="pg-vacio"><span>No hay obras abiertas sin fecha.</span></div>'}</details>`;
         cont.innerHTML = h;
         if (vista === 'per') activarArrastre();
     }
 
-    function obraHTML(j, porPersonaDia) {
-        if (terminada(j)) return obraTerminadaHTML(j);
+    function obraHTML(j, porPersonaDia, parteObra) {
+        if (terminada(j)) return obraTerminadaHTML(j, parteObra);
         const f = fechaDe(j); const asg = asignadosDe(j); const t = tipoDe(j); const mis = misionesPend(j); const mat = materialDe(j);
         const estado = j.enPausa === true ? 'pausa' : (j.estado === 'en_proceso' ? 'proc' : 'pend');
+        const diaPasado = ymd(f) < hoyYmd;
         const avisos = [];
         if (!asg.length) avisos.push(['', '⚠ Agendado sin equipo. Nadie lo verá en Mi día hasta que se asigne.']);
         if (matSaleElMismoDia(j, f)) avisos.push(['warn', '⚠ El material sale de fábrica ese día o después: Transportes tiene que recogerlo antes, o la fecha no se cumple.']);
         /* Solo cuando los horarios se PISAN (misma hora, o una de las dos sin hora: no se puede saber). Dos obras el mismo día
            a horas distintas es lo normal y no avisa (Dylan 2026-12-15). Las personas con el mismo choque van en un solo aviso. */
+        if (diaPasado && estado !== 'pausa') avisos.push(['warn', j.estado === 'en_proceso'
+            ? '⚠ Ese día ya pasó y la obra sigue en proceso sin nueva fecha: el encargado debe cerrarla (Terminada / Pausada) en Mi día, o la oficina reagendarla.'
+            : '⚠ Ese día ya pasó y la obra sigue «por empezar»: nadie la marcó empezada ni cerrada. Reagendar o cerrar.']);
         const choques = new Map();
         asg.forEach(a => {
             const otros = (porPersonaDia[a.email.toLowerCase() + '|' + ymd(f)] || []).filter(x => x.id !== j.id);
@@ -313,19 +379,21 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
             <div class="pg-eq"><span class="lbl">Equipo:</span>${asg.length ? asg.map(chipPersona).join('') : '<span class="pg-p falta">⚠ sin equipo asignado</span>'}<button type="button" class="pg-p add" onclick="pgAbrir('${j.id}','asignar')">${asg.length ? '+ persona' : '+ asignar'}</button></div>
             ${conMisiones && mis.length ? `<div class="pg-mis">${mis.map(m => `<div>${E(m.titulo)}</div>`).join('')}</div>` : ''}
             ${mat.length ? `<div class="pg-mat">📦 Material: ${mat.map(m => `<span class="${m.cls}">${E(m.txt)}</span>`).join('<span class="mut">·</span>')}</div>` : ''}
+            ${parteLineaHTML(parteObra || [])}
             ${avisos.map(a => `<div class="pg-aviso ${a[0]}">${a[1]}</div>`).join('')}
             <div class="pg-acc">${!asg.length ? `<button type="button" class="pri" onclick="pgAbrir('${j.id}','asignar')">👷 Asignar equipo</button>` : ''}<button type="button" onclick="pgAbrir('${j.id}','mover')">📅 Mover</button><a href="instalacion.html?job=${encodeURIComponent(j.id)}">Abrir en Instalación ›</a></div>
             ${ab === 'mover' ? moverHTML(j) : ab === 'asignar' ? asignarHTML(j) : ''}
         </div>`;
     }
     /* Obra ya terminada en la semana: se muestra como registro (quién fue, cuándo se validó), sin Mover / Asignar. */
-    function obraTerminadaHTML(j) {
+    function obraTerminadaHTML(j, parteObra) {
         const f = diaDe(j); const asg = asignadosDe(j); const t = tipoDe(j); const v = validadoDe(j);
         const pry = idsProyectoObra(getOrders ? getOrders() : [], { cliente: j.cliente, obra: j.obra, ids: [j.orderId, j.pedidoReferenciaId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])] });
         const cuando = v ? v.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }) + (sinHora(v) ? '' : ' a las ' + horaTxt(v)) : '';
         return `<div class="pg-ob done" id="pg-ob-${j.id}">
             <div class="top"><span class="hora ${sinHora(f) ? 'sin' : ''}">${horaTxt(f) || 'sin hora'}</span><div class="tit"><b>${E(lugar(j))}</b><small>${E(TIPOS[t] || 'Tipo sin definir')}${cuando ? ' · ✓ validada' + (j.validadoPor ? ' por ' + E(String(j.validadoPor).split(' ')[0]) : '') + ' el ' + E(cuando) : ''}</small></div><span class="pg-chip done">✓ ${E(etiquetaTrabajo(j))}</span>${TIPO_CLASE[t] ? `<span class="pg-chip ${TIPO_CLASE[t]}">${E(TIPOS[t])}</span>` : ''}${pry.length ? pryChipHTML(pry, { ocultarSin: true }) : ''}</div>
             <div class="pg-eq"><span class="lbl">Equipo:</span>${asg.length ? asg.map(chipPersona).join('') : '<span class="pg-p">sin equipo registrado</span>'}</div>
+            ${parteLineaHTML(parteObra || [])}
             <div class="pg-acc"><a href="instalacion.html?job=${encodeURIComponent(j.id)}">Abrir en Instalación ›</a></div>
         </div>`;
     }
@@ -337,8 +405,10 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const asignarHTML = (j) => `<div class="pg-inl"><div class="row"><span>Equipo</span>${chipsEquipo(j)}</div><div class="fin"><button type="button" class="c" onclick="pgCerrar('${j.id}')">Cancelar</button><button type="button" class="g" onclick="pgAsignar('${j.id}')">Asignar</button></div></div>`;
     function sinFechaHTML(j) {
         const asg = asignadosDe(j); const mat = materialDe(j); const mis = misionesPend(j); const t = tipoDe(j);
-        const cls = j.enPausa === true ? 'pausa' : mat.some(m => m.cls === 'ok') ? 'listo' : '';
+        const atr = atrasada(j);
+        const cls = atr ? 'atras' : j.enPausa === true ? 'pausa' : mat.some(m => m.cls === 'ok') ? 'listo' : '';
         const det = [TIPOS[t] || 'Tipo sin definir'];
+        if (atr) det.push('⚠ ATRASADA: agendada el ' + fechaDe(j).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }) + (j.estado === 'en_proceso' ? ', en proceso y sin fecha de regreso' : ' y no se cerró'));
         if (j.enPausa === true) det.push('⏸ En pausa' + (j.pausadoDesde && j.pausadoDesde.toDate ? ' desde el ' + j.pausadoDesde.toDate().toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }) : ''));
         else if (j.porAgendar === true) det.push('📅 por agendar');
         mat.forEach(m => det.push(m.txt));
@@ -346,7 +416,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         det.push(asg.length ? asg.map(nombreCorto).join(', ') : '<span style="color:#e74c3c;font-weight:bold">sin equipo</span>');
         const ab = abiertos[j.id] === 'agendar';
         return `<div class="pg-sf ${cls}" id="pg-ob-${j.id}"><div class="t"><b>${E(lugar(j))}</b><small>${det.map((x, i) => i === det.length - 1 ? x : E(x)).join(' · ')}</small></div>
-            <div class="pg-acc"><button type="button" class="${cls === 'listo' ? 'pri' : ''}" onclick="pgAbrir('${j.id}','agendar')">📅 Agendar${j.enPausa === true ? ' regreso' : ''}</button><a href="instalacion.html?job=${encodeURIComponent(j.id)}">Abrir ›</a></div>
+            <div class="pg-acc"><button type="button" class="${cls === 'listo' || cls === 'atras' ? 'pri' : ''}" onclick="pgAbrir('${j.id}','agendar')">📅 ${atr ? 'Reagendar' : 'Agendar' + (j.enPausa === true ? ' regreso' : '')}</button><a href="instalacion.html?job=${encodeURIComponent(j.id)}">Abrir ›</a></div>
             ${ab ? `<div class="pg-inl"><div class="row"><span>Día</span><input type="datetime-local" id="pg-fecha-${j.id}" value="${dtLocal(sigLaborable())}"></div><div class="row"><span>Equipo</span>${chipsEquipo(j)}</div><div class="fin"><button type="button" class="c" onclick="pgCerrar('${j.id}')">Cancelar</button><button type="button" class="g" onclick="pgAgendar('${j.id}')">Agendar</button></div></div>` : ''}
         </div>`;
     }
@@ -360,14 +430,21 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
             const sub = (j.obra && j.cliente) ? j.obra : (misionesPend(j)[0] || {}).titulo || TIPOS[t] || '';
             return `<div class="${cls}" data-id="${j.id}" data-per="${E(per || '')}" data-dia="${ymd(f)}" ${fin ? 'data-done="1"' : ''} title="${E(lugar(j))}${fin ? ' · terminada' : ' · arrastra a otro día o persona'}">${fin ? '✓ ' : ''}<b>${horaTxt(f) ? horaTxt(f) + ' ' : ''}${E((j.cliente || j.obra || 'Sin nombre').slice(0, 26))}</b>${E(String(sub).slice(0, 34))}</div>`;
         };
+        /* Horas del parte de una persona en una obra que ese día no tenía tarjeta suya (las líneas del parte llevan nombre, no correo → por primer nombre). */
+        const parteCel = (u, d) => {
+            const k = ymd(d); const n1 = normTxt((u.nombre || u.email).split(' ')[0]);
+            return parteDelDia(k).filter(e => !lista.some(j => ymd(diaDe(j)) === k && parteCasa(e, j) && asignadosDe(j).some(a => a.email.toLowerCase() === u.email)))
+                .map(e => ({ e, p: e.personas.find(x => normTxt(x.nombre) === n1) })).filter(x => x.p)
+                .map(({ e, p }) => { const j = jobs.find(x => e.items.some(it => it.id === x.id)) || jobs.find(x => parteCasa(e, x)) || cerrados.find(x => parteCasa(e, x)); return `<div class="pg-cel parte" title="Según el parte: ${E(e.label)} · ${p.horas} h${e.borrador ? ' (borrador)' : ''}" ${j ? `onclick="location.href='instalacion.html?job=${encodeURIComponent(j.id)}'"` : ''}><b>📋 ${p.horas} h ${E(String(e.label.split(' — ')[0]).slice(0, 22))}</b>${E(String(e.label.split(' — ')[1] || '').slice(0, 34))}</div>`; }).join('');
+        };
         const filas = equipo.map(u => {
             const r = Array.isArray(u.rol) ? u.rol : [u.rol];
-            return `<tr><td class="per">${E((u.nombre || u.email).split(' ')[0])}<small>${E(r.filter(x => ['chofer', 'instalador', 'ayudante'].includes(x)).join(' · ') || 'equipo')}</small></td>${dias.map(d => { const l = (porPersonaDia[u.email + '|' + ymd(d)] || []).sort((a, b) => fechaDe(a) - fechaDe(b)); return `<td data-dia="${ymd(d)}" data-per="${E(u.email)}">${l.length ? l.map(j => celda(j, u.email)).join('') : '<div class="pg-cel libre">libre</div>'}</td>`; }).join('')}</tr>`;
+            return `<tr><td class="per">${E((u.nombre || u.email).split(' ')[0])}<small>${E(r.filter(x => ['chofer', 'instalador', 'ayudante'].includes(x)).join(' · ') || 'equipo')}</small></td>${dias.map(d => { const l = (porPersonaDia[u.email + '|' + ymd(d)] || []).sort((a, b) => fechaDe(a) - fechaDe(b)); const pc = parteCel(u, d); return `<td data-dia="${ymd(d)}" data-per="${E(u.email)}">${l.map(j => celda(j, u.email)).join('')}${pc}${(l.length || pc) ? '' : '<div class="pg-cel libre">libre</div>'}</td>`; }).join('')}</tr>`;
         }).join('');
         const sinEq = lista.filter(j => !asignadosDe(j).length && !terminada(j));
         const filaSin = `<tr><td class="per sin">Sin equipo<small>hay que asignar</small></td>${dias.map(d => { const l = sinEq.filter(j => ymd(fechaDe(j)) === ymd(d)); return `<td data-dia="${ymd(d)}" data-per="">${l.map(j => celda(j, '')).join('')}</td>`; }).join('')}</tr>`;
         return `<div class="pg-grid"><table><tr><th></th>${dias.map(d => `<th class="${ymd(d) === hoyYmd ? 'hoy' : ''}">${DIAS[d.getDay()]} ${d.getDate()}${feriados.has(ymd(d)) ? ' 🎉' : ''}</th>`).join('')}</tr>${filas}${sinEq.length || true ? filaSin : ''}</table>
-            <div class="pie"><span><i style="background:#2ecc71"></i>en proceso</span><span><i style="background:#9fb6a8"></i>terminada</span><span><i style="background:#e67e22"></i>3 obras el mismo día</span><span><i style="background:#e74c3c"></i>sin equipo</span><span>Arrastra una obra a otro día para moverla, o a otra persona para pasársela · tocar abre la obra</span></div></div>`;
+            <div class="pie"><span><i style="background:#2ecc71"></i>en proceso</span><span><i style="background:#9fb6a8"></i>terminada</span><span><i style="background:#d9b03a"></i>horas del parte sin tarjeta</span><span><i style="background:#e67e22"></i>3 obras el mismo día</span><span><i style="background:#e74c3c"></i>sin equipo</span><span>Arrastra una obra a otro día para moverla, o a otra persona para pasársela · tocar abre la obra</span></div></div>`;
     }
 
     // ---------- arrastrar (Pointer Events: ratón e iPad) ----------
@@ -431,7 +508,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     }
 
     // ---------- acciones ----------
-    window.pgSemana = (n) => { semanaIni = n === 0 ? lunesDe(new Date()) : addD(semanaIni, 7 * n); suscribirCerrados(); render(true); };
+    window.pgSemana = (n) => { semanaIni = n === 0 ? lunesDe(new Date()) : addD(semanaIni, 7 * n); suscribirSemana(); render(true); };
     window.pgVista = (v) => { vista = v; try { localStorage.setItem('artal_prog_vista', v); } catch (_) { } render(true); };
     window.pgMisiones = (v) => { conMisiones = !!v; render(true); };
     window.pgAbrir = (id, que) => { abiertos[id] = abiertos[id] === que ? null : que; if (que !== 'mover') delete sel[id]; render(true); const el = document.getElementById('pg-ob-' + id); const inp = el && el.querySelector('input[type=datetime-local]'); if (inp) inp.focus(); };
