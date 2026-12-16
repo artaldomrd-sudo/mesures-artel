@@ -202,9 +202,27 @@ exports.instalacionAlListo = onDocumentWritten('orders/{id}', async (event) => {
     const after = event.data.after.exists ? event.data.after.data() : null; if (!after) return;
     const before = event.data.before.exists ? event.data.before.data() : {};
     const LISTO = ['listo_para_cargar', 'parcialmente_listo'];
+    const id = event.params.id;
+    /* (Dylan 2026-12-15, todo conectado) El instalador que la oficina pone en el PEDIDO (Fábrica interna / Historial) pasa al TRABAJO
+       enlazado si este todavía no tiene equipo. Caso real Lomita Maravilla: el trabajo nació sin equipo, luego asignaron a Wilson en el
+       pedido y el trabajo quedó agendado para el día siguiente «sin equipo». Solo rellena, nunca pisa un equipo ya puesto en el trabajo. */
+    try {
+        const asigA = JSON.stringify(after.asignadosInstalador || []), asigB = JSON.stringify(before.asignadosInstalador || []);
+        if (asigA !== asigB && Array.isArray(after.asignadosInstalador) && after.asignadosInstalador.some((a) => a && a.email && !a.externo)) {
+            const [q1, q2] = await Promise.all([db.collection('instalaciones').where('orderId', '==', id).get(), db.collection('instalaciones').where('orderIds', 'array-contains', id).get()]);
+            const vistos = new Set();
+            for (const d of [...q1.docs, ...q2.docs]) {
+                if (vistos.has(d.id)) continue; vistos.add(d.id);
+                const j = d.data(); if ((j.estado || 'pendiente') === 'completado') continue;
+                if ((Array.isArray(j.asignados) && j.asignados.length) || j.instaladorEmail) continue;
+                const asig = after.asignadosInstalador.filter((a) => a && a.email && !a.externo).map((a) => ({ email: String(a.email).toLowerCase(), nombre: a.nombre || '' }));
+                await d.ref.update({ asignados: asig, instaladorEmail: asig[0].email, instaladorNombre: asig[0].nombre });
+                await db.collection('movimientosInstalaciones').add({ instalacionId: d.id, cliente: j.cliente || '', obra: j.obra || '', estado: j.estado || 'pendiente', nota: 'Equipo copiado del pedido: ' + asig.map((a) => a.nombre || a.email).join(', '), por: 'Sistema ARTAL', porEmail: '', fecha: FieldValue.serverTimestamp() });
+            }
+        }
+    } catch (e) { console.error('instalacionAlListo equipo', id, e); }
     if (!LISTO.includes(after.status) || LISTO.includes(before.status)) return;
     if (after.docType === 'COMPRA_DIRECTA' || after.sinInstalacion === true || after.instalado === true) return;
-    const id = event.params.id;
     try {
         // (auditoría 2026-11-12) antes bajaba `instalaciones` entera: ahora solo los trabajos enlazados a este pedido (cualquier estado,
         // para no crear otro si ya hubo uno) y los ABIERTOS (para engancharse a uno de la misma obra).

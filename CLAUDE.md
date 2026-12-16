@@ -5168,6 +5168,26 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   `fechaSalidaEstimada` o la primera `fabSalida.{fab}` (fabricante por ítem), y un pedido `directoInstalacion` cuenta como «sin material
   de fábrica»; (6) `fechaDe` acepta Timestamp, Date o texto ISO (como `tsMs` de Instalación). Probado con Firestore simulado (parte con
   pausada sin fecha, parte terminada, borrador, atrasada, salida por fabricante, semana anterior vacía).
+- **Mi día ↔ Instalación ↔ Programa: una sola verdad (Dylan 2026-12-15: «revisa que Mi día e Instalación también estén conectados;
+  es OBLIGATORIO que todo esté conectado y que no haya duplicados»)**. Auditoría de escritores/lectores de `instalaciones`, `citas`,
+  `orders`, `partesDiarios` y arreglos: (1) **`parteCierre`** en la obra (`aplicarObras` de Mi día lo escribe en las tres salidas:
+  `{fecha, estado terminada|pausa|nofui, motivo, motivoTxt, nota, por, porEmail, fechaISO}`): Instalación lo pinta en la tarjeta
+  (`parteCierreHTML`: «📋 Parte del lun 14 dic · Miki: ⏸ pausada — «nota»») y el Programa en la lista de abajo; es el mismo dato en las
+  tres pantallas, sin buscar el parte. (2) **«No fuimos» ya escribe en la obra**: antes no tocaba nada y la obra quedaba con la fecha de
+  ese día → «atrasada» sin motivo; ahora va como la pausada (sin empezar → `porAgendar`; empezada → `enPausa`) y guarda `noFuimos` =
+  el mismo `parteCierre`; Instalación dice «📅 Por agendar · el equipo no fue el día previsto: faltó material» y el Programa igual.
+  (3) **«Atrasados» de Instalación = la regla del Programa** (abierta, día pasado, sin pausa; también la «en proceso» que nadie cerró,
+  que antes caía en «Pausadas · en espera de volver» sin que nadie la pausara); «Pausadas» = solo `enPausa`; la cabecera de una en
+  proceso con el día pasado dice «⚠ el día pasó y no se cerró (Terminada / Pausada)». (4) **Sin duplicados por obra**: los dos
+  formularios de Instalación («+ Trabajo» y el modal de gerencia) avisan con `confirm` si ya hay un trabajo ABIERTO del mismo tipo para
+  la misma obra (`mismaObra`); antes solo se sugería la misión si la obra venía del buscador. (5) **Recordatorio «Hecho» por persona
+  también en Instalación** (`marcarRecHecho`): antes cerraba para todos un recordatorio de varias personas; ahora `completadoPor` como
+  Mi día y Calendario. (6) El Calendario, al agendar un pedido, también pone `porAgendar:false` (el Programa ya no lista dos veces una
+  obra con fecha y la marca vieja). (7) **Servidor** `instalacionAlListo`: el instalador que la oficina pone en el PEDIDO pasa al
+  TRABAJO enlazado si este no tiene equipo (caso Lomita Maravilla: agendada para el día siguiente «sin equipo» con Wilson en el pedido);
+  nunca pisa un equipo ya puesto. **Deploy pendiente.** Datos revisados el 15/12 (16 abiertas, 115 cerradas, 112 pedidos, 32
+  recordatorios, 28 partes): sin partes huérfanos, sin horas dobles, sin pedidos cerrados con trabajo abierto; Aloha parte 1/2 y parte 2
+  son dos trabajos de la misma obra a propósito (obra por partes).
 - `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
   propias pasan `true` (en Safari un botón no roba el foco: sin eso, tras «Guardar» la pantalla se quedaba sin refrescar).
 - Probado con Firestore simulado por import map (`ops/_prueba-programa.html` + `ops/_pr/fs-stub.js`, borrados): 13 trabajos reales de la

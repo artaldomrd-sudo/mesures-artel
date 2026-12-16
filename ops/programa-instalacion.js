@@ -166,7 +166,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const colorDe = (email) => { const i = equipo.findIndex(u => u.email === String(email || '').toLowerCase()); return COLORES[(i < 0 ? 6 : i) % COLORES.length]; };
     const chipPersona = (a) => `<span class="pg-p" title="${E(a.email)}"><i style="background:${colorDe(a.email)}">${E(nombreCorto(a).slice(0, 1).toUpperCase())}</i>${E(nombreCorto(a))}</span>`;
     const enSemana = (j) => { const f = fechaDe(j); return f && f >= semanaIni && f < addD(semanaIni, 7) && !(j.enPausa === true && f < new Date(hoyYmd + 'T00:00')); };
-    const sinFecha = (j) => { const f = fechaDe(j); return !f || j.enPausa === true || j.porAgendar === true; };
+    const sinFecha = (j) => { const f = fechaDe(j); return !f || j.enPausa === true; };   /* porAgendar siempre va con fecha null; con fecha, la obra está en su día (no dos veces) */
     /* Atrasada: abierta, con fecha anterior a ESTA semana y sin estar en pausa. Antes no salía en ningún sitio del programa (ni en los
        días de la semana ni en «sin fecha»): la oficina no la veía hasta buscarla en Instalación. */
     const atrasada = (j) => { const f = fechaDe(j); return !!f && f < lunesDe(new Date()) && j.enPausa !== true && ['pendiente', 'en_proceso'].includes(j.estado || 'pendiente'); };
@@ -410,7 +410,9 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         const det = [TIPOS[t] || 'Tipo sin definir'];
         if (atr) det.push('⚠ ATRASADA: agendada el ' + fechaDe(j).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }) + (j.estado === 'en_proceso' ? ', en proceso y sin fecha de regreso' : ' y no se cerró'));
         if (j.enPausa === true) det.push('⏸ En pausa' + (j.pausadoDesde && j.pausadoDesde.toDate ? ' desde el ' + j.pausadoDesde.toDate().toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }) : ''));
-        else if (j.porAgendar === true) det.push('📅 por agendar');
+        else if (j.porAgendar === true) det.push('📅 por agendar · el equipo no fue' + (j.noFuimos && j.noFuimos.motivoTxt ? ': ' + j.noFuimos.motivoTxt : ''));
+        /* Lo que marcó el encargado en Mi día (parteCierre, lo escribe aplicarObras): un solo dato, el mismo que ve Instalación. */
+        if (j.parteCierre && j.parteCierre.estado) { const p = j.parteCierre; det.push('📋 ' + (p.por ? String(p.por).split(' ')[0] + ' ' : '') + (p.fecha ? 'el ' + p.fecha.slice(8, 10) + '/' + p.fecha.slice(5, 7) : '') + ': ' + (p.estado === 'terminada' ? 'terminada' : p.estado === 'pausa' ? 'pausada' : 'no fueron') + (p.nota ? ' — «' + p.nota + '»' : '')); }
         mat.forEach(m => det.push(m.txt));
         if (conMisiones && mis.length) det.push(mis.length + ' misión' + (mis.length > 1 ? 'es' : '') + ': ' + mis.map(m => m.titulo).join(' · '));
         det.push(asg.length ? asg.map(nombreCorto).join(', ') : '<span style="color:#e74c3c;font-weight:bold">sin equipo</span>');

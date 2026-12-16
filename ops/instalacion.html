@@ -847,7 +847,7 @@
         const fmt = (d) => d.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
         // En proceso (usuario 2026-10-01): se dice desde cuándo empezaron y, si falta terminar, cuándo vuelven.
         // Fecha en el pasado = la obra quedó en espera de volver (falta algo) → se pide «Retomar» con el día de regreso.
-        if (j.porAgendar === true && !j.fecha && j.estado === 'pendiente') return `📅 Por agendar · el equipo no fue el día previsto${j.pausadoPor ? ' (' + j.pausadoPor + ')' : ''} · la oficina le pone fecha`;   // (M4)
+        if (j.porAgendar === true && !j.fecha && j.estado === 'pendiente') return `📅 Por agendar · el equipo no fue el día previsto${j.noFuimos && j.noFuimos.motivoTxt ? ': ' + esc(j.noFuimos.motivoTxt) : ''}${j.pausadoPor ? ' (' + esc(j.pausadoPor) + ')' : ''} · la oficina le pone fecha`;   // (M4)
         if (j.enPausa === true && j.estado !== 'completado') {
             const pd = (j.pausadoDesde && j.pausadoDesde.toDate) ? j.pausadoDesde.toDate() : null;
             return `⏸ En pausa${pd ? ' desde el ' + fmt(pd) : ''} · hasta nuevo aviso${j.pausadoPor ? ' (' + j.pausadoPor + ')' : ''}`;
@@ -858,7 +858,7 @@
             let s = ir ? `🔧 En proceso desde el ${fmt(ir)}` : '🔧 En proceso';
             if (ini && d0(ini).getTime() > hoy0) s += ` · ↩ vuelven el ${fmt(ini)}`;
             else if (ini && d0(ini).getTime() === hoy0) s += ' · hoy en la obra';
-            else s += ' · ⏸ en espera de volver';
+            else s += ' · ⚠ el día pasó y no se cerró (Terminada / Pausada): falta cerrarla en Mi día o reagendarla';   // (2026-12-15) antes decía «en espera de volver» aunque nadie la hubiera pausado
             return s;
         }
         if (!ini) return '📋 Sin fecha (por programar)';
@@ -1094,6 +1094,7 @@
                 · ${asignadoTxt(j)}
                 ${j.direccion ? '<br>📌 ' + esc(j.direccion) : ''}
                 ${j.notas ? '<br>' + esc(j.notas) : ''}
+                ${parteCierreHTML(j)}
                 ${(estado === 'completado' && j.validadoPor) ? `<br><span style="color:#2ecc71;font-weight:bold;">✓ Validado por ${esc(j.validadoPor)}${fmtFechaHora(j.validadoFecha) ? ' · ' + fmtFechaHora(j.validadoFecha) : ''}</span>` : ''}
                 ${(estado === 'completado' && tipoDeJob(j) === 'medicion') ? medicionEstadoHTML(j) : ''}
                 ${encuestaHTML(j)}
@@ -1364,12 +1365,14 @@
     const FILTROS_INST = {
         hoy: { g: 'Hoy', label: 'Hoy en obra', ic: '📅', f: (j) => j.estado !== 'completado' && j.enPausa !== true && jobEnDia(j, new Date()) },
         sinFecha: { g: 'Hoy', label: 'Sin fecha', ic: '📋', f: (j) => j.estado !== 'completado' && j.enPausa !== true && !jobDate(j) },
-        atrasados: { g: 'Hoy', label: 'Atrasados', ic: '⏰', f: (j) => (j.estado === 'pendiente' || !j.estado) && jobDate(j) && d0(jobDate(j)).getTime() < hoy0() },
+        // (Dylan 2026-12-15, todo conectado) misma regla que el Programa de instalación: abierta, con el día ya pasado y sin pausa — también la
+        // «en proceso» que nadie cerró (antes caía en «Pausadas» aunque nadie la hubiera pausado).
+        atrasados: { g: 'Hoy', label: 'Atrasados', ic: '⏰', f: (j) => j.estado !== 'completado' && j.enPausa !== true && jobDate(j) && d0(jobDate(j)).getTime() < hoy0() },
         abiertos: { g: 'Seguimiento', label: 'Todos abiertos', ic: '🗂', f: (j) => j.estado !== 'completado' },
         porEmpezar: { g: 'Seguimiento', label: 'Por empezar', ic: '🟡', f: (j) => j.estado === 'pendiente' || !j.estado },
         enProceso: { g: 'Seguimiento', label: 'En proceso', ic: '🔧', f: (j) => j.estado === 'en_proceso' },
         // Pausadas (Dylan 2026-11-12): una obra en pausa «no se ha previsto volver hasta nuevo aviso»; vive aquí, no en Hoy ni en Sin fecha.
-        enEspera: { g: 'Seguimiento', label: 'Pausadas · en espera de volver', ic: '⏸', f: (j) => j.estado !== 'completado' && (j.enPausa === true || (j.estado === 'en_proceso' && jobDate(j) && d0(jobDate(j)).getTime() < hoy0())) },
+        enEspera: { g: 'Seguimiento', label: 'Pausadas · en espera de volver', ic: '⏸', f: (j) => j.estado !== 'completado' && j.enPausa === true },
         mediciones: { g: 'Seguimiento', label: 'Mediciones por entregar', ic: '📏', f: (j) => j.medicionPendienteOficina === true },
         completados7: { g: 'Seguimiento', label: 'Completados 7 días', ic: '✅', f: (j) => j.estado === 'completado' && fechaValJob(j) >= Date.now() - 7 * 86400000 }
     };
@@ -1658,7 +1661,11 @@
     };
     window.marcarRecHecho = async function (id) {
         if (!confirm('¿Marcar como hecho?\n\nSi lo marcas por error, puedes reabrirlo desde el Calendario.')) return;
-        try { await updateDoc(doc(db, 'citas', id), { completada: true, fechaCompletada: serverTimestamp(), recordatoriosPendientes: false }); }
+        // (2026-12-15) misma escritura que «Hecho» de Mi día y del Calendario: un recordatorio de varias personas solo se cierra cuando todas lo marcan.
+        const c = recsCache.find(x => x.id === id) || {}; const asg = Array.isArray(c.asignados) ? c.asignados : [];
+        const cp = (c.completadoPor || []).includes(usuario.email) ? (c.completadoPor || []) : (c.completadoPor || []).concat([usuario.email]);
+        const todos = asg.length <= 1 || asg.every(p => cp.includes(p.email));
+        try { await updateDoc(doc(db, 'citas', id), { completadoPor: cp, ...(todos ? { completada: true, fechaCompletada: serverTimestamp(), recordatoriosPendientes: false, completadoDesde: 'instalacion' } : {}) }); }
         catch (e) { alert('No se pudo marcar: ' + e.message); }
     };
     window.completarEtapaRec = async function (id, idx) {
@@ -1722,6 +1729,14 @@
         return `<br><span style="color:#556;font-weight:normal;font-size:12.5px;">🔗 Medidas → ${items.join(' → ')}${espera}</span>`;
     }
     function tipoDeJob(j) { return j.tipoTrabajo || ((j.orderId || (Array.isArray(j.orderIds) && j.orderIds.length)) ? 'instalacion' : ''); }
+    /* Lo que el encargado marcó en Mi día al cerrar el día (`parteCierre`, lo escribe aplicarObras de parte-diario.html): estado, motivo y su nota.
+       Así la oficina lo ve en la tarjeta sin abrir el parte (Dylan 2026-12-15). */
+    function parteCierreHTML(j) {
+        const p = j.parteCierre; if (!p || !p.estado) return '';
+        const est = p.estado === 'terminada' ? '✅ terminada' : p.estado === 'pausa' ? '⏸ pausada' : p.estado === 'nofui' ? '❌ no fueron' + (p.motivoTxt ? ' (' + p.motivoTxt + ')' : '') : p.estado;
+        const f = p.fecha ? new Date(p.fecha + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+        return `<br><span class="parte-cierre">📋 Parte${f ? ' del ' + esc(f) : ''}${p.por ? ' · ' + esc(String(p.por).split(' ')[0]) : ''}: <b>${esc(est)}</b>${p.nota ? ' — «' + esc(p.nota) + '»' : ''}</span>`;
+    }
     function encuestaAplica(j) { const t = tipoDeJob(j); return t === 'reparacion_artal' || t === 'reparacion_otra' || t === 'instalacion'; }
     window.encuestaAplica = encuestaAplica;
     // «📋 Parte: Roosevelt» (2026-12-03): el encargado que lleva el parte diario de esta obra (el de más rango entre los asignados).
@@ -1905,6 +1920,11 @@
         if (!cliente) { alert('Escribe el cliente.'); return; }
         if (esGpsTexto(document.getElementById('tr-obra').value)) { alert('En «Obra / Ubicación» va el NOMBRE de la obra (ej. «Villa Aloha-1»), no coordenadas ni un enlace de Maps: eso va en la casilla GPS.'); return; }
         const fechaStr = document.getElementById('tr-fecha').value;
+        if (!trJobOrigenId) {   // (2026-12-15) la misma obra con un trabajo ABIERTO del mismo tipo → no se crea otro sin confirmar (antes solo se sugería la misión si venía del buscador)
+            const obraTxt = document.getElementById('tr-obra').value.trim();
+            const dupObra = allJobs.find(x => (x.estado || 'pendiente') !== 'completado' && tipoDeJob(x) === tipo && mismaObra(cliente, obraTxt, x.cliente, x.obra));
+            if (dupObra && !confirm(`«${[dupObra.cliente, dupObra.obra].filter(Boolean).join(' — ')}» ya tiene un trabajo abierto de este tipo (${etiquetaTrabajo(dupObra)}${jobDate(dupObra) ? ', ' + jobDate(dupObra).toLocaleDateString('es-DO') : ', sin fecha'}).\n\nLo normal es agregarle una misión a ese trabajo, no crear otro.\n\n¿Crear OTRO trabajo de todos modos?`)) return;
+        }
         const trEmails = Array.from(document.querySelectorAll('#tr-instaladores input:checked')).map(c => c.value);
         const trAsig = trEmails.length
             ? trEmails.map(em => { const u = instaladores.find(x => x.email === em); return { email: em, nombre: u ? u.nombre : (em === yo.email ? yo.nombre : '') }; })
@@ -2080,6 +2100,10 @@
         if (datos.fecha) { datos.enPausa = false; datos.pausadoDesde = null; }   // editar con fecha = ya no está en pausa
         // A5: un trabajo que no es instalación no lleva orderId (el pedido no lo sigue); el pedido elegido queda como referencia.
         if (tipoJob && tipoJob !== 'instalacion' && datos.orderId) { datos.pedidoReferenciaId = datos.orderId; datos.orderId = null; datos.orderIds = []; }
+        if (!editingId) {   // (2026-12-15) misma obra + mismo tipo ya abierta → confirmar antes de duplicar
+            const dupObra = allJobs.find(x => (x.estado || 'pendiente') !== 'completado' && tipoDeJob(x) === (tipoJob || 'instalacion') && mismaObra(cliente, datos.obra, x.cliente, x.obra));
+            if (dupObra && !datos.orderId && !confirm(`«${[dupObra.cliente, dupObra.obra].filter(Boolean).join(' — ')}» ya tiene un trabajo abierto de este tipo (${etiquetaTrabajo(dupObra)}${jobDate(dupObra) ? ', ' + jobDate(dupObra).toLocaleDateString('es-DO') : ', sin fecha'}).\n\n¿Crear OTRO trabajo de todos modos?`)) return;
+        }
         // A7: nunca dos trabajos abiertos para el mismo pedido.
         if (!editingId && datos.orderId) {
             const dup = jobsDeOrden(datos.orderId).find(j => (j.estado || 'pendiente') !== 'completado');
