@@ -483,6 +483,24 @@ exports.medicionAOficina = onDocumentWritten('instalaciones/{id}', async (event)
 
 // Cierre AUTOMÁTICO de una medición «por cotizar» (Dylan 2026-10-13): cuando el cuaderno envía una cotización o un pedido de fábrica
 // de la misma obra (regla mismaObra), la medición pasa a 'cotizada' con el enlace al documento, sin que nadie marque nada.
+// Un pedido de FÁBRICA nuevo (mandado directo desde el cuaderno, sin cotizacionOrigenId) hereda el anticipo que ya tenga la
+// COTIZACIÓN de la misma obra (Dylan 2026-12-16, caso Heinz: el anticipo quedó en la cotización y el pedido de fábrica decía 0).
+// Solo copia si el pedido nuevo no tiene pago propio; deja `espejoDe` como lo hace espejarAnticipoEnFab.
+exports.anticipoSigueAFabrica = onDocumentCreated('orders/{id}', async (event) => {
+    const d = event.data; if (!d) return; const o = d.data() || {}; const id = event.params.id;
+    if (!/^FAB/.test(String(o.docType || '')) || o.docType === 'COMPRA_DIRECTA' || o.cotizacionOrigenId) return;
+    try {
+        const propio = await db.doc('ordersPago/' + id).get(); if (propio.exists && propio.data().anticipo && propio.data().anticipo.recibido) return;
+        const mismos = await db.collection('orders').where('cliente', '==', o.cliente || '').get();
+        const cots = mismos.docs.filter((x) => /^COT/.test(String(x.data().docType || '')) && mismaObra(o.cliente, o.obra, x.data().cliente, x.data().obra));
+        for (const c of cots) {
+            const p = await db.doc('ordersPago/' + c.id).get(); if (!p.exists || !p.data().anticipo || !p.data().anticipo.recibido) continue;
+            await db.doc('ordersPago/' + id).set({ anticipo: p.data().anticipo, anticipos: p.data().anticipos || [], actualizado: FieldValue.serverTimestamp(), espejoDe: c.id }, { merge: true });
+            console.log('anticipoSigueAFabrica:', id, o.cliente, o.obra, '← anticipo de la cotización', c.id);
+            return;
+        }
+    } catch (e) { console.error('anticipoSigueAFabrica', id, e); }
+});
 exports.medicionAlCotizar = onDocumentCreated('orders/{id}', async (event) => {
     const o = event.data ? event.data.data() : null; if (!o) return;
     if (o.docType === 'COMPRA_DIRECTA') return;
@@ -2833,7 +2851,14 @@ const ABIERTOS_ANTICIPO = ['solicitada', 'costeada', 'enviada_cliente', 'pendien
 // (2026-12-03) El pago vive en ordersPago/{orderId} (solo admin lo lee; solo el servidor lo escribe), nunca en `orders`.
 async function espejarAnticipoEnFab(orderId, o, anticipo, lista) {
     if (String(o.docType || '').indexOf('COT') !== 0) return;
+    /* (Dylan 2026-12-16, caso Heinz: «el sistema automáticamente debería vincularlo cuando pase a fábrica») además de los pedidos
+       creados desde la cotización (cotizacionOrigenId), los de fábrica ABIERTOS de la MISMA obra mandados directo desde el cuaderno. */
     const fabs = await db.collection('orders').where('cotizacionOrigenId', '==', orderId).get();
+    const vistos = new Set(fabs.docs.map((d) => d.id));
+    try {
+        const mismos = await db.collection('orders').where('cliente', '==', o.cliente || '').get();
+        mismos.docs.filter((d) => !vistos.has(d.id) && d.id !== orderId && /^FAB/.test(String(d.data().docType || '')) && d.data().docType !== 'COMPRA_DIRECTA' && mismaObra(o.cliente, o.obra, d.data().cliente, d.data().obra)).forEach((d) => { vistos.add(d.id); fabs.docs.push(d); });
+    } catch (e) { console.error('espejarAnticipoEnFab mismaObra', orderId, e); }
     for (const f of fabs.docs) { if (ABIERTOS_ANTICIPO.includes(f.data().status)) { try { await db.doc('ordersPago/' + f.id).set({ anticipo, anticipos: lista, actualizado: FieldValue.serverTimestamp(), espejoDe: orderId }, { merge: true }); } catch (_) { } } }
 }
 // Lista de entradas de un pedido: la de ordersPago; si todavía no existe (pedido anterior a la migración), la que traiga `orders`.

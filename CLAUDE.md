@@ -4133,6 +4133,14 @@ destinatarios Wilson y Dylan) → trigger `mensajeCoordinadorPush` manda el push
   gerencia (admin) lo ve** (Dylan 2026-10-06: «no es información relevante para nadie más que Anny y yo»): caja en Cotizaciones solo
   admin, caja/chip en Fábrica interna e Historial (páginas admin); NADA en ALUCUFEL ni en Instalación. Pendiente (Dylan, mismo
   día): una sola entrada — el anticipo se registra en Citrus y viaja al Panel (cuenta 200204 / recibos) en vez de marcarse dos veces.
+- **El anticipo sigue a la obra, no al documento (Dylan 2026-12-16, caso Heinz: el anticipo de 441,000 quedó en la cotización y el pedido de
+  fábrica mandado directo desde el cuaderno decía 0; «el sistema automáticamente debería vincularlo cuando pase a fábrica»)**:
+  `espejarAnticipoEnFab` copia el pago de la cotización también a los pedidos FAB ABIERTOS de la MISMA obra (`mismaObra`, mismo cliente) aunque
+  no tengan `cotizacionOrigenId`; y el trigger nuevo **`anticipoSigueAFabrica`** (onDocumentCreated orders, FAB sin `cotizacionOrigenId`)
+  hereda al nacer el anticipo de la cotización de la misma obra (`espejoDe`). Nunca pisa un pago propio del pedido. **Deploy pendiente.**
+  Regla de Dylan para los montos de una obra: no todas las obras tienen UNA cotización (Aloha = cot. 335 completa + 358 baranda + 418
+  transporte e instalación + 635 modificación de mamparas); el Panel no guarda el monto contratado, vive en Citrus (`Monto` = base,
+  `Impuesto1` = ITBIS). El resumen para el banco del 16/12 se armó a mano con esas cotizaciones (scratchpad, no versionado).
 - **Pago completo (Dylan 2026-10-27, caso Niza: Marie Hélène Dentressangle pagó en efectivo ventanas + shutters, factura al
   contado nº 290 de Citrus, que la sync de anticipos nunca trae porque solo lee la entidad `anticipo`)**: la caja pasó a un módulo
   compartido **`ops/anticipo-ui.js`** (`montarAnticipoUI({pedidosDelCliente})` → `anticipoHTML(id,o)`, `anticipoChipHTML`,
