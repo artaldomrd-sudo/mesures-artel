@@ -5142,6 +5142,15 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   recordatoriosPendientes, enPausa false, pausadoDesde null, porAgendar false; `sin_fecha` → pendiente), `cambiosEquipo` (= «Lo tomo yo»:
   `asignados` + `instaladorEmail/Nombre`), y siempre un movimiento en `movimientosInstalaciones` con «… desde el Programa de instalación».
   No hay push al equipo (igual que reprogramar desde Instalación): la obra aparece en Mi día el día agendado.
+- **Las obras TERMINADAS de la semana también se ven (Dylan 2026-12-15, captura: «cuando un día ya pasó marca todo el equipo como
+  libre, ¿por qué?»)**: antes solo se bajaban las abiertas y al terminar una obra desaparecía del día. `suscribirCerrados()` se
+  suscribe por semana a `instalaciones where validadoFecha in [lunes, lunes+7)` (un solo campo, como Instalación; se renueva en
+  `pgSemana`) y se quedan las `completado`/`parcialmente_instalado`; `diaDe(j)` las pinta en su `fecha` si cae en la semana, si no el
+  día en que se validaron. En la vista por día salen como `obraTerminadaHTML` (`.pg-ob.done`: «✓ COMPLETADO · validada por X el d mes
+  a las h», equipo, solo «Abrir en Instalación»); en la cuadrícula `.pg-cel.done` con ✓, sin arrastre (solo abre) y fuera de la fila
+  «Sin equipo». La cabecera de un día PASADO dice «N trabajos · todos terminados» (sin «libres»), y vacío «Ningún trabajo registrado
+  ese día» sin el enlace de agendar; hoy vacío dice «Nada agendado para hoy»; el futuro sigue igual. Los KPIs y «N trabajos agendados»
+  siguen contando solo las abiertas (+ «· M terminados» en la cabecera de la semana). Probado con Firestore simulado.
 - `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
   propias pasan `true` (en Safari un botón no roba el foco: sin eso, tras «Guardar» la pantalla se quedaba sin refrescar).
 - Probado con Firestore simulado por import map (`ops/_prueba-programa.html` + `ops/_pr/fs-stub.js`, borrados): 13 trabajos reales de la

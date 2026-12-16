@@ -52,7 +52,8 @@ const CSS = `
 .pg-vacio{background:#fff;border:1px dashed #d6dde6;border-radius:var(--radius);padding:12px 14px;color:#6b7684;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .pg-vacio a{color:var(--artal-blue);font-weight:bold;text-decoration:none;font-size:12.5px}
 .pg-ob{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;border-left:6px solid var(--artal-blue);display:flex;flex-direction:column;gap:6px}
-.pg-ob.proc{border-left-color:#2ecc71}.pg-ob.alerta{border-left-color:#e74c3c}
+.pg-ob.proc{border-left-color:#2ecc71}.pg-ob.alerta{border-left-color:#e74c3c}.pg-ob.done{border-left-color:#9fb6a8;background:#f6f9f7;box-shadow:none;opacity:.92}
+.pg-vacio.pasado{background:transparent;border-style:dotted;color:#8a95a3}
 .pg-ob .top{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
 .pg-ob .hora{font-weight:bold;color:var(--artal-blue);min-width:56px;font-size:14px}
 .pg-ob .hora.sin{color:#6b7684;font-weight:normal;font-size:12px}
@@ -60,7 +61,7 @@ const CSS = `
 .pg-ob .tit b{font-size:15px;color:#1f2a36;display:block}
 .pg-ob .tit small{color:#6b7684;font-size:12px}
 .pg-chip{display:inline-block;font-size:10.5px;font-weight:bold;padding:2px 8px;border-radius:10px;background:var(--artal-light);color:var(--artal-blue);text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
-.pg-chip.proc{background:#eafaf1;color:#1e8449}.pg-chip.pausa{background:#eef0f3;color:#5b6a78}
+.pg-chip.proc{background:#eafaf1;color:#1e8449}.pg-chip.done{background:#e6efe9;color:#4e6b5a}.pg-chip.pausa{background:#eef0f3;color:#5b6a78}
 .pg-chip.post{background:#f3e8fb;color:#7d3c98}.pg-chip.rep{background:#fff3e6;color:#b9600f}.pg-chip.med{background:#e8f6f3;color:#117a65}
 .pg-eq{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .pg-eq .lbl{font-size:12px;color:#6b7684}
@@ -99,7 +100,7 @@ const CSS = `
 .pg-cel{font-size:11.5px;line-height:1.25;border-radius:6px;padding:4px 6px;margin-bottom:4px;background:var(--artal-light);color:#1f2a36;border-left:3px solid var(--artal-blue);cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
 .pg-cel.proc{border-left-color:#2ecc71}.pg-cel.post{border-left-color:#9b59b6}.pg-cel.rep{border-left-color:#e67e22}.pg-cel.med{border-left-color:#117a65}
 .pg-cel.x3{background:#fff3e6;border-left-color:#e67e22}
-.pg-cel.sin{background:#fdecea;border-left-color:#e74c3c}
+.pg-cel.sin{background:#fdecea;border-left-color:#e74c3c}.pg-cel.done{background:#f1f5f2;border-left-color:#9fb6a8;color:#5b6a78;cursor:pointer}
 .pg-cel b{display:block;color:var(--artal-blue);font-size:11px}
 .pg-cel.libre{background:transparent;border:1px dashed #d6dde6;color:#6b7684;text-align:center;cursor:default;touch-action:auto}
 .pg-cel.arrastrando{opacity:.4}
@@ -187,6 +188,24 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const matSaleElMismoDia = (j, f) => ordenesDe(j).some(id => { const x = (getOrders ? getOrders() : []).find(o => o.id === id); const o = x && x.data; return o && !o.entregado && ['pendiente_fabrica', 'en_fabrica'].includes(o.status) && o.fechaSalidaEstimada && o.fechaSalidaEstimada >= ymd(f); });
 
     // ---------- datos ----------
+    /* Las obras TERMINADAS de la semana que se mira (Dylan 2026-12-15, captura: «cuando un día ya pasó marca todo el equipo como
+       libre»): antes solo se bajaban las abiertas, así que al terminar una obra desaparecía del día y el día quedaba «vacío». Se
+       suscribe por semana a `validadoFecha` dentro del rango (misma consulta de un solo campo que Instalación) y se pintan como
+       terminadas, sin acciones. */
+    let cerrados = [], unsubCerr = null;
+    function suscribirCerrados() {
+        if (unsubCerr) { try { unsubCerr(); } catch (e) { /* nada */ } unsubCerr = null; }
+        const a = new Date(semanaIni), b = addD(semanaIni, 7);
+        unsubCerr = onSnapshot(query(collection(db, 'instalaciones'), where('validadoFecha', '>=', a), where('validadoFecha', '<', b)), (s) => {
+            cerrados = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(j => j.estado === 'completado' || j.estado === 'parcialmente_instalado');
+            render();
+        }, () => { cerrados = []; });
+    }
+    suscribirCerrados();
+    const terminada = (j) => j.estado === 'completado' || j.estado === 'parcialmente_instalado';
+    const validadoDe = (j) => j.validadoFecha && j.validadoFecha.toDate ? j.validadoFecha.toDate() : (j.validadoFecha ? new Date(j.validadoFecha) : null);
+    /* Día en que se pinta una obra: la abierta por su fecha; la terminada por su fecha si cae en la semana, si no por el día en que se validó. */
+    const diaDe = (j) => { if (!terminada(j)) return fechaDe(j); const f = fechaDe(j); if (f && f >= semanaIni && f < addD(semanaIni, 7)) return f; return validadoDe(j) || f; };
     onSnapshot(query(collection(db, 'instalaciones'), where('estado', 'in', ['pendiente', 'en_proceso', 'sin_fecha'])), (s) => { jobs = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(abierto); render(); }, (e) => { cont.innerHTML = `<p class="empty">No se pudieron leer los trabajos: ${E(e.message)}</p>`; });
     // Filas en el orden del parte diario: los encargados según `rrhhConfig/parteDiario.encargados` (Wilson › Miki › Roosevelt), luego el
     // resto de instaladores y al final los ayudantes.
@@ -211,19 +230,21 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         const ae = document.activeElement;
         if (!forzar && ae && cont.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && !['checkbox', 'radio'].includes(ae.type)) return;
         const delaSemana = jobs.filter(enSemana).sort((a, b) => fechaDe(a) - fechaDe(b));
+        const cerrSem = cerrados.filter(j => !jobs.some(x => x.id === j.id) && diaDe(j)).sort((a, b) => diaDe(a) - diaDe(b));
+        const todas = delaSemana.concat(cerrSem);   /* abiertas + terminadas: lo que se pinta por día y por persona */
         const sinF = jobs.filter(j => !enSemana(j) && sinFecha(j));
-        const hayDom = delaSemana.some(j => fechaDe(j).getDay() === 0);
+        const hayDom = todas.some(j => diaDe(j).getDay() === 0);
         const dias = []; for (let i = 0; i < (hayDom ? 7 : 6); i++) dias.push(addD(semanaIni, i));
         const fin = dias[dias.length - 1];
-        const porDia = (d) => delaSemana.filter(j => ymd(fechaDe(j)) === ymd(d));
-        const porPersonaDia = {}; delaSemana.forEach(j => asignadosDe(j).forEach(a => { const k = a.email.toLowerCase() + '|' + ymd(fechaDe(j)); (porPersonaDia[k] = porPersonaDia[k] || []).push(j); }));
+        const porDia = (d) => todas.filter(j => ymd(diaDe(j)) === ymd(d));
+        const porPersonaDia = {}; todas.forEach(j => asignadosDe(j).forEach(a => { const k = a.email.toLowerCase() + '|' + ymd(diaDe(j)); (porPersonaDia[k] = porPersonaDia[k] || []).push(j); }));
         const orders = getOrders ? getOrders() : [];
         const sinEquipo = delaSemana.filter(j => !asignadosDe(j).length).length;
         const enFabrica = delaSemana.filter(j => materialDe(j).some(m => m.cls === 'fab')).length;
         const rangoTxt = `${semanaIni.getDate()} ${semanaIni.getMonth() !== fin.getMonth() ? MESES_C[semanaIni.getMonth()] + ' ' : ''}– ${fin.getDate()} ${MESES_C[fin.getMonth()]} ${fin.getFullYear()}`;
 
         let h = `
-        <div class="pg-weeknav"><button type="button" onclick="pgSemana(-1)">‹ Anterior</button><b>Semana ${nSemana(semanaIni)} · ${rangoTxt}<small>${delaSemana.length} trabajo${delaSemana.length === 1 ? '' : 's'} agendado${delaSemana.length === 1 ? '' : 's'}${ymd(semanaIni) !== ymd(lunesDe(new Date())) ? ' · <a href="#" onclick="pgSemana(0);return false" style="color:var(--artal-blue);font-weight:bold">volver a esta semana</a>' : ''}</small></b><button type="button" onclick="pgSemana(1)">Siguiente ›</button></div>
+        <div class="pg-weeknav"><button type="button" onclick="pgSemana(-1)">‹ Anterior</button><b>Semana ${nSemana(semanaIni)} · ${rangoTxt}<small>${delaSemana.length} trabajo${delaSemana.length === 1 ? '' : 's'} agendado${delaSemana.length === 1 ? '' : 's'}${cerrSem.length ? ' · ' + cerrSem.length + ' terminado' + (cerrSem.length === 1 ? '' : 's') : ''}${ymd(semanaIni) !== ymd(lunesDe(new Date())) ? ' · <a href="#" onclick="pgSemana(0);return false" style="color:var(--artal-blue);font-weight:bold">volver a esta semana</a>' : ''}</small></b><button type="button" onclick="pgSemana(1)">Siguiente ›</button></div>
         <div class="pg-kpis"><div class="pg-kpi"><b>${delaSemana.length}</b><span>trabajos esta semana</span></div><div class="pg-kpi ${sinEquipo ? 'red' : ''}"><b>${sinEquipo}</b><span>sin equipo asignado</span></div><div class="pg-kpi ${enFabrica ? 'warn' : ''}"><b>${enFabrica}</b><span>con material aún en fábrica</span></div><div class="pg-kpi"><b>${sinF.length}</b><span>abiertas sin fecha</span></div></div>
         <div class="pg-vista"><span class="lbl">Ver:</span><button type="button" class="${vista === 'dia' ? 'on' : ''}" onclick="pgVista('dia')">Por día</button><button type="button" class="${vista === 'per' ? 'on' : ''}" onclick="pgVista('per')">Por persona</button><span class="sp"></span><label><input type="checkbox" ${conMisiones ? 'checked' : ''} onchange="pgMisiones(this.checked)"> Mostrar misiones</label></div>
         <div class="pg-leyenda"><span><i style="background:#1C4E7A"></i>Por empezar</span><span><i style="background:#2ecc71"></i>En proceso</span><span><i style="background:#e74c3c"></i>Falta algo (equipo / material)</span></div>`;
@@ -231,10 +252,19 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         if (vista === 'dia') {
             h += dias.map(d => {
                 const lista = porDia(d); const k = ymd(d); const fer = feriados.get(k);
+                const pasado = k < hoyYmd;
                 const libres = equipo.filter(u => !lista.some(j => asignadosDe(j).some(a => a.email.toLowerCase() === u.email))).map(u => (u.nombre || u.email).split(' ')[0]);
-                const resumen = lista.length ? `${lista.length} trabajo${lista.length === 1 ? '' : 's'}${libres.length === 0 ? ' · todo el equipo ocupado' : libres.length < equipo.length ? ' · libre' + (libres.length > 1 ? 's' : '') + ': ' + libres.join(', ') : ''}` : 'nada agendado';
+                const nTerm = lista.filter(terminada).length;
+                /* Un día pasado describe lo que se hizo (no quién estaba «libre»); hoy y el futuro siguen diciendo quién queda libre. */
+                const resumen = lista.length
+                    ? `${lista.length} trabajo${lista.length === 1 ? '' : 's'}` + (pasado
+                        ? (nTerm ? ` · ${nTerm === lista.length ? (lista.length === 1 ? 'terminado' : 'todos terminados') : nTerm + ' terminado' + (nTerm === 1 ? '' : 's')}` : '')
+                        : (nTerm ? ` · ${nTerm} terminado${nTerm === 1 ? '' : 's'}` : '') + (libres.length === 0 ? ' · todo el equipo ocupado' : libres.length < equipo.length ? ' · libre' + (libres.length > 1 ? 's' : '') + ': ' + libres.join(', ') : ''))
+                    : (pasado ? 'sin trabajos registrados' : 'nada agendado');
                 return `<div class="pg-dia"><div class="pg-dia-h ${k === hoyYmd ? 'hoy' : ''}"><b>${DIAS_L[d.getDay()]} ${d.getDate()}</b><span>${E(resumen)}</span>${fer ? `<span class="fer">🎉 ${E(fer)}</span>` : ''}</div>
-                    ${lista.length ? lista.map(j => obraHTML(j, porPersonaDia)).join('') : `<div class="pg-vacio"><span>${fer ? 'Feriado.' : 'Todo el equipo libre.'}${sinF.length ? ` Hay ${sinF.length} obra${sinF.length === 1 ? '' : 's'} abierta${sinF.length === 1 ? '' : 's'} sin fecha abajo.` : ''}</span>${sinF.length ? '<a href="#pg-sinfecha" onclick="document.getElementById(\'pg-sinfecha\').open=true">Agendar una ›</a>' : ''}</div>`}</div>`;
+                    ${lista.length ? lista.map(j => obraHTML(j, porPersonaDia)).join('') : pasado
+                        ? `<div class="pg-vacio pasado"><span>${fer ? 'Feriado.' : 'Ningún trabajo registrado ese día.'}</span></div>`
+                        : `<div class="pg-vacio"><span>${fer ? 'Feriado.' : (k === hoyYmd ? 'Nada agendado para hoy.' : 'Todo el equipo libre.')}${sinF.length ? ` Hay ${sinF.length} obra${sinF.length === 1 ? '' : 's'} abierta${sinF.length === 1 ? '' : 's'} sin fecha abajo.` : ''}</span>${sinF.length ? '<a href="#pg-sinfecha" onclick="document.getElementById(\'pg-sinfecha\').open=true">Agendar una ›</a>' : ''}</div>`}</div>`;
             }).join('');
         } else {
             h += gridHTML(dias, delaSemana, porPersonaDia);
@@ -250,6 +280,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     }
 
     function obraHTML(j, porPersonaDia) {
+        if (terminada(j)) return obraTerminadaHTML(j);
         const f = fechaDe(j); const asg = asignadosDe(j); const t = tipoDe(j); const mis = misionesPend(j); const mat = materialDe(j);
         const estado = j.enPausa === true ? 'pausa' : (j.estado === 'en_proceso' ? 'proc' : 'pend');
         const avisos = [];
@@ -287,6 +318,17 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
             ${ab === 'mover' ? moverHTML(j) : ab === 'asignar' ? asignarHTML(j) : ''}
         </div>`;
     }
+    /* Obra ya terminada en la semana: se muestra como registro (quién fue, cuándo se validó), sin Mover / Asignar. */
+    function obraTerminadaHTML(j) {
+        const f = diaDe(j); const asg = asignadosDe(j); const t = tipoDe(j); const v = validadoDe(j);
+        const pry = idsProyectoObra(getOrders ? getOrders() : [], { cliente: j.cliente, obra: j.obra, ids: [j.orderId, j.pedidoReferenciaId, ...(Array.isArray(j.orderIds) ? j.orderIds : [])] });
+        const cuando = v ? v.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }) + (sinHora(v) ? '' : ' a las ' + horaTxt(v)) : '';
+        return `<div class="pg-ob done" id="pg-ob-${j.id}">
+            <div class="top"><span class="hora ${sinHora(f) ? 'sin' : ''}">${horaTxt(f) || 'sin hora'}</span><div class="tit"><b>${E(lugar(j))}</b><small>${E(TIPOS[t] || 'Tipo sin definir')}${cuando ? ' · ✓ validada' + (j.validadoPor ? ' por ' + E(String(j.validadoPor).split(' ')[0]) : '') + ' el ' + E(cuando) : ''}</small></div><span class="pg-chip done">✓ ${E(etiquetaTrabajo(j))}</span>${TIPO_CLASE[t] ? `<span class="pg-chip ${TIPO_CLASE[t]}">${E(TIPOS[t])}</span>` : ''}${pry.length ? pryChipHTML(pry, { ocultarSin: true }) : ''}</div>
+            <div class="pg-eq"><span class="lbl">Equipo:</span>${asg.length ? asg.map(chipPersona).join('') : '<span class="pg-p">sin equipo registrado</span>'}</div>
+            <div class="pg-acc"><a href="instalacion.html?job=${encodeURIComponent(j.id)}">Abrir en Instalación ›</a></div>
+        </div>`;
+    }
     const moverHTML = (j) => `<div class="pg-inl"><div class="row"><span>Nuevo día</span><input type="datetime-local" id="pg-fecha-${j.id}" value="${dtLocal(fechaDe(j) || sigLaborable())}"></div><div class="fin"><button type="button" class="c" onclick="pgCerrar('${j.id}')">Cancelar</button><button type="button" class="g" onclick="pgMover('${j.id}')">Guardar</button></div></div>`;
     function chipsEquipo(j) {
         if (!sel[j.id]) sel[j.id] = new Set(asignadosDe(j).map(a => a.email.toLowerCase()));
@@ -311,25 +353,29 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
 
     function gridHTML(dias, lista, porPersonaDia) {
         const celda = (j, per) => {
-            const t = tipoDe(j); const f = fechaDe(j); const k = per ? per + '|' + ymd(f) : '';
+            const t = tipoDe(j); const f = diaDe(j); const k = per ? per + '|' + ymd(f) : '';
             const x3 = per && (porPersonaDia[k] || []).length >= 3;
-            const cls = ['pg-cel', j.estado === 'en_proceso' ? 'proc' : '', TIPO_CLASE[t] || '', x3 ? 'x3' : '', per ? '' : 'sin'].join(' ');
+            const fin = terminada(j);
+            const cls = ['pg-cel', fin ? 'done' : (j.estado === 'en_proceso' ? 'proc' : ''), TIPO_CLASE[t] || '', x3 ? 'x3' : '', per ? '' : 'sin'].join(' ');
             const sub = (j.obra && j.cliente) ? j.obra : (misionesPend(j)[0] || {}).titulo || TIPOS[t] || '';
-            return `<div class="${cls}" data-id="${j.id}" data-per="${E(per || '')}" data-dia="${ymd(f)}" title="${E(lugar(j))} · arrastra a otro día o persona"><b>${horaTxt(f) ? horaTxt(f) + ' ' : ''}${E((j.cliente || j.obra || 'Sin nombre').slice(0, 26))}</b>${E(String(sub).slice(0, 34))}</div>`;
+            return `<div class="${cls}" data-id="${j.id}" data-per="${E(per || '')}" data-dia="${ymd(f)}" ${fin ? 'data-done="1"' : ''} title="${E(lugar(j))}${fin ? ' · terminada' : ' · arrastra a otro día o persona'}">${fin ? '✓ ' : ''}<b>${horaTxt(f) ? horaTxt(f) + ' ' : ''}${E((j.cliente || j.obra || 'Sin nombre').slice(0, 26))}</b>${E(String(sub).slice(0, 34))}</div>`;
         };
         const filas = equipo.map(u => {
             const r = Array.isArray(u.rol) ? u.rol : [u.rol];
             return `<tr><td class="per">${E((u.nombre || u.email).split(' ')[0])}<small>${E(r.filter(x => ['chofer', 'instalador', 'ayudante'].includes(x)).join(' · ') || 'equipo')}</small></td>${dias.map(d => { const l = (porPersonaDia[u.email + '|' + ymd(d)] || []).sort((a, b) => fechaDe(a) - fechaDe(b)); return `<td data-dia="${ymd(d)}" data-per="${E(u.email)}">${l.length ? l.map(j => celda(j, u.email)).join('') : '<div class="pg-cel libre">libre</div>'}</td>`; }).join('')}</tr>`;
         }).join('');
-        const sinEq = lista.filter(j => !asignadosDe(j).length);
+        const sinEq = lista.filter(j => !asignadosDe(j).length && !terminada(j));
         const filaSin = `<tr><td class="per sin">Sin equipo<small>hay que asignar</small></td>${dias.map(d => { const l = sinEq.filter(j => ymd(fechaDe(j)) === ymd(d)); return `<td data-dia="${ymd(d)}" data-per="">${l.map(j => celda(j, '')).join('')}</td>`; }).join('')}</tr>`;
         return `<div class="pg-grid"><table><tr><th></th>${dias.map(d => `<th class="${ymd(d) === hoyYmd ? 'hoy' : ''}">${DIAS[d.getDay()]} ${d.getDate()}${feriados.has(ymd(d)) ? ' 🎉' : ''}</th>`).join('')}</tr>${filas}${sinEq.length || true ? filaSin : ''}</table>
-            <div class="pie"><span><i style="background:#2ecc71"></i>en proceso</span><span><i style="background:#e67e22"></i>3 obras el mismo día</span><span><i style="background:#e74c3c"></i>sin equipo</span><span>Arrastra una obra a otro día para moverla, o a otra persona para pasársela · tocar abre la obra</span></div></div>`;
+            <div class="pie"><span><i style="background:#2ecc71"></i>en proceso</span><span><i style="background:#9fb6a8"></i>terminada</span><span><i style="background:#e67e22"></i>3 obras el mismo día</span><span><i style="background:#e74c3c"></i>sin equipo</span><span>Arrastra una obra a otro día para moverla, o a otra persona para pasársela · tocar abre la obra</span></div></div>`;
     }
 
     // ---------- arrastrar (Pointer Events: ratón e iPad) ----------
     function activarArrastre() {
-        cont.querySelectorAll('.pg-cel[data-id]').forEach(el => { el.onpointerdown = (e) => iniciarDrag(e, el); });
+        cont.querySelectorAll('.pg-cel[data-id]').forEach(el => {
+            if (el.dataset.done) { el.onclick = () => { location.href = 'instalacion.html?job=' + encodeURIComponent(el.dataset.id); }; return; }   /* terminada: solo abre */
+            el.onpointerdown = (e) => iniciarDrag(e, el);
+        });
     }
     function iniciarDrag(e, el) {
         if (e.button !== undefined && e.button !== 0) return;
@@ -385,7 +431,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     }
 
     // ---------- acciones ----------
-    window.pgSemana = (n) => { semanaIni = n === 0 ? lunesDe(new Date()) : addD(semanaIni, 7 * n); render(true); };
+    window.pgSemana = (n) => { semanaIni = n === 0 ? lunesDe(new Date()) : addD(semanaIni, 7 * n); suscribirCerrados(); render(true); };
     window.pgVista = (v) => { vista = v; try { localStorage.setItem('artal_prog_vista', v); } catch (_) { } render(true); };
     window.pgMisiones = (v) => { conMisiones = !!v; render(true); };
     window.pgAbrir = (id, que) => { abiertos[id] = abiertos[id] === que ? null : que; if (que !== 'mover') delete sel[id]; render(true); const el = document.getElementById('pg-ob-' + id); const inp = el && el.querySelector('input[type=datetime-local]'); if (inp) inp.focus(); };
