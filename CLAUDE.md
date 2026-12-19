@@ -5196,6 +5196,16 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   nunca pisa un equipo ya puesto. **Deploy pendiente.** Datos revisados el 15/12 (16 abiertas, 115 cerradas, 112 pedidos, 32
   recordatorios, 28 partes): sin partes huérfanos, sin horas dobles, sin pedidos cerrados con trabajo abierto; Aloha parte 1/2 y parte 2
   son dos trabajos de la misma obra a propósito (obra por partes).
+- **Vista por día DESLIZANTE (Dylan 2026-12-19: «a medida que pasen los días vaya apareciendo el día actual arriba; los días anteriores
+  quedan en un botón que al dar clic sube al día anterior y otra vez sube otro, como una página deslizante; búsqueda por fecha; sencillo»)**:
+  la vista «Por día» ya no es la semana lun–sáb sino HOY + 6 días (sin domingos) con cabecera fija `.pg-weeknav.dia` («‹ Días anteriores» ·
+  «Hoy · sábado 19 de diciembre» · «📅 Buscar fecha»). `pgAtras()` suma uno a `diasAtras` (salta el domingo), el día aparece ENCIMA con la
+  animación `.pg-dia.nuevo` y la página se desliza hasta él (`reciénRevelado` → `scrollIntoView`); `pgBuscar(ymd)` añade ese día (`.buscado`,
+  🔎) y se desliza; «volver a hoy» (`pgHoy`) lo pliega todo. `diasVista()` = los días pintados; `rangoDatos()` = semana de la cuadrícula ∪
+  esos días, y `suscribirSemana()` solo renueva las suscripciones si el rango cambió (`rangoA/rangoB`; `enRango` sustituye a `enSemana`,
+  `diaDe` usa el rango). Lo ATRASADO (fecha anterior a HOY, misma regla que Instalación) que no se está mostrando en ningún día de arriba va
+  en «Abiertas sin fecha o atrasadas»; al desplegar su día sube a él. La vista «Por persona» sigue siendo la semana con ‹ Anterior / Siguiente ›.
+  KPI «trabajos en los días que se ven». Probado con Firestore simulado: inicial, 2 clics atrás, buscar −9 días (una suscripción nueva), hoy, cuadrícula.
 - `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
   propias pasan `true` (en Safari un botón no roba el foco: sin eso, tras «Guardar» la pantalla se quedaba sin refrescar).
 - Probado con Firestore simulado por import map (`ops/_prueba-programa.html` + `ops/_pr/fs-stub.js`, borrados): 13 trabajos reales de la

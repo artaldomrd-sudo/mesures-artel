@@ -31,6 +31,12 @@ const CSS = `
 .pg-weeknav button.hoy{background:#fff;color:var(--artal-blue);border:1.5px solid var(--artal-blue)}
 .pg-weeknav b{color:var(--artal-blue);font-size:15px;text-align:center}
 .pg-weeknav small{display:block;font-weight:normal;color:#6b7684;font-size:12px}
+.pg-weeknav.dia{position:sticky;top:54px;z-index:5}
+.pg-weeknav small a{color:var(--artal-blue);font-weight:bold;text-decoration:none}
+.pg-busca{display:flex;gap:6px;align-items:center}.pg-busca input{padding:7px 8px;border:1.5px solid var(--artal-blue);border-radius:8px;font-family:'Arimo';font-size:14px;min-height:40px}
+.pg-dia.nuevo{animation:pgSlide .35s ease-out}.pg-dia.buscado .pg-dia-h{border-bottom-color:var(--artal-yellow)}.pg-dia.buscado .pg-dia-h b::before{content:"🔎 "}
+@keyframes pgSlide{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+@media (max-width:640px){.pg-weeknav.dia{flex-wrap:wrap;justify-content:center;text-align:center;position:static}.pg-weeknav.dia b{order:-1;width:100%}}
 .pg-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .pg-kpi{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 12px}
 .pg-kpi b{display:block;font-size:22px;color:var(--artal-blue);line-height:1.1}
@@ -136,6 +142,27 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     let vista = (() => { try { return localStorage.getItem('artal_prog_vista') || 'dia'; } catch (_) { return 'dia'; } })();
     let conMisiones = true;
     let semanaIni = lunesDe(new Date());
+    /* Vista por día «deslizante» (Dylan 2026-12-19: «a medida que pasen los días vaya apareciendo el día actual arriba; los días
+       anteriores quedan en un botón que al dar clic sube al día anterior, y otra vez sube otro; búsqueda por fecha»): se muestran HOY y los
+       6 días siguientes; `diasAtras` = cuántos días anteriores se han desplegado; `fechaBuscada` = un día concreto pedido con el buscador. */
+    let diasAtras = 0, fechaBuscada = null, buscadorAbierto = false, reciénRevelado = '';
+    const hoy0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+    /* Días que pinta la vista por día: la fecha buscada (si está fuera), los anteriores desplegados, hoy y 6 días más. Sin domingos salvo
+       que sea hoy, la fecha buscada o un día desplegado a propósito. */
+    function diasVista() {
+        const h = hoy0(), out = [];
+        for (let i = diasAtras; i >= 1; i--) out.push(addD(h, -i));
+        for (let i = 0; i <= 6; i++) { const d = addD(h, i); if (d.getDay() === 0 && i > 0) continue; out.push(d); }
+        if (fechaBuscada && !out.some(d => ymd(d) === ymd(fechaBuscada))) out.push(new Date(fechaBuscada));
+        return out.sort((a, b) => a - b);
+    }
+    /* Rango de datos que hay que tener cargado: la semana de la cuadrícula ∪ los días de la vista por día. */
+    function rangoDatos() {
+        const ds = diasVista(); let a = new Date(semanaIni), b = addD(semanaIni, 7);
+        if (ds[0] < a) a = new Date(ds[0]); const u = addD(ds[ds.length - 1], 1); if (u > b) b = u;
+        return [a, b];
+    }
+    let rangoA = null, rangoB = null;
     const abiertos = {};   // id → 'mover' | 'asignar' | 'agendar' (panel en línea abierto)
     const sel = {};        // id → Set de correos marcados en el panel de equipo
     let drag = null;
@@ -165,11 +192,12 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const nombreCorto = (a) => { const u = persona(a.email); const n = (u && u.nombre) || a.nombre || a.email || ''; return n.split(' ')[0]; };
     const colorDe = (email) => { const i = equipo.findIndex(u => u.email === String(email || '').toLowerCase()); return COLORES[(i < 0 ? 6 : i) % COLORES.length]; };
     const chipPersona = (a) => `<span class="pg-p" title="${E(a.email)}"><i style="background:${colorDe(a.email)}">${E(nombreCorto(a).slice(0, 1).toUpperCase())}</i>${E(nombreCorto(a))}</span>`;
-    const enSemana = (j) => { const f = fechaDe(j); return f && f >= semanaIni && f < addD(semanaIni, 7) && !(j.enPausa === true && f < new Date(hoyYmd + 'T00:00')); };
+    const enRango = (j) => { const f = fechaDe(j); return f && rangoA && f >= rangoA && f < rangoB && !(j.enPausa === true && f < new Date(hoyYmd + 'T00:00')); };
+    const enSemana = enRango;
     const sinFecha = (j) => { const f = fechaDe(j); return !f || j.enPausa === true; };   /* porAgendar siempre va con fecha null; con fecha, la obra está en su día (no dos veces) */
     /* Atrasada: abierta, con fecha anterior a ESTA semana y sin estar en pausa. Antes no salía en ningún sitio del programa (ni en los
        días de la semana ni en «sin fecha»): la oficina no la veía hasta buscarla en Instalación. */
-    const atrasada = (j) => { const f = fechaDe(j); return !!f && f < lunesDe(new Date()) && j.enPausa !== true && ['pendiente', 'en_proceso'].includes(j.estado || 'pendiente'); };
+    const atrasada = (j) => { const f = fechaDe(j); return !!f && f < hoy0() && j.enPausa !== true && ['pendiente', 'en_proceso'].includes(j.estado || 'pendiente'); };   /* antes de HOY, como «Atrasados» de Instalación */
 
     function materialDe(j) {
         const orders = getOrders ? getOrders() : [];
@@ -204,8 +232,10 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const esTerm = (j) => j.estado === 'completado' || j.estado === 'parcialmente_instalado';
     const unirCerrados = () => { const m = new Map(); cerradosV.concat(cerradosF).forEach(j => m.set(j.id, j)); cerrados = [...m.values()]; render(); };
     function suscribirSemana() {
+        const [a, b] = rangoDatos();
+        if (rangoA && ymd(a) === ymd(rangoA) && ymd(b) === ymd(rangoB)) return;   /* mismo rango: nada que renovar */
+        rangoA = a; rangoB = b;
         unsubs.forEach(u => { try { u(); } catch (e) { /* nada */ } }); unsubs = [];
-        const a = new Date(semanaIni), b = addD(semanaIni, 7);
         const col = collection(db, 'instalaciones');
         /* (1) validadas esta semana (aunque estuvieran agendadas antes) y (2) agendadas esta semana aunque se validaran después:
            las dos consultas son de un solo campo (sin índice compuesto). */
@@ -214,7 +244,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         /* (3) PARTES DIARIOS de la semana (Dylan 2026-12-15: «todas las informaciones combinadas»): lo que de verdad hizo el equipo
            cada día — quién estuvo en qué obra y cuántas horas, y cómo la dejó (terminada / pausada / no fueron, con su nota). Sin esto
            una obra pausada desde Mi día (fecha null) desaparecía del día en que se trabajó. `fecha` es texto AAAA-MM-DD. */
-        unsubs.push(onSnapshot(query(collection(db, 'partesDiarios'), where('fecha', '>=', ymd(semanaIni)), where('fecha', '<=', ymd(addD(semanaIni, 6)))), (s) => { partes = s.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, () => { partes = []; }));
+        unsubs.push(onSnapshot(query(collection(db, 'partesDiarios'), where('fecha', '>=', ymd(a)), where('fecha', '<', ymd(b))), (s) => { partes = s.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, () => { partes = []; }));
     }
     suscribirSemana();
     /* Lo que el parte registró un día: una entrada por obra con las personas y sus horas y, si el encargado la cerró en Mi día, el
@@ -264,7 +294,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
     const terminada = esTerm;
     const validadoDe = (j) => j.validadoFecha && j.validadoFecha.toDate ? j.validadoFecha.toDate() : (j.validadoFecha ? new Date(j.validadoFecha) : null);
     /* Día en que se pinta una obra: la abierta por su fecha; la terminada por su fecha si cae en la semana, si no por el día en que se validó. */
-    const diaDe = (j) => { if (!terminada(j)) return fechaDe(j); const f = fechaDe(j); if (f && f >= semanaIni && f < addD(semanaIni, 7)) return f; return validadoDe(j) || f; };
+    const diaDe = (j) => { if (!terminada(j)) return fechaDe(j); const f = fechaDe(j); if (f && rangoA && f >= rangoA && f < rangoB) return f; return validadoDe(j) || f; };
     onSnapshot(query(collection(db, 'instalaciones'), where('estado', 'in', ['pendiente', 'en_proceso', 'sin_fecha'])), (s) => { jobs = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(abierto); render(); }, (e) => { cont.innerHTML = `<p class="empty">No se pudieron leer los trabajos: ${E(e.message)}</p>`; });
     // Filas en el orden del parte diario: los encargados según `rrhhConfig/parteDiario.encargados` (Wilson › Miki › Roosevelt), luego el
     // resto de instaladores y al final los ayudantes.
@@ -291,20 +321,29 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
         const delaSemana = jobs.filter(enSemana).sort((a, b) => fechaDe(a) - fechaDe(b));
         const cerrSem = cerrados.filter(j => !jobs.some(x => x.id === j.id) && diaDe(j)).sort((a, b) => diaDe(a) - diaDe(b));
         const todas = delaSemana.concat(cerrSem).sort((a, b) => diaDe(a) - diaDe(b));   /* abiertas + terminadas: lo que se pinta por día y por persona */
-        const sinF = jobs.filter(j => !enSemana(j) && (sinFecha(j) || atrasada(j)));
-        const hayDom = todas.some(j => diaDe(j).getDay() === 0);
-        const dias = []; for (let i = 0; i < (hayDom ? 7 : 6); i++) dias.push(addD(semanaIni, i));
-        const fin = dias[dias.length - 1];
+        const hayDom = todas.some(j => diaDe(j).getDay() === 0 && diaDe(j) >= semanaIni && diaDe(j) < addD(semanaIni, 7));
+        const diasSem = []; for (let i = 0; i < (hayDom ? 7 : 6); i++) diasSem.push(addD(semanaIni, i));
+        const dias = vista === 'dia' ? diasVista() : diasSem;
+        const diasSet = new Set(dias.map(ymd));
+        /* Abajo va lo que no tiene fecha y lo ATRASADO que no se está mostrando en ningún día de arriba (en la vista por día, los días
+           pasados no desplegados). */
+        const sinF = jobs.filter(j => { const f = fechaDe(j); if (!f) return sinFecha(j); if (enRango(j) && diasSet.has(ymd(f))) return false; return sinFecha(j) || atrasada(j); });
+        const enDias = delaSemana.filter(j => diasSet.has(ymd(fechaDe(j))));
+        const fin = diasSem[diasSem.length - 1];
         const porDia = (d) => todas.filter(j => ymd(diaDe(j)) === ymd(d));
         const porPersonaDia = {}; todas.forEach(j => asignadosDe(j).forEach(a => { const k = a.email.toLowerCase() + '|' + ymd(diaDe(j)); (porPersonaDia[k] = porPersonaDia[k] || []).push(j); }));
         const orders = getOrders ? getOrders() : [];
-        const sinEquipo = delaSemana.filter(j => !asignadosDe(j).length).length;
-        const enFabrica = delaSemana.filter(j => materialDe(j).some(m => m.cls === 'fab')).length;
+        const sinEquipo = enDias.filter(j => !asignadosDe(j).length).length;
+        const enFabrica = enDias.filter(j => materialDe(j).some(m => m.cls === 'fab')).length;
         const rangoTxt = `${semanaIni.getDate()} ${semanaIni.getMonth() !== fin.getMonth() ? MESES_C[semanaIni.getMonth()] + ' ' : ''}– ${fin.getDate()} ${MESES_C[fin.getMonth()]} ${fin.getFullYear()}`;
 
-        let h = `
+        const hoyD = hoy0(); const fechaLargaTxt = (d) => DIAS_L[d.getDay()] + ' ' + d.getDate() + ' de ' + ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()];
+        const cabDia = `<div class="pg-weeknav dia"><button type="button" onclick="pgAtras()" title="Muestra el día anterior encima de lo que ya se ve">‹ Días anteriores</button>
+            <b>Hoy · ${fechaLargaTxt(hoyD)}<small>${enDias.length} trabajo${enDias.length === 1 ? '' : 's'} en los días que se ven${diasAtras ? ' · ' + diasAtras + ' día' + (diasAtras === 1 ? '' : 's') + ' anterior' + (diasAtras === 1 ? '' : 'es') + ' desplegado' + (diasAtras === 1 ? '' : 's') : ''}${(diasAtras || fechaBuscada) ? ' · <a href="#" onclick="pgHoy();return false">volver a hoy</a>' : ''}</small></b>
+            <span class="pg-busca">${buscadorAbierto ? `<input type="date" id="pg-fecha-busca" value="${fechaBuscada ? ymd(fechaBuscada) : ''}" onchange="pgBuscar(this.value)"><button type="button" class="hoy" onclick="pgBuscarToggle()">✕</button>` : `<button type="button" class="hoy" onclick="pgBuscarToggle()">📅 Buscar fecha</button>`}</span></div>`;
+        let h = vista === 'dia' ? cabDia : `
         <div class="pg-weeknav"><button type="button" onclick="pgSemana(-1)">‹ Anterior</button><b>Semana ${nSemana(semanaIni)} · ${rangoTxt}<small>${delaSemana.length} trabajo${delaSemana.length === 1 ? '' : 's'} agendado${delaSemana.length === 1 ? '' : 's'}${cerrSem.length ? ' · ' + cerrSem.length + ' terminado' + (cerrSem.length === 1 ? '' : 's') : ''}${ymd(semanaIni) !== ymd(lunesDe(new Date())) ? ' · <a href="#" onclick="pgSemana(0);return false" style="color:var(--artal-blue);font-weight:bold">volver a esta semana</a>' : ''}</small></b><button type="button" onclick="pgSemana(1)">Siguiente ›</button></div>
-        <div class="pg-kpis"><div class="pg-kpi"><b>${delaSemana.length}</b><span>trabajos esta semana</span></div><div class="pg-kpi ${sinEquipo ? 'red' : ''}"><b>${sinEquipo}</b><span>sin equipo asignado</span></div><div class="pg-kpi ${enFabrica ? 'warn' : ''}"><b>${enFabrica}</b><span>con material aún en fábrica</span></div><div class="pg-kpi"><b>${sinF.length}</b><span>sin fecha o atrasadas</span></div></div>
+        <div class="pg-kpis"><div class="pg-kpi"><b>${enDias.length}</b><span>${vista === 'dia' ? 'trabajos en los días que se ven' : 'trabajos esta semana'}</span></div><div class="pg-kpi ${sinEquipo ? 'red' : ''}"><b>${sinEquipo}</b><span>sin equipo asignado</span></div><div class="pg-kpi ${enFabrica ? 'warn' : ''}"><b>${enFabrica}</b><span>con material aún en fábrica</span></div><div class="pg-kpi"><b>${sinF.length}</b><span>sin fecha o atrasadas</span></div></div>
         <div class="pg-vista"><span class="lbl">Ver:</span><button type="button" class="${vista === 'dia' ? 'on' : ''}" onclick="pgVista('dia')">Por día</button><button type="button" class="${vista === 'per' ? 'on' : ''}" onclick="pgVista('per')">Por persona</button><span class="sp"></span><label><input type="checkbox" ${conMisiones ? 'checked' : ''} onchange="pgMisiones(this.checked)"> Mostrar misiones</label></div>
         <div class="pg-leyenda"><span><i style="background:#1C4E7A"></i>Por empezar</span><span><i style="background:#2ecc71"></i>En proceso</span><span><i style="background:#e74c3c"></i>Falta algo (equipo / material)</span></div>`;
 
@@ -323,7 +362,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
                         ? (nTerm ? ` · ${nTerm === lista.length ? (lista.length === 1 ? 'terminado' : 'todos terminados') : nTerm + ' terminado' + (nTerm === 1 ? '' : 's')}` : '')
                         : (nTerm ? ` · ${nTerm} terminado${nTerm === 1 ? '' : 's'}` : '') + (libres.length === 0 ? ' · todo el equipo ocupado' : libres.length < equipo.length ? ' · libre' + (libres.length > 1 ? 's' : '') + ': ' + libres.join(', ') : ''))
                     : (pasado ? (nParte ? nParte + ' obra' + (nParte === 1 ? '' : 's') + ' según el parte' : 'sin trabajos registrados') : 'nada agendado');
-                return `<div class="pg-dia"><div class="pg-dia-h ${k === hoyYmd ? 'hoy' : ''}"><b>${DIAS_L[d.getDay()]} ${d.getDate()}</b><span>${E(resumen)}</span>${fer ? `<span class="fer">🎉 ${E(fer)}</span>` : ''}</div>
+                return `<div class="pg-dia ${k === reciénRevelado ? 'nuevo' : ''} ${fechaBuscada && k === ymd(fechaBuscada) ? 'buscado' : ''}" id="pg-d-${k}"><div class="pg-dia-h ${k === hoyYmd ? 'hoy' : ''}"><b>${DIAS_L[d.getDay()]} ${d.getDate()}</b><span>${E(resumen)}</span>${fer ? `<span class="fer">🎉 ${E(fer)}</span>` : ''}</div>
                     ${lista.map(j => obraHTML(j, porPersonaDia, parteDia.filter(e => parteCasa(e, j)))).join('')}${extrasParte.map(e => parteExtraHTML(e, k)).join('')}${(lista.length || extrasParte.length) ? '' : pasado
                         ? `<div class="pg-vacio pasado"><span>${fer ? 'Feriado.' : 'Ningún trabajo registrado ese día.'}</span></div>`
                         : `<div class="pg-vacio"><span>${fer ? 'Feriado.' : (k === hoyYmd ? 'Nada agendado para hoy.' : 'Todo el equipo libre.')}${sinF.length ? ` Hay ${sinF.length} obra${sinF.length === 1 ? '' : 's'} abierta${sinF.length === 1 ? '' : 's'} sin fecha abajo.` : ''}</span>${sinF.length ? '<a href="#pg-sinfecha" onclick="document.getElementById(\'pg-sinfecha\').open=true">Agendar una ›</a>' : ''}</div>`}</div>`;
@@ -339,6 +378,7 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
             ${sinOrd.length ? sinOrd.map(sinFechaHTML).join('') : '<div class="pg-vacio"><span>No hay obras abiertas sin fecha.</span></div>'}</details>`;
         cont.innerHTML = h;
         if (vista === 'per') activarArrastre();
+        if (reciénRevelado) { const el = document.getElementById('pg-d-' + reciénRevelado); reciénRevelado = ''; if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); }
     }
 
     function obraHTML(j, porPersonaDia, parteObra) {
@@ -511,6 +551,11 @@ export function montarPrograma({ db, usuario, cont, getOrders, esc }) {
 
     // ---------- acciones ----------
     window.pgSemana = (n) => { semanaIni = n === 0 ? lunesDe(new Date()) : addD(semanaIni, 7 * n); suscribirSemana(); render(true); };
+    /* «‹ Días anteriores»: cada clic despliega un día más arriba (salta el domingo) y la página se desliza hasta él. */
+    window.pgAtras = () => { diasAtras += 1; if (addD(hoy0(), -diasAtras).getDay() === 0) diasAtras += 1; reciénRevelado = ymd(addD(hoy0(), -diasAtras)); suscribirSemana(); render(true); };
+    window.pgHoy = () => { diasAtras = 0; fechaBuscada = null; buscadorAbierto = false; suscribirSemana(); render(true); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    window.pgBuscarToggle = () => { buscadorAbierto = !buscadorAbierto; if (!buscadorAbierto) fechaBuscada = null; render(true); const i = document.getElementById('pg-fecha-busca'); if (i) i.focus(); };
+    window.pgBuscar = (v) => { if (!v) { fechaBuscada = null; render(true); return; } const d = new Date(v + 'T00:00:00'); if (isNaN(d)) return; fechaBuscada = d; reciénRevelado = ymd(d); suscribirSemana(); render(true); };
     window.pgVista = (v) => { vista = v; try { localStorage.setItem('artal_prog_vista', v); } catch (_) { } render(true); };
     window.pgMisiones = (v) => { conMisiones = !!v; render(true); };
     window.pgAbrir = (id, que) => { abiertos[id] = abiertos[id] === que ? null : que; if (que !== 'mover') delete sel[id]; render(true); const el = document.getElementById('pg-ob-' + id); const inp = el && el.querySelector('input[type=datetime-local]'); if (inp) inp.focus(); };
