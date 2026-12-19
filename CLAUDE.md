@@ -5206,6 +5206,8 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   `diaDe` usa el rango). Lo ATRASADO (fecha anterior a HOY, misma regla que Instalación) que no se está mostrando en ningún día de arriba va
   en «Abiertas sin fecha o atrasadas»; al desplegar su día sube a él. La vista «Por persona» sigue siendo la semana con ‹ Anterior / Siguiente ›.
   KPI «trabajos en los días que se ven». Probado con Firestore simulado: inicial, 2 clics atrás, buscar −9 días (una suscripción nueva), hoy, cuadrícula.
+- **Caché del módulo**: `calendario.html` importa `./programa-instalacion.js?v=AAAAMMDD`; **al cambiar el módulo hay que subir ese número**
+  (Dylan 2026-12-19 seguía viendo la vista de la semana aunque Pages ya servía la nueva: el navegador se quedó con la copia anterior).
 - `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
   propias pasan `true` (en Safari un botón no roba el foco: sin eso, tras «Guardar» la pantalla se quedaba sin refrescar).
 - Probado con Firestore simulado por import map (`ops/_prueba-programa.html` + `ops/_pr/fs-stub.js`, borrados): 13 trabajos reales de la
