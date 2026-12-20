@@ -4734,6 +4734,12 @@ gerencia (acuse nocturno apagado el 4/12, informe matinal solo al día siguiente
   los cierra `pedidoSigueTrabajo`). Cada decisión deja movimiento en `movimientosInstalaciones`. Desde las 7 pm de un día laborable, línea roja
   «⚠ Sin parte hoy: Miki (hay un borrador sin enviar)» con los encargados de `rrhhConfig/parteDiario.encargados` (`desde` ≤ hoy). No repinta
   mientras se escribe en un campo del modal. Tarjeta `pd:` en el centro de notificaciones como respaldo («Ver y decidir» → `partesVer()`).
+- **Horas en una obra que cierra OTRO encargado (Dylan 2026-12-20, parte de Miki del 19/12: «¿por qué está sin obra?»)**: por la jerarquía
+  del parte, Miki solo pudo cargar 5 h en Lomita Maravilla 18 (la lleva Wilson) y el pop-up decía «Sin obras marcadas en el resumen».
+  `pdSoloHorasHtml(p, obras)` pinta una fila ⏱ por cada obra de las `lineas` sin tarjeta de cierre en ese parte: «5 h de Miki · la cierra
+  Wilson, que todavía no envió su parte» / «…en su parte: pausada» / «…que no la marcó en su parte» / «obra ya cerrada o sin trabajo
+  abierto» (trabajo por `cliente|obra` normalizado contra `instCache`, `responsableParte` de `ops/parte-responsable.js`, el otro parte del
+  mismo día en `partesCache`). El texto «Sin obras marcadas» solo queda cuando no hay ni tarjetas ni horas en obra.
 - **functions `parteDiarioGerenciaPush`** (onDocumentWritten partesDiarios): push a `admin` cuando cambia `resumen.fechaISO` de un parte no
   borrador («📋 Parte de Roosevelt · jue 10 dic — Heinz: pausada · 18 h del equipo. Ábrelo en el Panel…»). **Deploy pendiente de Dylan.**
 - Sin cambios de reglas (admin ∈ `oficina()` escribe `partesDiarios`). Probado con el código real del bloque y Firestore simulado

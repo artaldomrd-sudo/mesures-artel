@@ -139,6 +139,7 @@
     import { openOrderPreview } from './order-preview.js';
     import { estadoEntrega, faltaEnFabrica, partesTxt, fabsDe } from './partes.js';   // entrega en parte (2026-11-24) · fabricante por ítem (2026-12-05)
     import { etiquetaPedido } from './estados.js';   // (auditoría 2026-11-12) nombres únicos de estado
+    import { responsableParte } from './parte-responsable.js';   // (2026-12-20) quién lleva el parte de una obra con horas de otro encargado
     import './mensajeria-widget.js';   // botón flotante ✉️ con badge de mensajes sin leer
 
     // Solo admin: es el panel central con acceso a todas las pantallas.
@@ -837,6 +838,31 @@
         const max = Number(pdConfig.horasJornada) || 9; const extra = ent.filter(([, h]) => h > max);
         return `<div class="pd-horas">Horas: ${ent.map(([n, h]) => `${esc(n)} ${String(h).replace('.', ',')}`).join(' · ')}${extra.length ? ` <span class="pd-tag">⚠ ${extra.map(([n, h]) => `${esc(n)} ${String(h - max).replace('.', ',')} h extra`).join(' · ')}</span>` : ''}</div>`;
     }
+    // (Dylan 2026-12-20, parte de Miki del 19/12: «¿por qué está sin obra?») Horas cargadas en obras que NO tienen tarjeta de cierre en este
+    // parte: por la jerarquía del parte (Wilson › Miki › Roosevelt) la obra la CIERRA el encargado de más rango asignado; los demás solo
+    // ponen sus horas. Antes el pop-up decía «Sin obras marcadas en el resumen», como si no hubiera hecho nada. Ahora: la obra, quién la
+    // lleva y si ese encargado ya la marcó en su parte del mismo día o todavía no lo envió.
+    const pdNorm = (v) => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+    const pdKeyDe = (c, o) => pdNorm(c) + '|' + pdNorm(o);
+    function pdSoloHorasHtml(p, obrasConTarjeta) {
+        const keysTarjeta = new Set(obrasConTarjeta.map(it => { const j = pdInst.get(String(it.ref).slice(5)); return j && !j._falta ? pdKeyDe(j.cliente, j.obra) : ''; }).filter(Boolean));
+        const porObra = new Map();
+        (p.lineas || []).filter(l => l.tipo === 'obra' && l.obraKey).forEach(l => { const k = String(l.obraKey); if (keysTarjeta.has(k)) return; const e = porObra.get(k) || { label: l.obraLabel || k.replace('|', ' — '), horas: 0, personas: new Set() }; e.horas += Number(l.horas) || 0; e.personas.add(String(l.nombre || '').split(' ')[0]); porObra.set(k, e); });
+        if (!porObra.size) return '';
+        const enc = String(p.encargadoEmail || '').toLowerCase();
+        return [...porObra.entries()].map(([k, e]) => {
+            const j = instCache.find(x => pdKeyDe(x.cliente, x.obra) === k);
+            const lleva = j ? responsableParte(j, pdConfig) : null;
+            let quien = '';
+            if (lleva && String(lleva.email).toLowerCase() !== enc) {
+                const nom = String(lleva.nombre || '').split(' ')[0];
+                const otro = partesCache.find(q => q.fecha === p.fecha && String(q.encargadoEmail || '').toLowerCase() === String(lleva.email).toLowerCase());
+                const it = otro && otro.resumen && Array.isArray(otro.resumen.items) ? otro.resumen.items.find(x => String(x.ref || '') === 'inst:' + j.id) : null;
+                quien = ' · la cierra ' + nom + (it ? ' en su parte: ' + pdEstadoTxt(it) : otro && otro.borrador !== true ? ', que no la marcó en su parte' : ', que todavía no envió su parte');
+            } else if (!j) quien = ' · obra ya cerrada o sin trabajo abierto';
+            return `<div class="pd-obra"><div class="n"><span>⏱</span><b>${esc(e.label)}</b> <span class="pd-mut">${String(e.horas).replace('.', ',')} h de ${esc([...e.personas].join(', '))}${esc(quien)}</span></div></div>`;
+        }).join('');
+    }
     function pdSinParteHtml() {
         const hoy = pdYmdRD(); if (pdHoraRD() < 19 || !pdLaborable(hoy)) return '';
         const con = new Set(partesCache.filter(p => p.fecha === hoy && p.borrador !== true).map(p => String(p.encargadoEmail || '').toLowerCase()));
@@ -875,11 +901,13 @@
         const con = [...new Set((p.lineas || []).map(l => String(l.nombre || '').split(' ')[0]).filter(n => n && n.toLowerCase() !== String(p.encargadoNombre || '').split(' ')[0].toLowerCase()))];
         const total = (p.lineas || []).reduce((n, l) => n + (Number(l.horas) || 0), 0);
         const ui = pdUI[p._id] || {};
+        const soloHoras = pdSoloHorasHtml(p, obras);
         return `<div class="pd-parte" id="pd-parte-${esc(p._id)}">
             <div class="pd-ph"><b>${esc(p.encargadoNombre || enc)}</b><span class="h">${esc(pdFmtDia(p.fecha))} · enviado ${esc(pdFmtHora(p.resumen.fechaISO))}${con.length ? ' · con ' + con.map(esc).join(', ') : ''}${total ? ' · ' + String(total).replace('.', ',') + ' h en total' : ''}</span></div>
             ${obras.map((it, i) => pdObraHtml(p, it, i)).join('')}
             ${otros.length ? `<div class="pd-otros">${otros.map(it => `<div>${pdEstadoChip(it)} ${esc(it.label)}${it.nota ? ' — ' + esc(it.nota) : ''}</div>`).join('')}</div>` : ''}
-            ${!obras.length && !otros.length ? '<div class="pd-mut">Sin obras marcadas en el resumen.</div>' : ''}
+            ${soloHoras}
+            ${!obras.length && !otros.length && !soloHoras ? '<div class="pd-mut">Sin obras marcadas en el resumen.</div>' : ''}
             ${pdHorasHtml(p)}${p.nota ? `<div class="pd-mut" style="margin-top:6px">Nota del parte: ${esc(p.nota)}</div>` : ''}
             <div class="pd-acc">
                 <button class="pd-b-ok" onclick="pdLeido('${esc(p._id)}')">✓ Leído</button>
