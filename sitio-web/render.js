@@ -4,11 +4,12 @@
    Si cambias una plantilla aquí, vuelve a correr: node sitio-web/_build/generar.mjs */
 (function (root) {
   const OCULTAR = ['decoracion'];                 // colecciones retiradas de momento
-  const NOMBRE_OVR = { 'villa-7': 'Edificios' };  // renombres
+  const NOMBRE_OVR = {   // nombres de las obras principales (Dylan 2026-12-19)
+    'villa-1': 'Villa Mirador', 'villa-2': 'Villa Infinito Azul', 'villa-3': 'Villa Esperanza Residences', 'villa-4': 'Villa Panorama',
+    'villa-5': 'Residencial Vista Mar', 'villa-6': 'Villa Reflejo', 'villa-7': 'Plaza & Residencial' };  // renombres
   const PRINCIPAL = ['villa-1', 'villa-2', 'villa-3', 'villa-4', 'villa-5', 'villa-6', 'villa-7'];
   // Vitrina del hero: [obra, nº de foto, nombre]
-  const SHOW = [['villa-2', 0, 'Villa contemporánea'], ['villa-5', 0, 'Villa con pérgola'], ['villa-4', 0, 'Villa panorámica'],
-    ['villa-3', 0, 'Residencia moderna'], ['villa-6', 0, 'Residencia minimalista'], ['puertas-corredizas-e100', 0, 'Puertas corredizas E100']];
+  const SHOW = [['villa-2', 0, ''], ['villa-5', 0, ''], ['villa-4', 0, ''], ['villa-3', 0, ''], ['villa-6', 0, ''], ['puertas-corredizas-e100', 0, 'Puertas corredizas E100']];   // '' = el nombre de la obra
   // Antes / Después: ar = proporción del marco (ancho/alto), pos = encuadre de las fotos
   const COMPARACIONES = [
     { a: 'antes-despues/c1a.jpg', b: 'antes-despues/c1b.jpg', la: 'Antes', lb: 'Después', ar: '1/1', pos: '50% 62%',
@@ -33,9 +34,9 @@
     'Puertas corredizas Muro cortina gris grafito': 'Puertas corredizas y muro cortina gris grafito',
     'Espejos mampara y fachada fija con ventilacion superior': 'Espejos, mampara y fachada fija con ventilación superior',
     'Puerta corredera E100 con ventilacion superior': 'Puerta corrediza E100 con ventilación superior', 'Puerta corrediza 8 hojas 16 metros': 'Puerta corrediza de 8 hojas y 16 metros',
-    'Vista aerea puertas correderas E100 negra': 'Vista aérea · puertas corredizas E100 negras', 'Plaza sabrina aereo': 'Plaza Sabrina · vista aérea',
-    'Plaza sabrinaaereo': 'Plaza Sabrina · vista aérea', 'Residencial plazasabrina': 'Residencial Plaza Sabrina', 'Residencial sabrinaaereo': 'Residencial Plaza Sabrina · vista aérea',
-    'Residencialsabrina': 'Residencial Plaza Sabrina', 'Puerta E70 y Fachada superior': 'Puerta E70 con fachada superior', 'Corrediza E70': 'Corredera E70',
+    'Vista aerea puertas correderas E100 negra': 'Vista aérea · puertas corredizas E100 negras', 'Plaza sabrina aereo': 'Plaza comercial · vista aérea',
+    'Plaza sabrinaaereo': 'Plaza comercial · vista aérea', 'Residencial plazasabrina': 'Residencial', 'Residencial sabrinaaereo': 'Residencial · vista aérea',
+    'Residencialsabrina': 'Residencial', 'Puerta E70 y Fachada superior': 'Puerta E70 con fachada superior', 'Corrediza E70': 'Corredera E70',
     'E70 Blanca': 'Corredera E70 blanca', 'E70 negra con ventilacion': 'Corredera E70 negra con ventilación', 'Puerta fachada': 'Puerta de fachada',
     'Puerta con divisiones Blancas': 'Puerta con divisiones blancas', 'Puerta de servicio ventilacion Blanca': 'Puerta de servicio con ventilación, blanca',
     'Puerta local basura': 'Puerta del cuarto de basura', 'Puerta ventilacion color grafito': 'Puerta con ventilación, color grafito',
@@ -78,8 +79,8 @@
       <div class="glass-sheen"></div>
       <div class="meta">
         <span class="tag">${esc(o.catLabel)}</span>
-        <h3>${esc(nombreDe(o))}</h3>${infoDe(o).ubicacion ? `
-        <span class="loc">${esc(infoDe(o).ubicacion)}</span>` : ''}
+        <h3>${esc(nombreDe(o))}</h3>${infoDe(o).tipo ? `
+        <span class="loc">${esc(infoDe(o).tipo)}</span>` : ''}
         <span class="count">${camIco}${o.n} <span>${o.n === 1 ? 'foto' : 'fotos'}</span></span>
       </div>
     </article>`;
