@@ -2163,6 +2163,25 @@ Abrir y descartar · Cancelar (antes `loadProject` pisaba sin avisar y el aviso 
 porque miraba la clase `unsaved` y una hoja con tarjetas lleva `warn`). Probado en navegador con un proyecto de prueba: las 4
 entradas, 2 + 1 + 1 + 1 tarjetas, orden y tipos correctos, proyecto abierto y guardado.
 
+**La ficha `?orderId=` ya NO pisa el estado en vivo del cuaderno (Dylan y Anny 2026-12-21, captura: al entrar al cuaderno salía
+«Las Palmeras de coson» con «⚠ Ya existe un proyecto con este nombre» y, al abrirlo, el diálogo «Esta hoja tiene tarjetas sin
+proyecto»; «le ha pasado varias veces»)**. Causa raíz: la ficha de solo lectura (`index.html?orderId=`, la que abren el Panel,
+Cotizaciones, Historial, fábrica, chofer e instalador en un iframe o en otra pestaña) es la MISMA página con el MISMO localStorage, y
+su autoguardado (tick de 8 s + `beforeunload`) escribía `artal_live_progression` con el `appJSON` del pedido y `_openedCli: null`.
+La próxima entrada normal al cuaderno restauraba ese estado: las tarjetas del pedido en pantalla, el encabezado con un cliente y obra
+que ya existen como proyecto guardado, y ningún proyecto abierto → `autoCrearProyecto` → `existe`. Arreglo (bloque AUTOGUARDADO):
+`esFichaSoloLectura()` (clase `readonly-view` o `?orderId=`) → `saveProgress` sale sin tocar nada (después de `refreshRelevoResumen`
+y `refreshTandasUI`, que la ficha sí necesita), `autosaveOpenedProject` y el `beforeunload` también, y `loadProgress` no restaura el
+estado local en la ficha. Para los dispositivos donde ya quedó el rastro: `tarjetasContenidas(cardsA, cardsB)` (misma id y mismo
+estado salvo `locked`) → `loadProgress` re-engancha sola una hoja huérfana que es COPIA de un proyecto guardado (abre el guardado, sin
+badge), `abrirConHojaPendiente` abre directo sin diálogo cuando todas las tarjetas ya están en el proyecto (toast «ya estaban guardadas,
+nada se duplicó») y, si no, el diálogo dice «85 de 86 ya están guardadas igual…»; `mezclarHojaEnProyecto` devuelve `repetidos` y NO
+duplica las tarjetas iguales (`ejecutarAgregadoHoja` con todo repetido abre el proyecto y avisa). Revisada la nube: ningún proyecto
+quedó con las tarjetas duplicadas por este camino. `verify.mjs` cubre `tarjetasContenidas` y `repetidos` (`AGREGAR HOJA OK`);
+probado en navegador con los datos reales de Palmeras (copia exacta → se abre sola; una tarjeta distinta → diálogo con el conteo y
+«Agregar» añade solo esa; ficha con `readonly-view` → el estado en vivo no se toca; `?orderId=` → no restaura nada).
+Regla general: **todo código que corra en `?orderId=` debe tratar localStorage como de solo lectura.**
+
 **Botón «☑ Seleccionar todos los ítems» en la pista `#sel-hint`** (Dylan 2026-11-20, «copiar todos los ítems en un solo click»):
 visible cuando hay tarjetas y nada marcado; llama `selTodos()` y la barra amarilla pasa a «N de N» con «Nueva versión con estos».
 

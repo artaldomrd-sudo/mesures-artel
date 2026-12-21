@@ -935,7 +935,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-15 16:45</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-21 10:45</div>
         </div>
     </div>
 
@@ -2684,7 +2684,18 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // Al abrir un proyecto con una hoja dibujada sin proyecto: llevar las tarjetas, abrir sin ellas, o cancelar.
     async function abrirConHojaPendiente(cliKey, obra) {
         const n = Object.keys(cardsState).length;
-        const op = await dialogoOpciones('Esta hoja tiene tarjetas sin proyecto', `Hay <b>${n} tarjeta${n > 1 ? 's' : ''}</b> dibujada${n > 1 ? 's' : ''} en esta hoja que no pertenecen a ningún proyecto. Vas a abrir <b>"${escHtml(obra)}"</b> (${escHtml(cliKey)}).`, [
+        const projectsPre = getProjects(), destPre = projectsPre[cliKey] && projectsPre[cliKey][obra];
+        const cont = tarjetasContenidas(cardsState, destPre && destPre.cardsState);
+        if (cont.todas) {   // la hoja es una copia de ese proyecto (rastro de una ficha, recarga vieja…): abrirlo sin preguntar ni duplicar
+            restoreData(destPre);
+            openedProjectKey = (cliKey + '|' + obra).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obra;
+            try { toggleAbrir(false); } catch (_) { }
+            saveProgress(); updateSavedStatusBadge(); fillHeaderObraSel();
+            try { nubeToast(`✓ Las ${n} tarjeta${n > 1 ? 's' : ''} de esta hoja ya estaban guardadas en <b>${escHtml(obra)}</b>: proyecto abierto, nada se duplicó.`); } catch (_) { }
+            return;
+        }
+        const yaTxt = cont.iguales ? ` <b>${cont.iguales} de ${n}</b> ya está${cont.iguales > 1 ? 'n' : ''} guardada${cont.iguales > 1 ? 's' : ''} igual en ese proyecto; ${n - cont.iguales === 1 ? 'la otra es distinta o nueva' : 'las otras ' + (n - cont.iguales) + ' son distintas o nuevas'}.` : '';
+        const op = await dialogoOpciones('Esta hoja tiene tarjetas sin proyecto', `Hay <b>${n} tarjeta${n > 1 ? 's' : ''}</b> dibujada${n > 1 ? 's' : ''} en esta hoja que no pertenecen a ningún proyecto. Vas a abrir <b>"${escHtml(obra)}"</b> (${escHtml(cliKey)}).${yaTxt}`, [
             { id: 'llevar', estilo: 'p', label: `📎 Llevar ${n > 1 ? 'las ' + n + ' tarjetas' : 'la tarjeta'} a "${escHtml(obra)}"`, sub: 'Se agregan al final de ese proyecto y queda guardado.' },
             { id: 'abrir', estilo: 'mal', label: 'Abrir y descartar lo dibujado en esta hoja', sub: `Las ${n} tarjeta${n > 1 ? 's' : ''} se pierden.` },
             { id: 'cancel', estilo: 'g', label: 'Cancelar' }]);
@@ -5106,6 +5117,25 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     //    (debounced) + se sincroniza a la nube → al reabrir/cerrar no se pierde nada.
     // 3) Guardado periódico de seguridad + al cerrar la página (beforeunload).
     let _autosaveWarned = false, _projAutosaveTimer = null, _lastSaveOk = true;
+    // Ficha de solo lectura (index.html?orderId=…, la que abren el Panel, Cotizaciones, Historial, fábrica, chofer e instalador
+    // dentro de un iframe o en otra pestaña). Comparte el localStorage del cuaderno (mismo origen): si el autoguardado corriera
+    // ahí, el estado en vivo del cuaderno quedaría PISADO por el pedido que se está mirando, con el proyecto desenganchado
+    // (`_openedCli: null`). Caso real (Dylan y Anny 2026-12-21): al entrar al cuaderno aparecía «Las Palmeras de coson» con la
+    // marca «⚠ Ya existe un proyecto con este nombre» y, al abrirlo, «Esta hoja tiene tarjetas sin proyecto» — era el estado que
+    // dejó la ficha de ese pedido al revisarla desde el Panel. En la ficha NO se escribe nada en localStorage.
+    function esFichaSoloLectura() {
+        try { return (typeof document !== 'undefined' && document.body && document.body.classList.contains('readonly-view')) || (typeof location !== 'undefined' && /[?&]orderId=/.test(location.search)); }
+        catch (_) { return false; }
+    }
+    // ¿Todas las tarjetas de A están ya, iguales, en B? (misma id y mismo estado, salvo el candado). Sirve para reconocer una
+    // hoja huérfana que en realidad es una copia de un proyecto guardado (p. ej. el rastro de una ficha) y re-engancharla sin
+    // preguntar ni duplicar. Devuelve { total, iguales, todas }.
+    function tarjetasContenidas(cardsA, cardsB) {
+        const a = cardsA || {}, b = cardsB || {}; const ids = Object.keys(a); let iguales = 0;
+        const firma = st => { try { const c = Object.assign({}, st); delete c.locked; return JSON.stringify(c); } catch (_) { return Math.random() + ''; } };
+        ids.forEach(id => { if (b[id] && firma(b[id]) === firma(a[id])) iguales++; });
+        return { total: ids.length, iguales, todas: ids.length > 0 && iguales === ids.length };
+    }
     function writeLive(str) { try { localStorage.setItem('artal_live_progression', str); return true; } catch (e) { console.error('autosave live_progression', e); return false; } }
     // Firma del CONTENIDO (sin los campos que cambian solos: reloj, fecha de modificación,
     // proyecto abierto). Si la firma no cambia, no hubo edición real.
@@ -5203,6 +5233,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (document.body.classList.contains('printing-sheets')) { updateSavedStatusBadge(); return; }
         try { refreshRelevoResumen(); } catch (e) { console.error('refreshRelevoResumen', e); }
         try { refreshTandasUI(); } catch (e) { console.error('refreshTandasUI', e); }
+        if (esFichaSoloLectura()) return;   // la ficha de un pedido nunca pisa el estado en vivo ni los proyectos de este dispositivo
         try { json = getAppJSON(); }
         catch (e) { console.error('getAppJSON falló en autosave', e); return; }
         const sig = contentSigOf(json);
@@ -5260,6 +5291,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         _projAutosaveTimer = setTimeout(() => autosaveOpenedProject(json), 1000);   // debounce
     }
     function autosaveOpenedProject(json) {
+        if (esFichaSoloLectura()) return;
         if (detachIfHeaderChanged()) return;
         if (!openedProjectCli || !openedProjectObra) return;
         try {
@@ -5285,9 +5317,10 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     }
     // Guardado de seguridad periódico + al cerrar la pestaña (por si alguna edición no disparó saveProgress)
     if (typeof setInterval !== 'undefined') setInterval(() => { try { saveProgress(); } catch (_) { } }, 8000);
-    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', () => { try { if (openedProjectCli) autosaveOpenedProject(); saveProgress(); } catch (_) { } });
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('beforeunload', () => { try { if (esFichaSoloLectura()) return; if (openedProjectCli) autosaveOpenedProject(); saveProgress(); } catch (_) { } });
 
     function loadProgress() {
+        if (esFichaSoloLectura()) { updateClientList(); syncHeaderSelects(); return; }   // la ficha pinta el pedido de Firestore, no el estado local
         const raw = localStorage.getItem('artal_live_progression');
         let liveData = null;
         if (raw) { try { liveData = JSON.parse(raw); } catch (e) { console.error('parse live_progression', e); } }
@@ -5328,6 +5361,22 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 }
             }
         } catch (e) { console.error('loadProgress pestaña', e); }
+        // Hoja huérfana que es una COPIA de un proyecto guardado (todas sus tarjetas están iguales en él): se abre ese
+        // proyecto en vez de mostrar «⚠ Ya existe un proyecto con este nombre». Es lo que dejaba la ficha ?orderId= antes del
+        // arreglo de arriba, y lo que queda en los dispositivos donde ya pasó. Si alguna tarjeta difiere, no se toca nada.
+        try {
+            if (!openedProjectCli && data && data.header && data.cardsState && Object.keys(data.cardsState).length) {
+                const projects = getProjects();
+                const cliKey = Object.keys(projects).find(c => normNombreKey(c) === normNombreKey(data.header.cliente || ''));
+                const obraKey = cliKey && Object.keys(projects[cliKey] || {}).find(o => normNombreKey(o) === normNombreKey(data.header.obra || ''));
+                const saved = cliKey && obraKey && projects[cliKey][obraKey];
+                if (saved && tarjetasContenidas(data.cardsState, saved.cardsState).todas) {
+                    data = saved;
+                    openedProjectCli = cliKey; openedProjectObra = obraKey; openedProjectKey = (cliKey + '|' + obraKey).toLowerCase();
+                    console.info('loadProgress: la hoja en vivo era una copia del proyecto guardado «' + obraKey + '» (' + cliKey + '); se abre ese proyecto.');
+                }
+            }
+        } catch (e) { console.error('loadProgress re-enganche', e); }
         if (data) { try { restoreData(data); } catch (e) { console.error('restoreData', e); } }
         // Cargar la página NO es un cambio: no reescribir el estado en vivo (podría pisar el de otra
         // pestaña). Se escribirá cuando haya un cambio real o cuando el usuario abra otro proyecto.
@@ -5474,8 +5523,12 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         let max = Math.max(0, parseInt(d.itemId) || 0, ...Object.keys(d.cardsState).map(k => parseInt(k) || 0), ...d.order.map(k => parseInt(k) || 0));
         const conCasas = Array.isArray(d.header.unidades) && d.header.unidades.length >= 2;
         const ids = (Array.isArray(h.order) && h.order.length ? h.order : Object.keys(h.cardsState || {})).filter(id => h.cardsState && h.cardsState[id]);
-        const nuevos = [];
+        const nuevos = [], repetidos = [];
+        // Una tarjeta que ya está IGUAL en el destino (misma id y mismo estado, salvo el candado) no se duplica: es el caso de una
+        // hoja que era copia del proyecto (rastro de una ficha) y a la que solo se le cambió o agregó algo.
+        const firma = st => { try { const c = Object.assign({}, st); delete c.locked; return JSON.stringify(c); } catch (_) { return Math.random() + ''; } };
         ids.forEach(id => {
+            if (d.cardsState[id] && firma(d.cardsState[id]) === firma(h.cardsState[id])) { repetidos.push(id); return; }
             const nid = String(++max), st = { ...h.cardsState[id] };
             if (conCasas) st.casa = casa || d.header.unidadActiva || d.header.unidades[0]; else delete st.casa;
             delete st.copiaDe; delete st.tanda;
@@ -5487,7 +5540,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         if (h.header && h.header.notas && !d.header.notas) d.header.notas = h.header.notas;
         d.header.fechaModificacion = new Date().toLocaleDateString('es-ES'); d.header._syncUpdatedAt = Date.now();
         if (conCasas && casa && d.header.unidades.includes(casa)) d.header.unidadActiva = casa;
-        return { dest: d, nuevos };
+        return { dest: d, nuevos, repetidos };
     }
     // Diálogo genérico de opciones (botones grandes que dicen lo que pasará). Devuelve una Promise con el id elegido o null.
     function dialogoOpciones(titulo, texto, opciones) {
@@ -5512,7 +5565,14 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const projects = getProjects(), dest = projects[cliKey] && projects[cliKey][obra];
         if (!dest) { alert('No se encontró ese proyecto.'); return false; }
         const hoja = JSON.parse(JSON.stringify(getAppJSON()));
-        const { dest: unido, nuevos } = mezclarHojaEnProyecto(dest, hoja, casa);
+        const { dest: unido, nuevos, repetidos } = mezclarHojaEnProyecto(dest, hoja, casa);
+        if (!nuevos.length && repetidos.length) {   // la hoja era una copia exacta del proyecto: se abre tal cual, nada que agregar
+            restoreData(dest);
+            openedProjectKey = (cliKey + '|' + obra).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obra;
+            saveProgress(); updateSavedStatusBadge(); try { fillHeaderObraSel(); toggleAbrir(false); } catch (_) { }
+            alert(`Las ${repetidos.length} tarjeta${repetidos.length > 1 ? 's' : ''} de esta hoja ya estaban guardadas igual en "${obra}". Se abrió ese proyecto; no se duplicó nada.`);
+            return true;
+        }
         if (!nuevos.length) { alert('La hoja no tiene tarjetas que agregar.'); return false; }
         try { saveProgress(); } catch (_) { }
         selIds.clear();

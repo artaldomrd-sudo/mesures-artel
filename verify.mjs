@@ -260,6 +260,14 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     if (r.dest.header.cliente !== 'C' || r.dest.header.obra !== 'O' || r.dest.header.ubicacion !== 'Calle 1' || r.dest.header.notas !== 'nota') throw new Error('cabecera: ' + JSON.stringify(r.dest.header));
     if (dest.order.length !== 2 || hoja.cardsState[1].copiaDe !== 'C1') throw new Error('no debe tocar los objetos de entrada');
     const r2 = ctx.mezclarHojaEnProyecto({ header: {}, cardsState: {}, inputsData: {} }, hoja); if (r2.nuevos.join() !== '1,2' || r2.dest.cardsState[2].casa !== undefined) throw new Error('destino vacío / sin casas');
+    // 2026-12-21: una tarjeta que ya está IGUAL en el destino (misma id y estado, salvo el candado) no se duplica; `tarjetasContenidas` la reconoce.
+    const d3 = { header: {}, itemId: 2, order: ['1', '2'], cardsState: { 1: { type: 'cor2', ancho: 1000, locked: true }, 2: { type: 'win_ob', ancho: 600 } }, inputsData: {} };
+    const h3 = { header: {}, itemId: 3, order: ['1', '2', '3'], cardsState: { 1: { type: 'cor2', ancho: 1000 }, 2: { type: 'win_ob', ancho: 650 }, 3: { type: 'door_abat', ancho: 900 } }, inputsData: {} };
+    const r3 = ctx.mezclarHojaEnProyecto(d3, h3);
+    if (r3.repetidos.join() !== '1' || r3.nuevos.join() !== '3,4' || Object.keys(r3.dest.cardsState).length !== 4) throw new Error('repetidos: ' + JSON.stringify(r3));
+    const c3 = ctx.tarjetasContenidas(h3.cardsState, d3.cardsState); if (c3.total !== 3 || c3.iguales !== 1 || c3.todas) throw new Error('contenidas parcial: ' + JSON.stringify(c3));
+    const c4 = ctx.tarjetasContenidas({ 1: { type: 'cor2', ancho: 1000 } }, d3.cardsState); if (!c4.todas) throw new Error('contenidas total');
+    if (ctx.tarjetasContenidas({}, d3.cardsState).todas) throw new Error('vacía no es contenida');
     ok++; console.log('AGREGAR HOJA OK');
   } catch (e) { fail++; console.error('  agregar hoja', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
