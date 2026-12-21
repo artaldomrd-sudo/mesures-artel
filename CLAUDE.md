@@ -2172,8 +2172,9 @@ La próxima entrada normal al cuaderno restauraba ese estado: las tarjetas del p
 que ya existen como proyecto guardado, y ningún proyecto abierto → `autoCrearProyecto` → `existe`. Arreglo (bloque AUTOGUARDADO):
 `esFichaSoloLectura()` (clase `readonly-view` o `?orderId=`) → `saveProgress` sale sin tocar nada (después de `refreshRelevoResumen`
 y `refreshTandasUI`, que la ficha sí necesita), `autosaveOpenedProject` y el `beforeunload` también, y `loadProgress` no restaura el
-estado local en la ficha. Para los dispositivos donde ya quedó el rastro: `tarjetasContenidas(cardsA, cardsB)` (misma id y mismo
-estado salvo `locked`) → `loadProgress` re-engancha sola una hoja huérfana que es COPIA de un proyecto guardado (abre el guardado, sin
+estado local en la ficha. Para los dispositivos donde ya quedó el rastro: `tarjetasContenidas(cardsA, cardsB, inpA?, inpB?)` (misma id y mismo
+estado salvo `locked`; con `inputsData` también misma referencia, ubicación y notas, para que una tarjeta «por defecto» con su propia
+referencia nunca cuente como copia) → `loadProgress` re-engancha sola una hoja huérfana que es COPIA de un proyecto guardado (abre el guardado, sin
 badge), `abrirConHojaPendiente` abre directo sin diálogo cuando todas las tarjetas ya están en el proyecto (toast «ya estaban guardadas,
 nada se duplicó») y, si no, el diálogo dice «85 de 86 ya están guardadas igual…»; `mezclarHojaEnProyecto` devuelve `repetidos` y NO
 duplica las tarjetas iguales (`ejecutarAgregadoHoja` con todo repetido abre el proyecto y avisa). Revisada la nube: ningún proyecto

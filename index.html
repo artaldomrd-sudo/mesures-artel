@@ -935,7 +935,7 @@
             <input type="file" id="import-file" accept=".json" style="display:none;" onchange="importJSON(event)">
             <button class="side-btn save" onclick="saveProject()">💾 Guardar proyecto</button>
             <div class="sb-util"><a href="ops/index.html" target="_blank" title="Requiere conexión a internet">Panel de Control</a></div>
-            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-21 10:45</div>
+            <div id="build-stamp" style="font-size:10px;color:#8a93a0;text-align:center;margin-top:12px;letter-spacing:.3px;">Versión 2026-12-21 10:50</div>
         </div>
     </div>
 
@@ -2685,7 +2685,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     async function abrirConHojaPendiente(cliKey, obra) {
         const n = Object.keys(cardsState).length;
         const projectsPre = getProjects(), destPre = projectsPre[cliKey] && projectsPre[cliKey][obra];
-        const cont = tarjetasContenidas(cardsState, destPre && destPre.cardsState);
+        let inpHoja = {}; try { inpHoja = getAppJSON().inputsData || {}; } catch (_) { }
+        const cont = tarjetasContenidas(cardsState, destPre && destPre.cardsState, inpHoja, destPre && destPre.inputsData);
         if (cont.todas) {   // la hoja es una copia de ese proyecto (rastro de una ficha, recarga vieja…): abrirlo sin preguntar ni duplicar
             restoreData(destPre);
             openedProjectKey = (cliKey + '|' + obra).toLowerCase(); openedProjectCli = cliKey; openedProjectObra = obra;
@@ -5130,10 +5131,13 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
     // ¿Todas las tarjetas de A están ya, iguales, en B? (misma id y mismo estado, salvo el candado). Sirve para reconocer una
     // hoja huérfana que en realidad es una copia de un proyecto guardado (p. ej. el rastro de una ficha) y re-engancharla sin
     // preguntar ni duplicar. Devuelve { total, iguales, todas }.
-    function tarjetasContenidas(cardsA, cardsB) {
+    // Si se pasan `inpA`/`inpB` (inputsData), también deben coincidir referencia, ubicación y notas de cada tarjeta: así una
+    // hoja nueva con una tarjeta «por defecto» igual a otra guardada, pero con su propia referencia escrita, NUNCA se confunde con una copia.
+    function tarjetasContenidas(cardsA, cardsB, inpA, inpB) {
         const a = cardsA || {}, b = cardsB || {}; const ids = Object.keys(a); let iguales = 0;
         const firma = st => { try { const c = Object.assign({}, st); delete c.locked; return JSON.stringify(c); } catch (_) { return Math.random() + ''; } };
-        ids.forEach(id => { if (b[id] && firma(b[id]) === firma(a[id])) iguales++; });
+        const txt = (inp, id) => { const i = (inp && inp[id]) || {}; return [i.ref, i.ubicacion, i.notes].map(v => String(v == null ? '' : v).trim()).join('\u0001'); };
+        ids.forEach(id => { if (b[id] && firma(b[id]) === firma(a[id]) && (!inpA || txt(inpA, id) === txt(inpB, id))) iguales++; });
         return { total: ids.length, iguales, todas: ids.length > 0 && iguales === ids.length };
     }
     function writeLive(str) { try { localStorage.setItem('artal_live_progression', str); return true; } catch (e) { console.error('autosave live_progression', e); return false; } }
@@ -5370,7 +5374,7 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
                 const cliKey = Object.keys(projects).find(c => normNombreKey(c) === normNombreKey(data.header.cliente || ''));
                 const obraKey = cliKey && Object.keys(projects[cliKey] || {}).find(o => normNombreKey(o) === normNombreKey(data.header.obra || ''));
                 const saved = cliKey && obraKey && projects[cliKey][obraKey];
-                if (saved && tarjetasContenidas(data.cardsState, saved.cardsState).todas) {
+                if (saved && tarjetasContenidas(data.cardsState, saved.cardsState, data.inputsData || {}, saved.inputsData).todas) {
                     data = saved;
                     openedProjectCli = cliKey; openedProjectObra = obraKey; openedProjectKey = (cliKey + '|' + obraKey).toLowerCase();
                     console.info('loadProgress: la hoja en vivo era una copia del proyecto guardado «' + obraKey + '» (' + cliKey + '); se abre ese proyecto.');
@@ -5526,9 +5530,8 @@ Si solo cambiaste el cliente por error, cancela y corrige el encabezado (o cambi
         const nuevos = [], repetidos = [];
         // Una tarjeta que ya está IGUAL en el destino (misma id y mismo estado, salvo el candado) no se duplica: es el caso de una
         // hoja que era copia del proyecto (rastro de una ficha) y a la que solo se le cambió o agregó algo.
-        const firma = st => { try { const c = Object.assign({}, st); delete c.locked; return JSON.stringify(c); } catch (_) { return Math.random() + ''; } };
         ids.forEach(id => {
-            if (d.cardsState[id] && firma(d.cardsState[id]) === firma(h.cardsState[id])) { repetidos.push(id); return; }
+            if (d.cardsState[id] && tarjetasContenidas({ [id]: h.cardsState[id] }, d.cardsState, h.inputsData || {}, d.inputsData).todas) { repetidos.push(id); return; }
             const nid = String(++max), st = { ...h.cardsState[id] };
             if (conCasas) st.casa = casa || d.header.unidadActiva || d.header.unidades[0]; else delete st.casa;
             delete st.copiaDe; delete st.tanda;

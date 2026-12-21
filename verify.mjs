@@ -268,6 +268,11 @@ for (const t of ['door_abat', 'win_abat', 'win_ob']) for (const hp of ['izq', 'd
     const c3 = ctx.tarjetasContenidas(h3.cardsState, d3.cardsState); if (c3.total !== 3 || c3.iguales !== 1 || c3.todas) throw new Error('contenidas parcial: ' + JSON.stringify(c3));
     const c4 = ctx.tarjetasContenidas({ 1: { type: 'cor2', ancho: 1000 } }, d3.cardsState); if (!c4.todas) throw new Error('contenidas total');
     if (ctx.tarjetasContenidas({}, d3.cardsState).todas) throw new Error('vacía no es contenida');
+    // misma tarjeta pero con referencia / ubicación / notas distintas → NO es copia
+    if (ctx.tarjetasContenidas({ 1: { type: 'cor2', ancho: 1000 } }, d3.cardsState, { 1: { ref: 'PV9' } }, { 1: { ref: 'PV1' } }).todas) throw new Error('ref distinta debe contar como distinta');
+    if (!ctx.tarjetasContenidas({ 1: { type: 'cor2', ancho: 1000 } }, d3.cardsState, { 1: { ref: 'PV1', notes: '' } }, { 1: { ref: ' PV1 ' } }).todas) throw new Error('ref igual (espacios) debe contar como igual');
+    const r4 = ctx.mezclarHojaEnProyecto({ ...d3, inputsData: { 1: { ref: 'A' } } }, { ...h3, inputsData: { 1: { ref: 'B' } } });
+    if (r4.repetidos.length !== 0 || r4.nuevos.length !== 3) throw new Error('mezclar con ref distinta: ' + JSON.stringify(r4.repetidos));
     ok++; console.log('AGREGAR HOJA OK');
   } catch (e) { fail++; console.error('  agregar hoja', e.message); }
   for (const lado of ['izq', 'der']) for (const vista of ['afuera', 'adentro']) {
