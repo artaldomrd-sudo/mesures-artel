@@ -5656,6 +5656,22 @@ PIN al espejo de Sara (pictogramas); Panel, Historial, Calendario, RRHH, Usuario
 pictogramas que Dylan puede sustituir con sus capturas (`sube.js` con `reemplazar`). Pendientes de dato: «Los botones de cada
 pedido» (Instalación 2, sin pedidos listos) y «Horas ya validadas» (Parte diario 1).
 
+### Automatismos, paso 1: el informe matinal IA deja de llegar solo (Dylan 2026-12-22)
+
+Dylan validó en la sesión del Coordinador un análisis de todo lo que el sistema hace solo y un plan en 3 pasos (traspaso en
+`HANDOFF-coordinador.md`, no versionado). Criterio para todo automatismo: avisa de algo que una persona no vería a tiempo, termina en
+UNA acción de UNA persona, no repite otra pantalla y es una REGLA FIJA, no juicio de IA. Pensado como producto (Milim): avisos
+configurables por empresa. **Hecho el 22/12 (paso 1)**: `functions/coordinador.js` ya no exporta `coordinadorInformeDiario` (sin
+horario; `coordinadorInformeAhora` se queda para «📝 Hacer informe ahora» de `ops/coordinador.html`) y el clima salió del guion y del
+código (Dylan: «nunca es 100 % real, puede confundir»; nada consulta Open-Meteo); `parteAcuseCoordinador` (apagado desde el 4/12) y
+`inboxVigilanteSla` (cada 5 min sobre un módulo nunca conectado a Meta) se borraron. La rutina local de la app la quita la sesión del
+Coordinador. 🔴 Deploy pendiente: `firebase deploy --only functions` (confirmar la eliminación de `parteAcuseCoordinador`).
+**Paso 2 (siguiente)**: las 4 cosas que solo hacía el informe, como tarjetas de regla fija en `buildNotifs` del Panel con umbrales en
+`rrhhConfig/avisos`: A fábrica con salida vencida o > 48 h sin fecha; B cotización sin respuesta (7 d sin costear / 15 d sin
+respuesta del cliente, plantilla WhatsApp ES/FR/EN como `citas-confirmar.js`, prioridad a las que tienen medición; **maqueta antes**);
+C material atascado (`pedida` > 2 d, `chofer`/`oficina` > 3 d); D trabajo atrasado. **Paso 3**: desanclar el chat del Coordinador del
+informe (`coordinador-chat.js` exige `informeId`; la regla de `coordinadorRespuestas` compara con el informe) para que funcione a demanda.
+
 ### Coordinador de Obras: el informe matinal es una Cloud Function (2026-10-30)
 
 Dylan: «hoy no hubo informe… vamos a pasar el informe a una cloud function». La rutina local de la app de Claude solo corría con la

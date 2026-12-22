@@ -3743,63 +3743,10 @@ exports.parteDiarioGerenciaPush = onDocumentWritten('partesDiarios/{id}', async 
     } catch (e) { console.error('parteDiarioGerenciaPush', e); }
 });
 
-const ACUSE_NOCTURNO_APAGADO = true;
-exports.parteAcuseCoordinador = onDocumentWritten('partesDiarios/{id}', async (event) => {
-    // Dylan 2026-12-04: el Coordinador ya no manda mensajes automáticos al equipo («esto usa tokens y genera doble trabajo»). El acuse
-    // nocturno queda APAGADO (la función se conserva para no tener que borrarla del proyecto; el informe matinal va solo a gerencia).
-    if (ACUSE_NOCTURNO_APAGADO) return;
-    const a = event.data.after.exists ? event.data.after.data() : null; if (!a || a.borrador === true || !a.resumen || !a.encargadoEmail) return;
-    const firma = String(a.resumen.fechaISO || '');
-    if (!firma || a.acuseCoordinador === firma) return;
-    const em = String(a.encargadoEmail).toLowerCase();
-    const nombre = (a.encargadoNombre || '').split(' ')[0] || 'encargado';
-    const fRD = (iso) => { try { return new Date(iso).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santo_Domingo' }); } catch (_) { return ''; } };
-    const diaTxt = (ymd) => { try { return new Date(ymd + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (_) { return ymd; } };
-    // «Mañana» = próximo día laborable: salta domingos Y feriados de rrhhFeriados que no se trabajen (auditoría 2026-11-12; antes solo el domingo).
-    const manana = await (async () => {
-        let fer = new Set(), trab = new Set();
-        try { const [f, t] = await Promise.all([db.collection('rrhhFeriados').get(), db.collection('rrhhFeriadosTrabajados').get()]); fer = new Set(f.docs.map((d) => d.data().fecha).filter(Boolean)); trab = new Set(t.docs.map((d) => d.data().fecha || d.id)); } catch (_) { }
-        const d = new Date(a.fecha + 'T12:00:00Z');
-        for (let i = 0; i < 10; i++) { d.setUTCDate(d.getUTCDate() + 1); const ymd = d.toISOString().slice(0, 10); if (d.getUTCDay() !== 0 && !(fer.has(ymd) && !trab.has(ymd))) return ymd; }
-        return d.toISOString().slice(0, 10);
-    })();
-    const lineas = Array.isArray(a.lineas) ? a.lineas : [];
-    // Solo las horas EN OBRA; las personas sin contar a quien está 'ausente' (auditoría 2026-11-12).
-    const horas = lineas.reduce((t, l) => t + (l.tipo === 'obra' ? (Number(l.horas) || 0) : 0), 0);
-    const personas = new Set(lineas.filter((l) => l.tipo !== 'ausente').map((l) => l.empleadoId)).size;
-    const items = Array.isArray(a.resumen.items) ? a.resumen.items : [];
-    const obrasT = items.filter((i) => i.estadoObra === 'terminada'), obrasP = items.filter((i) => i.estadoObra === 'pausa');
-    const hechos = items.filter((i) => i.hecho && !i.estadoObra), noHechos = items.filter((i) => !i.hecho);
-    const fRegreso = (ymd) => { try { return new Date(ymd + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'short' }); } catch (_) { return ymd; } };
-    // Mañana: trabajos abiertos asignados a esta persona con fecha = mañana (o en proceso con retoma mañana).
-    let mananaTxt = [];
-    try {
-        const snap = await db.collection('instalaciones').where('estado', 'in', ['pendiente', 'en_proceso']).limit(300).get();
-        const ymdDe = (v) => { const d = v && v.toDate ? v.toDate() : (v ? new Date(v) : null); if (!d || isNaN(d)) return ''; return new Date(d.getTime() - 4 * 3600e3).toISOString().slice(0, 10); };
-        snap.docs.map((d) => d.data()).filter((j) => (Array.isArray(j.asignados) ? j.asignados : []).some((x) => String(x && x.email || '').toLowerCase() === em) || String(j.instaladorEmail || '').toLowerCase() === em)
-            .forEach((j) => { const f = ymdDe(j.fecha); const r0 = Array.isArray(j.retomas) && j.retomas.length ? j.retomas[j.retomas.length - 1] : null; const r = r0 ? ymdDe(r0 && r0.fecha !== undefined ? r0.fecha : r0) : ''; /* (M15) la retoma es {fecha, por…}: antes se pasaba el objeto y nunca casaba */ if (f === manana || r === manana || (j.estado === 'en_proceso' && !r && f && f < manana)) mananaTxt.push([j.cliente, j.obra].filter(Boolean).join(' — ') + (j.estado === 'en_proceso' ? ' (sigue en proceso)' : '')); });
-    } catch (e) { console.error('parteAcuseCoordinador mañana', e); }
-    const cuerpo = [
-        `Recibido, ${nombre}. Tu parte del ${diaTxt(a.fecha)} llegó a las ${fRD(firma)}: ${personas} persona${personas === 1 ? '' : 's'}, ${horas} h en total.`,
-        '',
-        obrasT.length ? `Obras terminadas (${obrasT.length}): ${obrasT.map((i) => i.label).join(' · ')}. Ya quedaron cerradas en Instalación.` : '',
-        obrasP.length ? `Obras en pausa (${obrasP.length}): ${obrasP.map((i) => i.label + (i.regreso ? ' — vuelven el ' + fRegreso(i.regreso) : ' — sin fecha de regreso todavía')).join(' · ')}.` : '',
-        hechos.length ? `Cumplido hoy (${hechos.length}): ${hechos.map((i) => i.label).join(' · ')}.` : '',
-        a.resumen.cumplido ? `Tus palabras: «${String(a.resumen.cumplido).slice(0, 300)}»` : '',
-        '',
-        noHechos.length ? `No cumplido (${noHechos.length}): ${noHechos.map((i) => i.label + (i.motivo ? ' — ' + i.motivo + (i.nota ? ': ' + i.nota : '') : '')).join(' · ')}.` : 'No marcaste nada como no cumplido.',
-        a.resumen.noCumplido && !/^nada\.?$/i.test(String(a.resumen.noCumplido).trim()) ? `«${String(a.resumen.noCumplido).slice(0, 300)}»` : '',
-        '',
-        `Mañana ${diaTxt(manana)} tienes a tu nombre: ${mananaTxt.length ? mananaTxt.slice(0, 6).join(' · ') : 'nada agendado todavía'}. Lo que quedó pendiente hoy lo verás en el informe de las 7:50 con la propuesta para resolverlo.`,
-        '',
-        '— Coordinador de Obras',
-    ].filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n');
-    const asunto = `✅ Recibido tu parte del ${a.fecha.slice(8, 10)}/${a.fecha.slice(5, 7)} · mañana`;
-    await db.collection('mensajes').add({ estado: 'enviado', asunto, cuerpo, remitenteEmail: 'coordinador@artal', remitenteNombre: 'Coordinador de Obras (IA)', fecha: FieldValue.serverTimestamp(), paraTodos: false, destinatarios: [em], requiereFirma: false, adjuntos: [], acuses: {}, tipo: 'aviso_coordinador', parteId: event.params.id, generadoPor: 'parteAcuseCoordinador' });
-    await event.data.after.ref.update({ acuseCoordinador: firma, acuseCoordinadorFecha: FieldValue.serverTimestamp() });
-});
+// `parteAcuseCoordinador` (acuse nocturno del parte, apagado desde el 2026-12-04) se BORRÓ el 2026-12-22 (plan de automatismos validado por
+// Dylan): al desplegar, firebase pide confirmar la eliminación de la función.
 
-// Coordinador de Obras: informe matinal en el servidor (2026-10-30; antes rutina local de la app de Claude). Ver functions/coordinador.js.
+// Coordinador de Obras: `coordinadorInformeAhora` (a demanda; sin horario desde el 2026-12-22). Ver functions/coordinador.js.
 Object.assign(exports, require('./coordinador')({ db, FieldValue, onSchedule, onRequest, anthropicKey, callerAdmin }));
 // Respuesta conversacional al informe desde Mensajería (2026-10-31): trigger coordinadorRespuestaProcesar. Ver functions/coordinador-chat.js.
 Object.assign(exports, require('./coordinador-chat')({ db, FieldValue, Timestamp, onDocumentCreated, anthropicKey, mismaObra }));   // mismaObra: para que crear_trabajo no duplique ni pierda el pedido

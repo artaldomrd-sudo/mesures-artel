@@ -42,7 +42,6 @@ async function destinatarios(fuente) {
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const DIAS_SEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const LAS_TERRENAS = { lat: 19.31, lng: -69.54 };
 const TZ = 'America/Santo_Domingo';
 const MODELO = 'claude-sonnet-4-6';
 
@@ -171,35 +170,7 @@ async function recogerDatos(lector, hoy) {
     };
 }
 
-// ---------- clima (port de scripts/ops/clima.js) ----------
-const COD = (c) => c >= 95 ? 'tormenta' : c >= 80 ? 'chubascos' : c >= 61 ? 'lluvia' : c >= 51 ? 'llovizna' : c >= 45 ? 'niebla' : c >= 3 ? 'nublado' : c >= 1 ? 'parcial' : 'despejado';
-async function pronostico(p, dias) {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lng}&daily=weather_code,precipitation_sum,precipitation_probability_max,precipitation_hours&hourly=precipitation_probability,precipitation&timezone=${encodeURIComponent(TZ)}&forecast_days=${dias}`;
-    const r = await fetch(url); if (!r.ok) throw new Error('Open-Meteo HTTP ' + r.status); return r.json();
-}
-async function textoClima(datos) {
-    try {
-        const base = await pronostico(LAS_TERRENAS, 7); const d = base.daily; const out = ['CLIMA — Las Terrenas (Open-Meteo)'];
-        for (let i = 0; i < d.time.length; i++) out.push(`- ${etiqueta(d.time[i])}: ${COD(d.weather_code[i])}, ${d.precipitation_probability_max[i]} % prob. máx., ${d.precipitation_sum[i]} mm en ${d.precipitation_hours[i]} h`);
-        const hasta = sumarDias(datos.hoy, 3);
-        const prox = datos.trabajosAbiertos.filter((t) => t.fecha && t.fecha.slice(0, 10) >= datos.hoy && t.fecha.slice(0, 10) <= hasta).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
-        out.push('', 'TRABAJOS AGENDADOS (próximos 3 días) Y LLUVIA EN SU FRANJA');
-        if (!prox.length) out.push('- Ninguno con fecha.');
-        const cache = new Map([[LAS_TERRENAS.lat + ',' + LAS_TERRENAS.lng, base]]);
-        for (const t of prox) {
-            const m = String(t.gps || '').match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-            const p = m ? { lat: +(+m[1]).toFixed(2), lng: +(+m[2]).toFixed(2) } : LAS_TERRENAS; const k = p.lat + ',' + p.lng;
-            if (!cache.has(k)) { try { cache.set(k, await pronostico(p, 7)); } catch (_) { cache.set(k, base); } }
-            const h = cache.get(k).hourly, dia = t.fecha.slice(0, 10), h0 = t.fecha.length > 10 ? +t.fecha.slice(11, 13) : 8;
-            const franja = h.time.map((x, i) => [x, h.precipitation_probability[i], h.precipitation[i]]).filter(([x]) => x.startsWith(dia) && +x.slice(11, 13) >= h0 && +x.slice(11, 13) < h0 + 4);
-            const max = franja.reduce((mx, f) => Math.max(mx, f[1] || 0), 0), mm = franja.reduce((s, f) => s + (f[2] || 0), 0);
-            const seco = /☔|d[ií]a seco/i.test(t.notas || ''), riesgo = max >= 40;
-            const marca = seco && riesgo ? '☔ RIESGO' : seco ? '☀️ ok (pide día seco)' : riesgo ? '🌧️' : '·';
-            out.push(`- ${marca} ${etiqueta(dia)} ${String(h0).padStart(2, '0')}:00 — ${t.cliente} — ${t.obra}: hasta ${max} % de lluvia y ${mm.toFixed(1)} mm entre ${h0}h y ${h0 + 4}h${m ? '' : ' (punto: Las Terrenas)'}`);
-        }
-        return out.join('\n');
-    } catch (e) { return 'CLIMA: no disponible (' + e.message + ')'; }
-}
+// (El clima se quitó el 2026-12-22: Dylan: «nunca es 100 % real, puede confundir». Nada del sistema consulta Open-Meteo.)
 
 // ---------- el guion del Coordinador (resumen operativo de .claude/agents/coordinador-obras.md) ----------
 // Partido en piezas para que el chat (coordinador-chat.js) comparta persona, reglas y lecciones con el informe.
@@ -228,9 +199,6 @@ HOY EN OBRA (propuesta; Dylan confirma o cambia)
 - <equipo> → <obra>: <tarea>. …
 - Ayer, según los partes: <resumen por persona/obra>.
 - Ayer, según Wilson y Miki (su «resumen del día» en el parte, campo resumen): CRÚZALOS entre sí y con el plan de ayer: lo que uno marcó ✅ y el otro ❌, lo que quedó ❌ con su motivo (eso pasa a HOY o a una alerta con propuesta), y lo previsto ayer que ninguno mencionó. Cita sus palabras. Si un encargado no mandó resumen, dilo en una línea sin regañar.
-
-CLIMA (Las Terrenas, Open-Meteo)
-- la semana en una línea por día y los trabajos de los próximos 3 días con su riesgo; un trabajo ☔ RIESGO es una alerta A… con propuesta concreta.
 
 TRANSPORTES
 - viajes de hoy / últimos; lo que espera en Santo Domingo.
@@ -262,7 +230,7 @@ Para decidir: responde a este mensaje aquí en Mensajería (caja «Responder al 
 Numera A1, A2… y M1, M2… para que Dylan decida respondiendo. Mensajes a clientes siempre [PENDIENTE VALIDACIÓN] y en el idioma del cliente si lo conoces. Máximo unas 90 líneas. El informe termina en «MENSAJES LISTOS PARA ENVIAR»: no añadas ningún bloque dirigido al equipo (el bloque «PARA CADA UNO» se retiró el 2026-12-08: el equipo ya no recibe el informe).`;
 const sistemaInforme = (lecciones) => `${PERSONA}
 
-HOY ESCRIBES EL INFORME MATINAL a partir de los DATOS que recibes (JSON del panel + texto del clima + el informe anterior). Regla de oro: no inventes nada; si un dato no está, dilo como «no verificado». Nunca propongas cerrar trabajos ni pedidos: los cierra el equipo.
+HOY ESCRIBES EL INFORME MATINAL a partir de los DATOS que recibes (JSON del panel + el informe anterior). Regla de oro: no inventes nada; si un dato no está, dilo como «no verificado». Nunca propongas cerrar trabajos ni pedidos: los cierra el equipo.
 
 ${REGLAS}
 
@@ -280,12 +248,11 @@ async function cargarLecciones(lector) {
     return { texto: LECCIONES_BASE, origen: 'fijas' };
 }
 
-async function pedirInforme(apiKey, datos, clima, lecciones) {
+async function pedirInforme(apiKey, datos, lecciones) {
     const { informeAnterior, _todosLosCompletados, ...resto } = datos;
     const user = `FECHA DE HOY: ${datos.hoy} (${DIAS[diaSemana(datos.hoy)]}), hora ${datos.horaGeneracion} RD.\n\n` +
         `DATOS DEL PANEL (JSON):\n${JSON.stringify(resto)}\n\n` +
         `TRABAJOS COMPLETADOS (histórico, solo para no alertar de cosas ya hechas): ${JSON.stringify(_todosLosCompletados.slice(-120))}\n\n` +
-        `${clima}\n\n` +
         (informeAnterior ? `INFORME ANTERIOR (${informeAnterior.asunto}):\n${informeAnterior.cuerpo}\n\n` : 'No hay informe anterior.\n\n') +
         'Escribe el informe matinal de hoy.';
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -313,9 +280,8 @@ async function generarInforme({ lector, apiKey, hoy = ymdRD(), forzar = false, p
     const previos = await lector.consultar('mensajes', [['tipo', '==', 'informe_coordinador']], 60);
     const ya = previos.find((m) => m.asunto === asunto);
     if (ya && !forzar) return { ok: true, publicado: false, motivo: 'ya existe el informe de hoy', id: ya._id };
-    const clima = await textoClima(datos);
     const lecc = await cargarLecciones(lector);
-    const { texto, uso, cortado } = await pedirInforme(apiKey, datos, clima, lecc.texto);
+    const { texto, uso, cortado } = await pedirInforme(apiKey, datos, lecc.texto);
     log('informe generado', texto.length, 'caracteres', uso ? `(${uso.input_tokens} in / ${uso.output_tokens} out)` : '', 'lecciones:', lecc.origen, cortado ? 'CORTADO' : '');
     if (!publicar) return { ok: true, publicado: false, motivo: 'solo prueba', asunto, texto, lecciones: lecc.origen, resumen: resumenDatos(datos) };
     const dst = await destinatarios(lector);   // rrhhConfig/coordinador (auditoría 2026-11-12)
@@ -352,10 +318,8 @@ module.exports = function montar({ db, FieldValue, onSchedule, onRequest, anthro
     const escribirMensaje = async (datos) => { const ref = await db.collection('mensajes').add({ ...datos, fecha: FieldValue.serverTimestamp() }); return ref.id; };
     const correr = (opts) => generarInforme({ lector, apiKey: anthropicKey.value(), escribirMensaje, ...opts });
     return {
-        // 7:50 am RD, lunes a sábado (la rutina local de la app queda solo para lanzarla a mano)
-        coordinadorInformeDiario: onSchedule({ schedule: '50 7 * * 1-6', timeZone: TZ, secrets: [anthropicKey], timeoutSeconds: 300, memory: '512MiB' }, async () => {
-            const r = await correr({}); console.log('coordinadorInformeDiario', JSON.stringify({ ...r, texto: r.texto ? r.texto.length + ' chars' : undefined }));
-        }),
+        // Sin horario desde el 2026-12-22 (Dylan: el informe matinal IA deja de llegar solo; lo sustituyen tarjetas de regla fija en el
+        // Panel). `coordinadorInformeDiario` se borró del proyecto; el informe se pide a mano con «📝 Hacer informe ahora» (abajo).
         // Admin: { fecha?, soloPrueba?: true (devuelve el texto sin publicar), forzar?: true (publica aunque ya exista uno hoy) }
         coordinadorInformeAhora: onRequest({ secrets: [anthropicKey], cors: true, timeoutSeconds: 300, memory: '512MiB' }, async (req, res) => {
             if (req.method !== 'POST') { res.status(405).json({ error: 'metodo' }); return; }
@@ -368,7 +332,6 @@ module.exports = function montar({ db, FieldValue, onSchedule, onRequest, anthro
 };
 module.exports.generarInforme = generarInforme;
 module.exports.recogerDatos = recogerDatos;
-module.exports.textoClima = textoClima;
 module.exports.cargarLecciones = cargarLecciones;
 module.exports.lectorAdmin = lectorAdmin;
 module.exports.PERSONA = PERSONA;
