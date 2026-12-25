@@ -5232,6 +5232,16 @@ directo. El módulo **`ops/programa-instalacion.js`** (`montarPrograma({db, usua
   `diaDe` usa el rango). Lo ATRASADO (fecha anterior a HOY, misma regla que Instalación) que no se está mostrando en ningún día de arriba va
   en «Abiertas sin fecha o atrasadas»; al desplegar su día sube a él. La vista «Por persona» sigue siendo la semana con ‹ Anterior / Siguiente ›.
   KPI «trabajos en los días que se ven». Probado con Firestore simulado: inicial, 2 clics atrás, buscar −9 días (una suscripción nueva), hoy, cuadrícula.
+- **Vista por día COMPACTA (Dylan 2026-12-25, captura: «no me parece fluida, no es eficiente de leer»; maqueta validada)**: antes cada día
+  vacío repetía una tarjeta «Todo el equipo libre. Hay 17 obras abiertas sin fecha abajo · Agendar una ›». Ahora: (1) la cabecera dice «Nada
+  agendado hasta el <último día visible>» cuando no hay trabajos; (2) UNA línea de resumen `.pg-resumen` («📋 17 obras abiertas sin fecha ·
+  2 atrasadas · 5 con el material listo para instalar → agendar ↓»), único acceso a la sección de abajo; (3) los días vacíos consecutivos
+  (pasados o futuros) van en UNA tira `.pg-tira` («VIE 25 hoy 🎉 Navidad · SÁB 26 — sin trabajos agendados» / «— sin trabajos registrados»
+  si todos son pasados; la tira lleva `id="pg-d-<primer día>"` y `data-dias`, y el desplazamiento de «Días anteriores»/«Buscar fecha» la
+  encuentra por `data-dias`); (4) tarjeta con cabecera solo en los días con obra o con horas según el parte, igual que antes. «Por persona» y
+  «Abiertas sin fecha» no cambian. **Fallo del mismo día**: la pestaña «Agenda» mostraba el programa encima porque `#vista-agenda{display:flex}`
+  y `#vista-programa{display:flex}` le ganaban al atributo `hidden` → ahora `:not([hidden])` + `[hidden]{display:none!important}`. Probado con
+  Firestore simulado (semana vacía, semana con obras, tres días anteriores, feriado).
 - **Caché del módulo**: `calendario.html` importa `./programa-instalacion.js?v=AAAAMMDD`; **al cambiar el módulo hay que subir ese número**
   (Dylan 2026-12-19 seguía viendo la vista de la semana aunque Pages ya servía la nueva: el navegador se quedó con la copia anterior).
 - `render(forzar)`: los snapshots no repintan mientras se escribe en una casilla del programa (salvo casillas de marcar); las acciones
