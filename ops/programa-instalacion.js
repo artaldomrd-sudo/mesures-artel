@@ -25,7 +25,7 @@ const MESES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 
 const COLORES = ['#1C4E7A', '#2C6BA4', '#9b59b6', '#8a93a0', '#16a085', '#b9770e', '#c0392b'];
 
 const CSS = `
-#vista-programa{display:flex;flex-direction:column;gap:12px}
+#vista-programa:not([hidden]){display:flex;flex-direction:column;gap:12px}
 .pg-weeknav{display:flex;align-items:center;justify-content:space-between;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:10px 14px;gap:8px}
 .pg-weeknav button{background:var(--artal-blue);color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:bold;cursor:pointer;font-family:'Arimo';min-height:40px}
 .pg-weeknav button.hoy{background:#fff;color:var(--artal-blue);border:1.5px solid var(--artal-blue)}
