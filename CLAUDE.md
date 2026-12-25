@@ -5656,6 +5656,42 @@ PIN al espejo de Sara (pictogramas); Panel, Historial, Calendario, RRHH, Usuario
 pictogramas que Dylan puede sustituir con sus capturas (`sube.js` con `reemplazar`). Pendientes de dato: «Los botones de cada
 pedido» (Instalación 2, sin pedidos listos) y «Horas ya validadas» (Parte diario 1).
 
+### Vehículos de la empresa: fin de «Dylan en la Hilux» (Dylan 2026-12-25, maqueta validada)
+
+Dylan: «la Hilux es mi vehículo personal, puede estar por defecto asignado a mí pero también existe la posibilidad de usar otro vehículo,
+igual con los demás; el vehículo por defecto es el que suelen usar pero no significa que sea "Dylan en la Hilux": es Dylan, vehículo:
+Hilux; trabájalo como si fuese para Milim». Antes la vía de envío `hilux` llevaba su nombre fijo en el código (y `camion` el de Wilson),
+y los vehículos F-01/F-02/F-03 con sus costos estaban copiados a mano en Transportes, el Calculador de obra y Dotación.
+- **`ops/vehiculos.js`**: lista única `rrhhConfig/vehiculos.lista[] {id, nombre, tipo, responsableEmail, responsableNombre, activo,
+  precioKey, rendKmGal, precioGal, mantCadaKm, mantCosto, seguroAnual, depreAnual}`; `iniciarVehiculos(db, cb)` (lee la lista y el
+  `equipo` activo), `vehiculos()`, `vehiculoDe(id)`, `vehiculoDefault()` (el primero activo), `vehiculoDeEmail(email)` (el vehículo del
+  que la persona es responsable), `responsableDe(v)`, `vehiculoPorTexto(t)` (reconoce un vehículo o a su responsable en un texto libre),
+  `VEH_DEFAULT` (respaldo con los tres de siempre, SIN responsables: repo público) y `VIA_LEGADO = {camion:'F-01', hilux:'F-03'}`.
+  Administración: `montarVehiculosAdmin` → tarjeta plegable «⚙️ Vehículos de la empresa» en **Transportes** (solo admin): nombre, tipo,
+  responsable habitual (del equipo), activo, y plegable de costos (combustible del MICM, km/gal, seguro, depreciación, mantenimiento).
+- **`ops/envios.js`**: UNA vía **`vehiculo`** («🚗 Vehículo de la empresa») reemplaza a `camion` y `hilux`; `viaDe` las lee como
+  `vehiculo` (compat con lo guardado). `envio = { via:'vehiculo', vehiculoId, vehiculoNombre, quien, quienEmail, … }`; `envioVehiculo(o)`
+  (elegido → legado → primero de la lista), `envioConductor(o)` (persona elegida o responsable habitual del vehículo), `esMiVehiculo(o,
+  email)`, `envioTxt` → «🚗 Hilux · Dylan». `selectorEnvioHTML` muestra bajo la vía dos casillas, Vehículo y «Quién lo lleva» (la persona
+  salta al responsable al cambiar de vehículo: `window.__envioVehCambio`); sin lista (ALUCUFEL no lee `rrhhConfig`) dice «la oficina
+  decide». `vaEnTransportes` = vehiculo | guagua. `VIAS_ALUCUFEL` = vehiculo, guagua, externo. Guagua pasa a llamarse «Guagua / encomienda».
+- **Pantallas**: Transportes = chip «🚗 Hilux · Dylan · te toca a ti» en la tarjeta (conductor = quien mira) y el viaje propone por defecto
+  el vehículo del que la persona es responsable (luego el último usado); Panel = tarjeta «🚗 Para llevar · Hilux · Dylan» para el conductor
+  (`vh:`; «✅ Entregado» usa `marcarEntregado` de envios.js, antes escribía a mano); Fábrica interna, ALUCUFEL y Compras = el selector nuevo;
+  Instalación = «quién lo trajo» se reconoce contra la lista (`viaDeTexto`, antes buscaba «wilson»/«dylan» en el texto); Mi día = un
+  envío con otro conductor no es «mío»; Calculador de obra y Dotación leen la misma lista. El calculador del **cuaderno** (`index.html`)
+  conserva su copia (otra área).
+- **Servidor** (`functions/index.js`): `viaEnvioSrv` normaliza `camion`/`hilux` → `vehiculo`; `vehiculoSrv(o)` resuelve vehículo y
+  conductor desde `rrhhConfig/vehiculos`; `avisarEnvio` manda al conductor «🚗 Para llevar · <vehículo>» (abre Transportes) y a los demás
+  choferes «Listo en fábrica» como antes; `rrhhConfig/envios.hilux` queda sin uso. **Deploy pendiente.** Sin cambios de reglas
+  (`rrhhConfig` ya la escribe admin y la leen oficina y obra).
+- **Compra directa vinculada → trabajo de instalación (Dylan 2026-12-25, caso Jean Louis)**: 4 rollers comprados a «Blinds company» para la
+  cotización del cliente, entregados el 21/12 e instalados por Wilson el 24/12 sin que existiera trabajo (la cotización quedó
+  `enviada_cliente`, nunca pasó a fábrica) → Wilson no pudo cargar la obra en su parte. `instalacionAlListo` ya no descarta toda compra
+  directa: una compra con `pedidoVinculadoId` (material para la obra de un cliente) crea o engancha el trabajo como un pedido de fábrica;
+  las compras sueltas (almacén, repartos) siguen sin trabajo. Datos: trabajo «Jean louis — 4 rollers blackout» creado en proceso con fecha
+  24/12 y Wilson asignado; la obra «pendiente» de la compra y la cotización pasó a llamarse «4 rollers blackout» (`obraAnterior`).
+
 ### Automatismos, paso 1: el informe matinal IA deja de llegar solo (Dylan 2026-12-22)
 
 Dylan validó en la sesión del Coordinador un análisis de todo lo que el sistema hace solo y un plan en 3 pasos (traspaso en

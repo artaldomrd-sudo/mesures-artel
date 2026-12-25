@@ -222,7 +222,12 @@ exports.instalacionAlListo = onDocumentWritten('orders/{id}', async (event) => {
         }
     } catch (e) { console.error('instalacionAlListo equipo', id, e); }
     if (!LISTO.includes(after.status) || LISTO.includes(before.status)) return;
-    if (after.docType === 'COMPRA_DIRECTA' || after.sinInstalacion === true || after.instalado === true) return;
+    if (after.sinInstalacion === true || after.instalado === true) return;
+    // (Dylan 2026-12-25, caso Jean Louis: 4 rollers comprados a un proveedor para la cotización del cliente, entregados por Transportes e
+    // instalados por Wilson sin que existiera trabajo → no pudo cargarlo en el parte). Una compra directa VINCULADA a un pedido o
+    // cotización de un cliente es material que hay que instalar: crea (o engancha) el trabajo como un pedido de fábrica. Las compras
+    // sueltas (almacén, tubos, repartos entre obras) siguen sin trabajo.
+    if (after.docType === 'COMPRA_DIRECTA' && !after.pedidoVinculadoId) return;
     try {
         // (auditoría 2026-11-12) antes bajaba `instalaciones` entera: ahora solo los trabajos enlazados a este pedido (cualquier estado,
         // para no crear otro si ya hubo uno) y los ABIERTOS (para engancharse a uno de la misma obra).
@@ -244,7 +249,7 @@ exports.instalacionAlListo = onDocumentWritten('orders/{id}', async (event) => {
             cliente: after.cliente || '', obra: after.obra || '', direccion: after.direccion || '', gps: after.gps || '',
             modoFecha: 'sin_fecha', fecha: null, fechaFin: null,
             asignados: asig, instaladorEmail: (asig[0] || {}).email || '', instaladorNombre: (asig[0] || {}).nombre || '',
-            estado: 'pendiente', notas: 'Creado automáticamente al quedar listo en fábrica (' + (after.docType || 'pedido') + ').',
+            estado: 'pendiente', notas: after.docType === 'COMPRA_DIRECTA' ? 'Creado automáticamente: compra directa para la obra del cliente (' + (after.proveedor || 'proveedor') + ')' + (after.descripcion ? ': ' + String(after.descripcion).replace(/\s+/g, ' ').slice(0, 140) : '') + '.' : 'Creado automáticamente al quedar listo en fábrica (' + (after.docType || 'pedido') + ').',
             recordatorios: [], recordatoriosEnviados: [], recordatoriosPendientes: false,
             orderId: id, orderIds: [id], tipoTrabajo: 'instalacion', origen: 'auto_fabrica', creadoPorNombre: 'Sistema ARTAL', fechaCreacion: FieldValue.serverTimestamp()
         });
@@ -737,31 +742,55 @@ exports.faltantesChofer = onDocumentWritten('orders/{id}', async (event) => {
     try { await event.data.after.ref.update({ faltantesSinAtender: tiene }); } catch (e) { console.error('faltantesChofer', event.params.id, e); }
 });
 
-// Cómo llega el material (espejo de ops/envios.js → viaDe): camion | guagua | externo | hilux | contratista.
+// Cómo llega el material (espejo de ops/envios.js → viaDe): vehiculo | guagua | externo | contratista. Las vías viejas «camion» y
+// «hilux» (2026-12-25) se leen como vehículo (F-01 / F-03): ver VIA_LEGADO_SRV.
+const VIA_LEGADO_SRV = { camion: 'F-01', hilux: 'F-03' };
 function viaEnvioSrv(o) {
-    const v = o && o.envio && o.envio.via; if (['camion', 'guagua', 'externo', 'hilux', 'contratista'].includes(v)) return v;
+    const v = o && o.envio && o.envio.via; if (VIA_LEGADO_SRV[v]) return 'vehiculo'; if (['vehiculo', 'guagua', 'externo', 'contratista'].includes(v)) return v;
     const asig = Array.isArray(o && o.asignadosInstalador) ? o.asignadosInstalador : [];
-    return asig.some((a) => a && (a.externo === true || String(a.email || '').startsWith('contratista:'))) ? 'contratista' : 'camion';
+    return asig.some((a) => a && (a.externo === true || String(a.email || '').startsWith('contratista:'))) ? 'contratista' : 'vehiculo';
 }
-// Push de «está listo / va en camino» según la vía (2026-11-03): camión → chofer; guagua → obra + gerencia; externo → equipo de esa obra
-// (o todo el equipo de obra si no hay asignados); Hilux → quien conduce (rrhhConfig/envios.hilux); contratista → nadie (lo trae él).
+// Vehículo de la empresa y quién lo lleva (espejo de ops/vehiculos.js + envios.js → envioVehiculo / envioConductor). La lista vive en
+// rrhhConfig/vehiculos (repo público: ningún nombre ni correo en el código); sin lista, el vehículo es el que diga el envío y el
+// conductor solo si el envío lo trae. Devuelve { veh: {id, nombre} | null, conductor: correo en minúsculas o '' }.
+async function vehiculoSrv(o) {
+    const e = (o && o.envio) || {};
+    let lista = []; try { const c = await db.collection('rrhhConfig').doc('vehiculos').get(); if (c.exists && Array.isArray(c.data().lista)) lista = c.data().lista.filter((v) => v && v.activo !== false); } catch (_) { }
+    const id = e.vehiculoId || VIA_LEGADO_SRV[e.via] || '';
+    const veh = lista.find((v) => v.id === id) || (e.vehiculoNombre ? { id, nombre: e.vehiculoNombre } : null) || lista[0] || null;
+    const conductor = String(e.quienEmail || (veh && veh.responsableEmail) || '').toLowerCase();
+    return { veh, conductor };
+}
+// Push de «está listo / va en camino» según la vía (2026-11-03): vehículo de la empresa → todos los choferes y, con nombre del vehículo,
+// quien lo lleva; guagua → obra + gerencia; externo → equipo de esa obra (o todo el equipo de obra si no hay asignados); contratista →
+// nadie (lo trae él).
 async function avisarEnvio(o, lugar, cambio) {
     const via = viaEnvioSrv(o), quien = (o.envio && o.envio.quien) || '', nota = (o.envio && o.envio.nota) || '';
     const compra = o.docType === 'COMPRA_DIRECTA';
     const que = compra ? String(o.descripcion || '').replace(/\s+/g, ' ').trim().slice(0, 90) : '';
     const pre = cambio ? '🔁 Cambió el envío · ' : '';
-    if (via === 'camion') {
-        if (compra) await pushATokens(await tokensPorRol('chofer'), pre + '🛒 Comprar o retirar en ' + (o.proveedor || 'proveedor'), [que, 'para ' + lugar].filter(Boolean).join(' · '), 'ops/chofer.html');
-        else if (cambio) await pushATokens(await tokensPorRol('chofer'), pre + 'Pedido listo para cargar', lugar, 'ops/chofer.html');
-        else {
-            // (auditoría 2026-11-12) UN solo aviso «Listo en fábrica» para chofer + instaladores + ayudantes (antes el chofer recibía «Pedido
-            // listo para cargar» y, si también es instalador, otro «Obra lista para instalar»). Mismo título; cada token una sola vez,
-            // el chofer abre Transportes y el equipo de obra Instalación.
+    if (via === 'vehiculo') {
+        // (2026-12-25) El aviso va a quien lleva el vehículo, con el nombre del vehículo («🚗 Para llevar · Hilux»); los demás choferes
+        // lo ven igual que antes («Listo en fábrica») para poder cubrirse. Sin conductor resuelto, todos los choferes como antes.
+        const { veh, conductor } = await vehiculoSrv(o);
+        const nombreVeh = veh ? veh.nombre : 'vehículo de la empresa';
+        const chofer = await tokensPorRol('chofer');
+        const otros = conductor ? chofer.filter((t) => String(t.email || '').toLowerCase() !== conductor) : chofer;
+        const aConductor = async (titulo, cuerpo) => { if (conductor) { try { await enviarPushUsuario(conductor, titulo, cuerpo, 'ops/chofer.html'); } catch (_) { } } };
+        if (compra) {
+            await aConductor(pre + '🚗 ' + nombreVeh + ' · comprar o retirar en ' + (o.proveedor || 'proveedor'), [que, 'para ' + lugar].filter(Boolean).join(' · '));
+            await pushATokens(otros, pre + '🛒 Comprar o retirar en ' + (o.proveedor || 'proveedor'), [que, 'para ' + lugar].filter(Boolean).join(' · '), 'ops/chofer.html');
+        } else if (cambio) {
+            await aConductor(pre + '🚗 Para llevar · ' + nombreVeh, 'Pedido listo para cargar · ' + lugar);
+            await pushATokens(otros, pre + 'Pedido listo para cargar', lugar, 'ops/chofer.html');
+        } else {
+            // (auditoría 2026-11-12) UN solo aviso «Listo en fábrica» para chofer + instaladores + ayudantes. Mismo título; cada token una
+            // sola vez, el chofer abre Transportes y el equipo de obra Instalación.
             const titulo = 'Listo en fábrica: ' + lugar;
-            const chofer = await tokensPorRol('chofer');
             const yaEnviados = new Set(chofer.map((t) => t.token));
-            await pushATokens(chofer, titulo, 'Pedido listo para cargar', 'ops/chofer.html');
-            await pushATokens((await tokensPorRol('instalador', 'ayudante')).filter((t) => !yaEnviados.has(t.token)), titulo, 'Obra lista para instalar', 'ops/instalacion.html');
+            await aConductor('🚗 Para llevar · ' + nombreVeh, 'Pedido listo para cargar · ' + lugar);
+            await pushATokens(otros, titulo, 'Pedido listo para cargar', 'ops/chofer.html');
+            await pushATokens((await tokensPorRol('instalador', 'ayudante')).filter((t) => !yaEnviados.has(t.token) && String(t.email || '').toLowerCase() !== conductor), titulo, 'Obra lista para instalar', 'ops/instalacion.html');
         }
     } else if (via === 'guagua') {
         await pushATokens(await tokensPorRol('chofer', 'instalador', 'ayudante', 'admin'), pre + '🚌 Llega por guagua SDQ–LT', [lugar, que, nota].filter(Boolean).join(' · ').slice(0, 160), 'ops/instalacion.html');
@@ -770,11 +799,6 @@ async function avisarEnvio(o, lugar, cambio) {
         const cuerpo = [lugar, que, nota].filter(Boolean).join(' · ').slice(0, 160), titulo = pre + '🚛 Llega con ' + (quien || 'transporte externo') + ' a la obra';
         if (asig.length) { for (const em of asig) { try { await enviarPushUsuario(em, titulo, cuerpo, 'ops/instalacion.html'); } catch (_) { } } }
         else await pushATokens(await tokensPorRol('instalador', 'ayudante'), titulo, cuerpo, 'ops/instalacion.html');
-    } else if (via === 'hilux') {
-        // (auditoría 2026-11-12) quién conduce la Hilux vive SOLO en rrhhConfig/envios.hilux (repo público: sin correos en el código).
-        let hx = []; try { const c = await db.collection('rrhhConfig').doc('envios').get(); if (c.exists && Array.isArray(c.data().hilux)) hx = c.data().hilux; } catch (_) { }
-        if (!hx.length) console.warn('avisarEnvio: rrhhConfig/envios.hilux vacío o inexistente → nadie recibe el aviso de la Hilux');
-        for (const em of hx) { try { await enviarPushUsuario(String(em).toLowerCase(), pre + '🛻 Para llevar en la Hilux', [lugar, que, nota].filter(Boolean).join(' · ').slice(0, 160), 'ops/index.html'); } catch (_) { } }
     }
 }
 
@@ -892,9 +916,9 @@ exports.enviarNotificacionPedido = onDocumentWritten('orders/{id}', async (event
             const reapertura = (after.reaperturaFecha && after.reaperturaFecha !== before.reaperturaFecha) || before.status === 'completado';
             if (!automatico && !yaSalio && !reapertura) {
                 await avisarEnvio(after, lugar);
-                // (auditoría 2026-11-12) con camión o guagua avisarEnvio ya avisó al equipo de obra en el mismo push; solo las demás vías
-                // (externo / Hilux / contratista) necesitan además el aviso a instaladores y ayudantes.
-                if (after.docType !== 'COMPRA_DIRECTA' && !['camion', 'guagua'].includes(viaEnvioSrv(after))) await pushATokens(await tokensPorRol('instalador', 'ayudante'), 'Obra lista para instalar', lugar, 'ops/instalacion.html');
+                // (auditoría 2026-11-12) con vehículo de la empresa o guagua avisarEnvio ya avisó al equipo de obra en el mismo push; solo las
+                // demás vías (externo / contratista) necesitan además el aviso a instaladores y ayudantes.
+                if (after.docType !== 'COMPRA_DIRECTA' && !['vehiculo', 'guagua'].includes(viaEnvioSrv(after))) await pushATokens(await tokensPorRol('instalador', 'ayudante'), 'Obra lista para instalar', lugar, 'ops/instalacion.html');
             } else console.log('enviarNotificacionPedido: sin push de listo para', event.params.id, { automatico: !!automatico, yaSalio, reapertura });
         }
     }
@@ -909,7 +933,7 @@ exports.enviarNotificacionPedido = onDocumentWritten('orders/{id}', async (event
     // 1b) «Resto por recoger» (2026-11-03, caso Villa Cocoloba): pedido ya entregado en parte al que fábrica le marca más piezas listas.
     //     Misma regla que ops/chofer-pendientes.js (restoPendiente): si cambia una, cambiar la otra.
     const restoNuevo = restoPendienteSrv(after).filter((r) => !restoPendienteSrv(before).some((b) => b.iid === r.iid && b.partes.join() === r.partes.join()));
-    if (restoNuevo.length && ['camion', 'guagua'].includes(viaEnvioSrv(after))) {
+    if (restoNuevo.length && ['vehiculo', 'guagua'].includes(viaEnvioSrv(after))) {
         const txt = restoNuevo.map((r) => 'ítem ' + r.iid + ' (' + r.partes.join(', ') + ')').join(' · ');
         await pushATokens(await tokensPorRol('chofer'), '📦 Resto listo para recoger en fábrica', (lugar + ': ' + txt).slice(0, 160), 'ops/chofer.html');
     }

@@ -129,7 +129,9 @@
 
 <script type="module">
     import { verComo } from './ver-como.js';
-    import { viaDe, envioTxt } from './envios.js';
+    import { viaDe, envioTxt, envioVehiculo, envioConductor, esMiVehiculo, marcarEntregado } from './envios.js';
+    import { iniciarVehiculos } from './vehiculos.js';   // vehículos de la empresa (2026-12-25)
+    import { mismaObra } from './obras-util.js';   // regla única «misma obra» (Partes del día: horas en una obra que cambió de nombre, 2026-12-25)
     import { requireAuth, auth, signOut } from './auth-common.js';
     import { suscribirMensajes, esParaMi } from './mensajes-lectura.js';
     import { requirePin } from './pin-gate.js';
@@ -239,7 +241,7 @@
     // ---------------- Centro de notificaciones ----------------
     let ordersCache = [], solicitudesCache = [], citasCache = [], instCache = [], anticiposPend = [], solMaterialCache = [];
     let sesionesViejas = [];
-    let hiluxEmails = ['dylan.r.rd@gmail.com'];   // quién conduce la Hilux (rrhhConfig/envios.hilux lo cambia sin tocar código)   // sesiones de Claude abiertas con 3+ días sin actividad (solo admin las lee)   // solMaterialCache = pedidos de material abiertos
+    // (2026-12-25) la vía «Hilux» pasó a ser «vehículo de la empresa» (ops/vehiculos.js): la tarjeta «Para llevar» la ve quien conduce.   // sesiones de Claude abiertas con 3+ días sin actividad (solo admin las lee)   // solMaterialCache = pedidos de material abiertos
     let ultimoCotizaciones = 0, medicionesPorCotizar = 0;
     let cotEnviadasCache = [], cotEnviadasCargando = false;   // (auditoría 2026-11-12) cotizaciones enviadas al cliente, solo para el desplegable del anticipo
     // Comentarios del instalador (en pedidos y en trabajos del calendario) que gerencia aún no marcó
@@ -447,14 +449,14 @@
             N.push({ key: `sm:${id}`, tipo: 'tarea', ic: '🙋', titulo: `URGENTE: ${nombre} × ${Number(s.cantidad) || 0}${s.unidad ? ' ' + s.unidad : ''}`, sub: 'Pidió ' + ((s.pedidoPor && s.pedidoPor.nombre) || 'el equipo') + (s.obra ? ' · ' + s.obra : ''), txt: s.nota || '',
                 acciones: `<a class="n-ver" href="solicitudes-material.html">Ver pedidos de material</a>` });
         });
-        // 3h) 🛻 Para llevar en la Hilux (2026-11-03): pedidos y compras cuyo envío es «Dylan en la Hilux» → solo a quien conduce la Hilux
-        //     (rrhhConfig/envios.hilux; por defecto Dylan). Un toque lo marca entregado.
-        if (hiluxEmails.includes(String(auth.currentUser && auth.currentUser.email || '').toLowerCase())) {
-            ordersCache.filter(({ o }) => viaDe(o) === 'hilux' && o.entregado !== true && ['listo_para_cargar', 'parcialmente_listo'].includes(o.status)).forEach(({ id, o }) => {
-                N.push({ key: `hx:${id}`, tipo: 'tarea', ic: '🛻', titulo: 'Para llevar en la Hilux: ' + (o.cliente || '') + (o.obra ? ' — ' + o.obra : ''), sub: o.docType === 'COMPRA_DIRECTA' ? '🛒 ' + (o.proveedor || '') : (o.totalItems || 0) + ' ítems', txt: o.docType === 'COMPRA_DIRECTA' ? (o.descripcion || '') : (o.envio && o.envio.nota) || '',
-                    acciones: `<button class="n-done" onclick="hiluxEntregado('${id}')">✅ Entregado</button>` });
-            });
-        }
+        // 3h) 🚗 Para llevar (2026-12-25; antes «Para llevar en la Hilux», fijo para Dylan): pedidos y compras que van en un vehículo de la
+        //     empresa y cuyo conductor es quien mira el Panel. Un toque lo marca entregado (la misma escritura que Transportes).
+        const miEmailVeh = String(auth.currentUser && auth.currentUser.email || '').toLowerCase();
+        ordersCache.filter(({ o }) => viaDe(o) === 'vehiculo' && esMiVehiculo(o, miEmailVeh) && o.entregado !== true && ['listo_para_cargar', 'parcialmente_listo'].includes(o.status)).forEach(({ id, o }) => {
+            const veh = envioVehiculo(o), c = envioConductor(o);
+            N.push({ key: `vh:${id}`, tipo: 'tarea', ic: '🚗', titulo: `Para llevar · ${veh ? veh.nombre : 'vehículo de la empresa'}${c.nombre ? ' · ' + c.nombre : ''}: ` + (o.cliente || '') + (o.obra ? ' — ' + o.obra : ''), sub: o.docType === 'COMPRA_DIRECTA' ? '🛒 ' + (o.proveedor || '') : (o.totalItems || 0) + ' ítems', txt: o.docType === 'COMPRA_DIRECTA' ? (o.descripcion || '') : (o.envio && o.envio.nota) || '',
+                acciones: `<button class="n-done" onclick="vehEntregado('${id}')">✅ Entregado</button>` });
+        });
         // 3g) Trabajos con Claude a medias (sesionesClaude, 2026-11-01): una sola tarjeta cuando hay sesiones abiertas con 3+ días sin tocar.
         if (sesionesViejas.length) {
             N.push({ key: `sc:${sesionesViejas.map(x => x.id.slice(0, 6)).sort().join('')}`, tipo: 'tarea', ic: '🧠', titulo: `${sesionesViejas.length} trabajo${sesionesViejas.length > 1 ? 's' : ''} con Claude a medias desde hace 3+ días`, sub: sesionesViejas.slice(0, 3).map(x => x.titulo || '').join(' · '), txt: '',
@@ -845,22 +847,31 @@
     const pdNorm = (v) => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
     const pdKeyDe = (c, o) => pdNorm(c) + '|' + pdNorm(o);
     function pdSoloHorasHtml(p, obrasConTarjeta) {
-        const keysTarjeta = new Set(obrasConTarjeta.map(it => { const j = pdInst.get(String(it.ref).slice(5)); return j && !j._falta ? pdKeyDe(j.cliente, j.obra) : ''; }).filter(Boolean));
+        // (Dylan 2026-12-25, Lomita Maravilla: la obra pasó a llamarse «… Euroamerica» y las horas del 23/12 quedaron con el nombre viejo →
+        // el pop-up decía «obra ya cerrada o sin trabajo abierto» con la obra en pausa). El trabajo se busca por la regla «misma obra»
+        // (obras-util.js: igual / prefijo / palabras en común), no por el nombre exacto.
+        const pdPartes = (k, label) => { const [c, o] = String(label || '').includes(' — ') ? String(label).split(' — ') : String(k).split('|'); return { c: c || '', o: o || '' }; };
+        const pdTrabajoDe = (k, label) => { const { c, o } = pdPartes(k, label); return instCache.find(x => pdKeyDe(x.cliente, x.obra) === k) || instCache.find(x => mismaObra(c, o, x.cliente, x.obra)) || null; };
+        const jobsTarjeta = obrasConTarjeta.map(it => pdInst.get(String(it.ref).slice(5))).filter(j => j && !j._falta);
+        const keysTarjeta = new Set(jobsTarjeta.map(j => pdKeyDe(j.cliente, j.obra)));
         const porObra = new Map();
         (p.lineas || []).filter(l => l.tipo === 'obra' && l.obraKey).forEach(l => { const k = String(l.obraKey); if (keysTarjeta.has(k)) return; const e = porObra.get(k) || { label: l.obraLabel || k.replace('|', ' — '), horas: 0, personas: new Set() }; e.horas += Number(l.horas) || 0; e.personas.add(String(l.nombre || '').split(' ')[0]); porObra.set(k, e); });
         if (!porObra.size) return '';
         const enc = String(p.encargadoEmail || '').toLowerCase();
         return [...porObra.entries()].map(([k, e]) => {
-            const j = instCache.find(x => pdKeyDe(x.cliente, x.obra) === k);
+            const { c: kc, o: ko } = pdPartes(k, e.label);
+            if (jobsTarjeta.some(j => mismaObra(kc, ko, j.cliente, j.obra))) return '';   // ya tiene tarjeta de cierre en este parte (con otro nombre)
+            const j = pdTrabajoDe(k, e.label);
             const lleva = j ? responsableParte(j, pdConfig) : null;
+            const estadoJ = j ? (j.enPausa === true ? ' · ⏸ obra en pausa' : j.estado === 'en_proceso' ? ' · en proceso' : j.estado === 'completado' ? ' · terminada' : ' · por empezar') : '';
             let quien = '';
             if (lleva && String(lleva.email).toLowerCase() !== enc) {
                 const nom = String(lleva.nombre || '').split(' ')[0];
                 const otro = partesCache.find(q => q.fecha === p.fecha && String(q.encargadoEmail || '').toLowerCase() === String(lleva.email).toLowerCase());
                 const it = otro && otro.resumen && Array.isArray(otro.resumen.items) ? otro.resumen.items.find(x => String(x.ref || '') === 'inst:' + j.id) : null;
                 quien = ' · la cierra ' + nom + (it ? ' en su parte: ' + pdEstadoTxt(it) : otro && otro.borrador !== true ? ', que no la marcó en su parte' : ', que todavía no envió su parte');
-            } else if (!j) quien = ' · obra ya cerrada o sin trabajo abierto';
-            return `<div class="pd-obra"><div class="n"><span>⏱</span><b>${esc(e.label)}</b> <span class="pd-mut">${String(e.horas).replace('.', ',')} h de ${esc([...e.personas].join(', '))}${esc(quien)}</span></div></div>`;
+            } else if (!j) quien = ' · sin trabajo abierto con ese nombre (ya terminada o nunca se creó)';
+            return `<div class="pd-obra"><div class="n"><span>⏱</span><b>${esc(e.label)}</b> <span class="pd-mut">${String(e.horas).replace('.', ',')} h de ${esc([...e.personas].join(', '))}${esc(estadoJ)}${esc(quien)}</span></div></div>`;
         }).join('');
     }
     function pdSinParteHtml() {
@@ -1059,11 +1070,12 @@
         const n = snap.docs.filter(d => { const m = d.data(); const t = m.fecha && m.fecha.toDate ? m.fecha.toDate().getTime() : 0; return t > lim && !(m.acuses && m.acuses[k] && m.acuses[k].leido); }).length;
         setBadge('badge-coordinador', n);
     }, () => { });
-    onSnapshot(doc(db, 'rrhhConfig', 'envios'), (s) => { const l = s.exists() && Array.isArray(s.data().hilux) ? s.data().hilux : null; if (l && l.length) { hiluxEmails = l.map(e => String(e).toLowerCase()); renderNotifs(); } }, () => { });
-    window.hiluxEntregado = async (id) => {
-        if (!confirm('¿Marcar como ENTREGADO lo que llevaste en la Hilux?')) return;
+    iniciarVehiculos(db, () => renderNotifs());   // la lista de vehículos y responsables decide a quién le sale «Para llevar»
+    window.vehEntregado = async (id) => {
         const it = ordersCache.find(x => x.id === id); const o = it ? it.o : {};
-        try { await updateDoc(doc(db, 'orders', id), { entregado: true, fechaEntregado: serverTimestamp(), recepcionInstalador: { nombre: (auth.currentUser && auth.currentUser.displayName) || 'Dylan', firma: null, fecha: serverTimestamp(), via: 'hilux' }, entregas: arrayUnion({ fechaISO: new Date().toISOString(), via: 'hilux' }), ...((o.docType === 'COMPRA_DIRECTA' || o.sinInstalacion === true || o.instalado === true) ? { status: 'completado' } : {}) }); }   // (auditoría 2026-11-12) «solo recoger» también completa, como chofer.html
+        const veh = envioVehiculo(o), c = envioConductor(o);
+        if (!confirm(`¿Marcar como ENTREGADO lo que llevaste en ${veh ? veh.nombre : 'el vehículo de la empresa'}?`)) return;
+        try { await marcarEntregado(db, id, o, { nombre: (auth.currentUser && auth.currentUser.displayName) || c.nombre || '' }, { via: 'vehiculo', quien: c.nombre || '', desde: 'panel' }); }
         catch (e) { alert('No se pudo: ' + (e.message || e)); }
     };
     // Trabajos con Claude a medias: badge = abiertas con 3+ días sin actividad (la colección solo la lee admin; si falla, sin badge).

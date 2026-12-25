@@ -100,6 +100,7 @@
 
 <main>
     <div id="aviso-ruta" style="display:none;"></div>
+    <div id="veh-admin-box"></div><!-- ⚙️ Vehículos de la empresa (solo admin, 2026-12-25) -->
     <div class="tabs">
         <button class="tab-btn active" id="tab-espera" onclick="setTab('espera')">En espera</button>
         <button class="tab-btn" id="tab-ruta" onclick="setTab('ruta')">En ruta</button>
@@ -169,7 +170,8 @@
     import { fotosThumbsHTML, fotoAddBtnHTML } from './fotos.js?v=20261112b';
     import { fabDe, fabMeta, fabsDe, fabInstala, itemsDe, listasFabrica, listasParaRecoger, nadaMarcadoEnFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
     import { borrarConRegistro } from './papelera.js';
-    import { viaDe, envioTxt, VIAS, marcarEntregado } from './envios.js';
+    import { viaDe, envioTxt, VIAS, marcarEntregado, envioVehiculo, envioConductor } from './envios.js';
+    import { iniciarVehiculos, vehiculos, vehiculoDeEmail, montarVehiculosAdmin } from './vehiculos.js';   // vehículos de la empresa (2026-12-25)
     import { etiquetaPedido, ESTADO_PEDIDO } from './estados.js';   // nombres únicos de los estados (auditoría 2026-11-12)
     import { openOrderPreview } from './order-preview.js';
     import { setupSignaturePad } from './signature.js';
@@ -179,6 +181,7 @@
     // Nº de proyecto PRY-AAAA-NNN junto al cliente (2026-11-03). Una compra directa sin número propio no muestra nada.
     const pryO = (o) => pryChipHTML(idProyectoDe(o), { ocultarSin: o.docType === 'COMPRA_DIRECTA' });
     wireBackButton(usuario.roles);
+    if ((usuario.roles || []).includes('admin')) montarVehiculosAdmin({ db, contenedorId: 'veh-admin-box', usuario });   // la lista de vehículos y responsables se edita aquí
     document.getElementById('user-name').textContent = usuario.nombre;
     document.getElementById('signout-btn').onclick = () => signOut(auth);
     document.getElementById('notif-btn').onclick = () => enableNotifications(document.getElementById('notif-btn'));
@@ -271,6 +274,8 @@
                 <div style="font-size:12.5px;color:#666;margin-top:4px;">Ya entregaste una parte${o.fechaEntregado && o.fechaEntregado.toDate ? ' el ' + esc(o.fechaEntregado.toDate().toLocaleDateString('es-DO', { day: 'numeric', month: 'short' })) : ''}. Al entregar esto, marca «Entregado» otra vez.</div></div>` : '');
         const borderColor = entregado ? (o.entregaCompleta === false ? '#e67e22' : '#999') : (esParcial ? '#e67e22' : (enRuta ? '#3498db' : ''));
         const estEnt = entregado && !esCompra ? estadoEntrega(o) : null;
+        // (2026-12-25) Vehículo de la empresa y quién lo lleva; «te toca a ti» si el conductor es quien mira.
+        const vehLine = (!entregado && viaDe(o) === 'vehiculo') ? (() => { const veh = envioVehiculo(o), c = envioConductor(o); const mio = !!c.email && c.email === String(usuario.email || '').toLowerCase(); return `<div style="margin:4px 0 2px;"><span style="display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:bold;background:${mio ? '#fff4d6' : '#eef1f5'};color:${mio ? '#7a5200' : '#333'};${mio ? 'border:1px solid #f6b93b;' : ''}">🚗 ${esc(veh ? veh.nombre : 'Vehículo de la empresa')}${c.nombre ? ' · ' + esc(c.nombre) : ''}${mio ? ' · te toca a ti' : ''}</span></div>`; })() : '';
 
         // Pestaña "Entregado": solo lectura, sin formulario de recepción ni acciones de estado (salvo que haya resto por recoger).
         if (entregado && !resto.length) {
@@ -297,7 +302,7 @@
         <div class="order-card compra-card" ${borderColor ? `style="border-left-color:${borderColor};"` : ''}>
             <div class="cc-que">${esc(o.descripcion || 'Compra directa')}</div>
             <div class="cc-para">Para: <b>${esc(o.cliente || '')}${o.obra ? ' — ' + esc(o.obra) : ''}</b>${pryO(o)} · ${esc(o.totalItems) || 0} artículo(s)${o.compraPdfUrl ? ` · <a href="${esc(o.compraPdfUrl)}" target="_blank">📄 orden de compra</a>` : ''}${o.asignadoChoferNombre ? ' · 👤 ' + esc(o.asignadoChoferNombre) : ''}</div>
-            ${viaDe(o) === 'guagua' ? `<div style="font-size:13px;color:#174a7a;font-weight:bold;margin-top:4px;">🚌 Llega por guagua SDQ–LT${o.envio && o.envio.nota ? ' · ' + esc(o.envio.nota) : ''}</div>` : ''}
+            ${vehLine}${viaDe(o) === 'guagua' ? `<div style="font-size:13px;color:#174a7a;font-weight:bold;margin-top:4px;">🚌 Llega por guagua SDQ–LT${o.envio && o.envio.nota ? ' · ' + esc(o.envio.nota) : ''}</div>` : ''}
             ${enRuta ? `<div class="enruta-badge">🚚 En ruta${o.viajeVehiculo ? ' · ' + esc(o.viajeVehiculo) : ''}</div>` : ''}
             <div class="cc-acts">
                 ${enRuta ? `<button class="btn-deshacer" onclick="quitarDeRuta('${id}')">↩ No va en ruta</button>` : `<button class="cc-ruta" onclick="marcarEnRuta('${id}')">🚚 En ruta</button>`}
@@ -321,7 +326,7 @@
                 ${metaLine}
                 ${o.asignadoChoferNombre ? ' · 👤 Asignado a ' + esc(o.asignadoChoferNombre) : ''}
             </div>
-            ${viaDe(o) === 'guagua' ? `<div style="background:#eaf6ff;border:1.5px solid #7fb8e6;border-radius:10px;padding:8px 12px;margin:6px 0 4px;font-size:14px;color:#174a7a;font-weight:bold;">🚌 Llega por guagua SDQ–LT${o.envio && o.envio.nota ? ' · ' + esc(o.envio.nota) : ''}<div style="font-weight:normal;font-size:13px;color:#456;margin-top:2px;">Lo recoge en la parada quien pueda y marca «Entregado».</div></div>` : ''}
+            ${vehLine}${viaDe(o) === 'guagua' ? `<div style="background:#eaf6ff;border:1.5px solid #7fb8e6;border-radius:10px;padding:8px 12px;margin:6px 0 4px;font-size:14px;color:#174a7a;font-weight:bold;">🚌 Llega por guagua SDQ–LT${o.envio && o.envio.nota ? ' · ' + esc(o.envio.nota) : ''}<div style="font-weight:normal;font-size:13px;color:#456;margin-top:2px;">Lo recoge en la parada quien pueda y marca «Entregado».</div></div>` : ''}
             ${compraTop}${restoBox}
             ${!esCompra && !['pendiente_fabrica', 'en_fabrica'].includes(o.status) ? queRecogerHTML(o) : ''}
             ${['pendiente_fabrica', 'en_fabrica'].includes(o.status) ? `<div class="checklist-note" style="color:#1f6aa5;background:#eef4fb;">🏭 ${esc(etiquetaPedido(o))} (fábrica interna) — si ya está hecho, «En ruta» lo pasa a ${esc(ESTADO_PEDIDO.listo_para_cargar)}.</div>` : ''}
@@ -546,11 +551,10 @@
     // (mismos catálogos y fórmula que el calculador de obra: ops/calculador-obra.html / index.html —
     // si cambian tarifas allá, cambiarlas aquí también). El precio del galón llega en vivo del MICM
     // (config/preciosCombustible); si no hay dato, se usa el de respaldo del vehículo.
-    const CALC_VEHICULOS = [
-        { id: 'F-01', nombre: 'Camión Kia K2700', precioKey: 'Gasoil Óptimo', rendKmGal: 36, precioGal: 293.10, mantCadaKm: 5000, mantCosto: 10000, seguroAnual: 69500, depreAnual: 197997 },
-        { id: 'F-02', nombre: 'Minivan KYC V3', precioKey: 'Gasolina Premium', rendKmGal: 40, precioGal: 341.10, mantCadaKm: 0, mantCosto: 0, seguroAnual: 69500, depreAnual: 186225 },
-        { id: 'F-03', nombre: 'Camioneta Hilux', precioKey: 'Gasoil Óptimo', rendKmGal: 45, precioGal: 293.10, mantCadaKm: 0, mantCosto: 0, seguroAnual: 100000, depreAnual: 0 },
-    ];
+    // (2026-12-25) Los vehículos y sus costos salen de rrhhConfig/vehiculos (ops/vehiculos.js, editable arriba en ⚙️ Vehículos); el
+    // Calculador de obra lee la misma lista. Sin lista guardada: respaldo con los tres de siempre.
+    let CALC_VEHICULOS = vehiculos();
+    iniciarVehiculos(db, (l) => { CALC_VEHICULOS = l; });
     const CALC_RUTAS = [
         { id: 'local-terrenas', nombre: 'Local — Las Terrenas y alrededores', km: 8, peaje: 0 },
         { id: 'terrenas-samana', nombre: 'Las Terrenas ↔ Samaná / Las Galeras', km: 45, peaje: 0 },
@@ -576,7 +580,8 @@
         const vsel = document.getElementById('vj-veh'), rsel = document.getElementById('vj-ruta');
         let ultimo = {}; try { ultimo = JSON.parse(localStorage.getItem('artal_viaje_ultimo') || '{}'); } catch (_) { }
         vsel.innerHTML = CALC_VEHICULOS.map(v => `<option value="${v.id}">${v.id} · ${esc(v.nombre)}</option>`).join('');
-        vsel.value = ultimo.vehiculoId && CALC_VEHICULOS.some(v => v.id === ultimo.vehiculoId) ? ultimo.vehiculoId : 'F-01';
+        const mio = vehiculoDeEmail(usuario.email);   // el vehículo del que esta persona es responsable, por defecto
+        vsel.value = mio ? mio.id : (ultimo.vehiculoId && CALC_VEHICULOS.some(v => v.id === ultimo.vehiculoId) ? ultimo.vehiculoId : ((CALC_VEHICULOS[0] || {}).id || ''));
         rsel.innerHTML = CALC_RUTAS.map(r => `<option value="${r.id}">${esc(r.nombre)} — ${r.km} km ida</option>`).join('') + '<option value="__manual__">Otro recorrido (escribo los km)</option>';
         rsel.value = ultimo.rutaId && CALC_RUTAS.some(r => r.id === ultimo.rutaId) ? ultimo.rutaId : 'local-terrenas';
         viajeRuta();

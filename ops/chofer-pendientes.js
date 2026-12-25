@@ -34,8 +34,8 @@ export const restoTxt = (resto) => resto.map(r => `ítem ${r.iid} ${r.nombre} ($
 // Lo que Transportes muestra en cada pestaña (misma regla que su render).
 export function visibleEnTransportes(o) {
     if (o.directoInstalacion === true) return false;
-    // Cómo llega (envios.js): a Transportes solo lo que lleva el camión de ARTAL o llega por guagua. Lo que va con transporte externo,
-    // en la Hilux o lo trae el contratista no es tarea de Wilson (las entregas viejas siguen visibles en «Entregado»).
+    // Cómo llega (envios.js): a Transportes lo que va en un vehículo de la empresa (el conductor lo ve marcado «te toca a ti») o llega
+    // por guagua. Lo que va con transporte externo o lo trae el contratista no es tarea del chofer (las entregas viejas siguen en «Entregado»).
     if (o.entregado !== true && !vaEnTransportes(o)) return false;
     if (['pendiente_fabrica', 'en_fabrica'].includes(o.status) && !((o.destino === 'interno' && o.docType !== 'COMPRA_DIRECTA') || o.enRuta === true)) return false;
     return o.entregado === true || (o.status !== 'completado' && o.instalado !== true);
