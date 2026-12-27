@@ -3638,10 +3638,16 @@ servidor). Causa de fondo: el costo se colgaba de un TEXTO «Cliente — Obra» 
 - **Regresión** (`scratchpad/motor-test.mjs`, datos reales): 66 de 70 informes reproducidos al centavo; los 4 restantes son extras por día
   (Nathalie, YURI) y dos informes viejos que estaban MAL en Firestore (Ducret 30/09 y Anahata 25/09 se generaron antes de que llegara el
   parte del día y nunca se recalcularon). Casos sintéticos: 6 h + 6 h en dos partes = 3 extras al 135 %; taller reparte la jornada; feriado ×2.
-- **Pantalla nueva** (maqueta https://claude.ai/artifact/CjU9dNNHgLPUJxsJcbZyKK, pendiente de validar): periodo libre + buscador, estado por
-  obra, avisos accionables arriba (viaje sin obra → asignar `obras[i].trabajoId`; obra cerrada con horas después del informe → recalcular;
-  borrador; sin costo), pestaña «Costo general», nota del costo por hora. Hasta que Dylan la valide, `contabilidad-obras.html` sigue con su
-  lógica propia (pendiente de pasar al motor).
+- **Pantalla `ops/contabilidad-obras.html` reescrita sobre el motor** (Dylan «dale, constrúyelo», maqueta
+  https://claude.ai/artifact/CjU9dNNHgLPUJxsJcbZyKK): no calcula nada a mano (`costearLineas` + `agruparCostos`). Periodo (este mes, mes
+  pasado, 90 días, año, todo, desde/hasta; partes y viajes se suscriben `where fecha >= desde`), buscador (obra, cliente, persona, PRY),
+  chips Todas / Abiertas / Cerradas / Con avisos, KPIs, bloque **Avisos** (viaje sin obra reconocida → select de trabajos + «Asignar», solo
+  admin: escribe `viajes/{id}.obras[i].trabajoId` y el servidor recalcula; trabajo completado sin informe o con horas después del informe →
+  «Generar / Recalcular informe» (`informeObraRecalcular` con ID token); borrador; sin costo; sin trabajo reconocido), tabla por obra con
+  estado del trabajo, «incluye: …», PRY y columna Informe, detalle con partes (costo/h, parte de, borrador, feriado), viajes («asignado») e
+  informes, pestañas Por persona (obras ya agrupadas), **Costo general** e Informes (los generados con la fórmula anterior se marcan),
+  CSV con trabajo y «SIN OBRA RECONOCIDA», nota del costo por hora. `estados.js` para la etiqueta del trabajo. Probada con Firestore simulado
+  por import map y los datos reales (asignar viaje, filtros, pestañas, periodo «todo», buscador).
 
 ### Feriados trasladados al lunes (Ley 139-97) — caso del lunes 9/11/2026 (2026-11-12)
 
