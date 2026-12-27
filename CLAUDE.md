@@ -5686,6 +5686,13 @@ Mauro (trabajo abierto de un pedido solo de fabricación) y Jean Louis (horas en
   borrado con historial completo en la papelera, pedido cerrado con nota), MDSGE → enganchado al trabajo de Michael (Lomita Maravilla),
   Altea Villa 11 (misión pendiente en trabajo completado), Jean Louis (parte borrador del 26 borrado: las horas estaban en el del 24).
   Los registros de papelera escritos por script llevan `docId` (no `id`) para que «↩ Restaurar» de Historial funcione.
+- **La compra directa DICE qué es (Dylan 2026-12-27: «se debe crear la manera de registrar cómo es la compra directa: si es un trabajo en
+  sí se crea el trabajo, si pertenece a un trabajo existente se vincula»)**: en `ops/compras.html` el bloque «¿Qué es esta compra?» (fichas
+  obligatorias cuando hay cliente): 🏬 Material sin instalación (`instalacion:'ninguna'`, `sinInstalacion:true`) · 🔧 Un trabajo: hay que
+  instalarlo (`'nueva'` → el servidor crea o engancha el trabajo) · 🔗 Para un trabajo que ya existe (`'existente'` + `trabajoId`/`trabajoObra`,
+  select con los trabajos abiertos del cliente, los de la misma obra primero; Compras añade la compra a `orderIds` del trabajo al guardar y el
+  servidor lo repite). Una compra repartida entre obras es siempre material. `instalacionAlListo`: `modo = instalacion || (pedidoVinculadoId ?
+  'nueva' : 'ninguna')` para las compras viejas. La tarjeta de la compra muestra la elección.
 - Quedan abiertos a propósito: Pablo — Quitaespuelas 3 (pedido pagado y cerrado, obra en pausa con misiones: falta una cabina de ducha),
   Aloha 1 parte 1/2 y parte 2 (obra por partes) y «Delvis — Instalación para Delvis» (sin pedido, manual). Los pedidos en `pendiente_fabrica`
   (Artal Dominicana — Fachada LOCAL TERRENAS, Gregory — Riviera Coson Villa 3) tendrán trabajo al quedar listos.

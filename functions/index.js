@@ -264,7 +264,22 @@ exports.instalacionAlListo = onDocumentWritten('orders/{id}', async (event) => {
     // instalados por Wilson sin que existiera trabajo → no pudo cargarlo en el parte). Una compra directa VINCULADA a un pedido o
     // cotización de un cliente es material que hay que instalar: crea (o engancha) el trabajo como un pedido de fábrica. Las compras
     // sueltas (almacén, tubos, repartos entre obras) siguen sin trabajo.
-    if (after.docType === 'COMPRA_DIRECTA' && !after.pedidoVinculadoId) return;
+    if (after.docType === 'COMPRA_DIRECTA') {
+        // (Dylan 2026-12-27) La compra DICE qué es al registrarla (ops/compras.html, «¿Qué es esta compra?»): `instalacion` = 'ninguna' (material,
+        // sin trabajo) | 'nueva' (un trabajo en sí → se crea / engancha) | 'existente' (material para un trabajo abierto → `trabajoId`, se
+        // vincula). Compras viejas sin el campo: vinculadas a un pedido = 'nueva' (regla del 25/12), sueltas = nada.
+        const modo = after.instalacion || (after.pedidoVinculadoId ? 'nueva' : 'ninguna');
+        if (modo === 'ninguna') return;
+        if (modo === 'existente') {
+            if (after.trabajoId) {
+                try {
+                    const t = await db.doc('instalaciones/' + after.trabajoId).get();
+                    if (t.exists) { await t.ref.update({ orderIds: FieldValue.arrayUnion(id), ...(t.data().orderId ? {} : { orderId: id }) }); console.log('instalacionAlListo: compra', id, 'vinculada al trabajo', after.trabajoId); return; }
+                    console.warn('instalacionAlListo: compra', id, 'apunta a un trabajo que ya no existe', after.trabajoId, '→ se trata como trabajo nuevo');
+                } catch (e) { console.error('instalacionAlListo vincular compra', id, e); return; }
+            } else return;
+        }
+    }
     try {
         // (auditoría 2026-11-12) antes bajaba `instalaciones` entera: ahora solo los trabajos enlazados a este pedido (cualquier estado,
         // para no crear otro si ya hubo uno) y los ABIERTOS (para engancharse a uno de la misma obra).
