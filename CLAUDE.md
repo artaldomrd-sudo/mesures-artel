@@ -5760,6 +5760,13 @@ Mauro (trabajo abierto de un pedido solo de fabricación) y Jean Louis (horas en
   sábados → un doc por día laborable en `rrhhFeriados` con `cierre:true, cierreDesde, cierreHasta` (la lista los marca «cierre de la empresa»).
   (E) El mismo botón borra los eventos `parte` y `falta` de `puntos` de los días del cierre ya pasados (regla: un cierre cargado tarde no deja
   puntos negativos). `instAbiertas` (Historial) = trabajos abiertos para esos avisos.
+- **Dinorah — A5 201 y Carolyn Valerio — Amares cerrados (Dylan 2026-12-27, «ok ciérralo así ya»)**: eran instalaciones hechas antes de los
+  trabajos automáticos (1/10) con horas y viajes sin trabajo. Trabajos creados completados `dinorah-a5-201-2026` (29/09, Wilson + Miki +
+  Roosevelt + Emerson 5 h c/u, compras ALUCUFEL + Blinds, viajes 23 y 28/09) y `amares-carolyn-2026` (6/11, Roosevelt 9 h, compra Everdoor,
+  viaje 3/11); «AMARES SRL — AMARES SRL carolyn» pasó a «Carolyn Valerio — Amares» (la cotización y la ficha) en pedido, viaje y parte. El
+  servidor (ya con el motor) generó los dos informes; el de Amares nació sin la mano de obra porque el parte se enlazó segundos después de crear
+  el trabajo y el recálculo no encontró aún el informe → se corrige con «Generar / Recalcular informe» en Costo de obras (o el recálculo masivo).
+  **Lección**: al crear un trabajo completado por script, enlazar primero partes y viajes y crear el trabajo al final.
 - Quedan abiertos a propósito: Pablo — Quitaespuelas 3 (pedido pagado y cerrado, obra en pausa con misiones: falta una cabina de ducha),
   Aloha 1 parte 1/2 y parte 2 (obra por partes) y «Delvis — Instalación para Delvis» (sin pedido, manual). Los pedidos en `pendiente_fabrica`
   (Artal Dominicana — Fachada LOCAL TERRENAS, Gregory — Riviera Coson Villa 3) tendrán trabajo al quedar listos.
