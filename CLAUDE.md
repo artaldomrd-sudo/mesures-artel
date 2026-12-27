@@ -4329,6 +4329,19 @@ cruzar por teléfono/RNC «aunque se marque mal el nombre». Diseño (cero campo
   Panel (admin): tarjeta `ac:` «Anticipo en Citrus sin obra» con un botón por obra (`notifAnticipoAsignar`) e «ignorar». Regla
   nueva `anticiposCitrus` solo admin (pegar a mano). Anny no cambia nada: sigue poniendo obra / «cot. N» / % en la descripción.
 
+### Encuesta de satisfacción → reseña en Google (2026-12-27, arranque del plan de marketing de enero)
+
+Dylan: «vamos a arrancar» el plan de marketing (recomendación de la sesión de sistema: sin anuncios pagados en enero, Markifact en plan de
+prueba hasta agotar los 50 créditos y luego Pro US$ 39/mes; la palanca gratis más fuerte es que la ficha de Google «Artal dominicana» tenía
+**0 reseñas** con más de 100 obras entregadas). Primer paso, en `ops/satisfaccion.html`: en la pantalla de «¡Gracias!» (y en «ya
+respondida»), si la nota general es **4 o 5 estrellas** (`RESENA_DESDE`), aparece la caja ámbar `.resena` «¿Nos regalas 30 segundos más?»
+con el botón azul «⭐ Dejar mi reseña en Google» → enlace oficial `GOOGLE_RESENA` = `https://search.google.com/local/writereview?placeid=
+ChIJ76j7AwD7ro4RRqL_x1v3RGg` (el `newReviewUri` de la ficha, location 9517417544941640107; dueña en Google: artaldom.rd@gmail.com).
+Con 1–3 estrellas no se ofrece (la queja se queda en la encuesta interna). Textos ES/EN/FR en `T` (`resenaTit/resenaTxt/resenaBtn`). Sin
+escritura nueva en Firestore (la regla de `encuestas` no cambia); no se registra el clic. Probado con `?t=demo`: 5★ → caja en ES y FR; 3★ →
+sin caja. Pendientes del plan: completar la ficha (categorías, fotos, descripción EN/FR), conectar Instagram/Facebook Organic y Search
+Console en Markifact, informe mensual de marketing.
+
 ### Tipo de trabajo en Instalación y filtro de encuestas (2026-10-08)
 
 Dylan (capturas de encuestas enviadas a dos tomas de medidas): «ahora es muy general, se mezclan todos los tipos de trabajo».
