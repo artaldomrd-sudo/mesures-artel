@@ -221,8 +221,45 @@ exports.instalacionAlListo = onDocumentWritten('orders/{id}', async (event) => {
             }
         }
     } catch (e) { console.error('instalacionAlListo equipo', id, e); }
+    /* (Dylan 2026-12-27, casos Mauro y Shirley) El pedido se cierra o pasa a «solo recoger» y su trabajo automático seguía abierto en
+       Instalación. Regla: un trabajo creado solo (auto_fabrica) que NUNCA arrancó (sin fecha, sin equipo, sin misiones, sin mensajes ni
+       fotos) se quita con copia en la papelera cuando su pedido de FÁBRICA se completa o cualquier pedido suyo se marca «solo recoger».
+       Si el trabajo ya tiene vida (lo tomó alguien, hay conversación, misiones, fecha) NO se toca: se deja un movimiento para que la
+       oficina decida. Una compra directa que se completa al entregarse NO cuenta (ahí todavía falta instalar). */
+    const esFab = String(after.docType || '').indexOf('FAB') === 0;
+    const cerradoAhora = (esFab && after.status === 'completado' && before.status !== 'completado') || (after.sinInstalacion === true && before.sinInstalacion !== true);
+    if (cerradoAhora) {
+        try {
+            const [q1, q2] = await Promise.all([db.collection('instalaciones').where('orderId', '==', id).get(), db.collection('instalaciones').where('orderIds', 'array-contains', id).get()]);
+            const vistos = new Set();
+            for (const d of [...q1.docs, ...q2.docs]) {
+                if (vistos.has(d.id)) continue; vistos.add(d.id);
+                const j = d.data(); if ((j.estado || 'pendiente') === 'completado') continue;
+                const otrosPedidos = (j.orderIds || []).filter((x) => x && x !== id);
+                const lugar = [j.cliente, j.obra].filter(Boolean).join(' — ');
+                const sinVida = j.origen === 'auto_fabrica' && (j.estado || 'pendiente') === 'pendiente' && !j.fecha && !j.inicioReal && !(Array.isArray(j.asignados) && j.asignados.length) && !(Array.isArray(j.misiones) && j.misiones.length) && !(Array.isArray(j.comentariosInstalador) && j.comentariosInstalador.length) && !(Array.isArray(j.fotos) && j.fotos.length);
+                const motivo = after.sinInstalacion === true ? 'el pedido se marcó «solo recoger» (sin instalación)' : 'el pedido de fábrica se cerró';
+                if (sinVida && !otrosPedidos.length) {
+                    const aISO = (v) => (v && typeof v.toDate === 'function') ? v.toDate().toISOString() : (Array.isArray(v) ? v.map(aISO) : (v && typeof v === 'object') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, aISO(x)])) : v);
+                    await db.collection('papelera').add({ tipo: 'eliminado', coleccion: 'instalaciones', docId: d.id, resumen: ('Trabajo automático «' + lugar + '» sin arrancar: ' + motivo).slice(0, 200), datos: aISO(j), cliente: String(j.cliente || '').slice(0, 120), obra: String(j.obra || '').slice(0, 120), por: 'Sistema ARTAL', porEmail: '', pantalla: 'functions/instalacionAlListo', motivo: motivo, fecha: FieldValue.serverTimestamp() });
+                    await d.ref.delete();
+                    await db.collection('movimientosInstalaciones').add({ instalacionId: d.id, cliente: j.cliente || '', obra: j.obra || '', estado: 'eliminado', nota: 'Trabajo automático quitado (copia en la papelera): ' + motivo + ' sin que el trabajo arrancara.', por: 'Sistema ARTAL', porEmail: '', fecha: FieldValue.serverTimestamp() });
+                    console.log('instalacionAlListo: trabajo sin vida', d.id, 'quitado:', motivo);
+                } else {
+                    await d.ref.update({ pedidoCerradoAviso: FieldValue.serverTimestamp() });
+                    await db.collection('movimientosInstalaciones').add({ instalacionId: d.id, cliente: j.cliente || '', obra: j.obra || '', estado: j.estado || 'pendiente', nota: 'Aviso: ' + motivo + ' y este trabajo sigue abierto' + (otrosPedidos.length ? ' (tiene otros pedidos)' : '') + '. Si la obra terminó, márcala «Obra terminada»; si no, sigue como está.', por: 'Sistema ARTAL', porEmail: '', fecha: FieldValue.serverTimestamp() });
+                }
+            }
+        } catch (e) { console.error('instalacionAlListo cierre', id, e); }
+    }
     if (!LISTO.includes(after.status) || LISTO.includes(before.status)) return;
     if (after.sinInstalacion === true || after.instalado === true) return;
+    /* (Dylan 2026-12-27, caso Shirley) Un pedido RESTAURADO desde la papelera (o copiado) vuelve a escribirse de golpe con status «listo»:
+       para el trigger parece recién listo y creaba un segundo trabajo. Si el documento nace ya entregado / en ruta / instalado, o con una
+       fecha de «listo» de hace más de un día, no es un pedido nuevo: no se crea trabajo; como mucho se engancha a uno abierto de la obra. */
+    const nace = !event.data.before.exists;
+    const listoViejo = after.fechaListoParaCargar && typeof after.fechaListoParaCargar.toMillis === 'function' && (Date.now() - after.fechaListoParaCargar.toMillis()) > 24 * 3600 * 1000;
+    const restaurado = nace && (after.entregado === true || after.enRuta === true || after.fechaEntregado || after.fechaEnRuta || listoViejo);
     // (Dylan 2026-12-25, caso Jean Louis: 4 rollers comprados a un proveedor para la cotización del cliente, entregados por Transportes e
     // instalados por Wilson sin que existiera trabajo → no pudo cargarlo en el parte). Una compra directa VINCULADA a un pedido o
     // cotización de un cliente es material que hay que instalar: crea (o engancha) el trabajo como un pedido de fábrica. Las compras
@@ -238,12 +275,16 @@ exports.instalacionAlListo = onDocumentWritten('orders/{id}', async (event) => {
         ]);
         if (!porId.empty || !porIds.empty) return;   // ya tiene trabajo
         const todos = abiertosS.docs.map((d) => ({ id: d.id, ...d.data() }));
-        const abierto = todos.find((j) => j.estado !== 'completado' && esTrabajoInstalacion(j) && mismaObra(after.cliente, after.obra, j.cliente, j.obra));   // A1: nunca engancharse a una medición/reparación
+        // Se engancha a un trabajo abierto de la misma obra que sea de instalación O no tenga tipo (un trabajo creado a mano sin pedido
+        // ni tipo también es la obra); nunca a una medición / reparación / levantamiento (A1).
+        const esInstOSinTipo = (j) => !j.tipoTrabajo || j.tipoTrabajo === 'instalacion';
+        const abierto = todos.find((j) => j.estado !== 'completado' && esInstOSinTipo(j) && mismaObra(after.cliente, after.obra, j.cliente, j.obra));
         if (abierto) {
             await db.doc('instalaciones/' + abierto.id).update({ orderIds: FieldValue.arrayUnion(...[...new Set([abierto.orderId, ...(abierto.orderIds || []), id].filter(Boolean))]), orderId: abierto.orderId || id });
             console.log('instalacionAlListo: pedido', id, 'enganchado al trabajo abierto', abierto.id);
             return;
         }
+        if (restaurado) { console.log('instalacionAlListo: pedido', id, 'restaurado / ya en marcha → no se crea trabajo'); return; }
         const asig = Array.isArray(after.asignadosInstalador) ? after.asignadosInstalador.filter((a) => a && a.email) : (after.asignadoInstaladorEmail ? [{ email: after.asignadoInstaladorEmail, nombre: after.asignadoInstaladorNombre || '' }] : []);
         await db.collection('instalaciones').add({
             cliente: after.cliente || '', obra: after.obra || '', direccion: after.direccion || '', gps: after.gps || '',

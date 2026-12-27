@@ -5666,6 +5666,30 @@ PIN al espejo de Sara (pictogramas); Panel, Historial, Calendario, RRHH, Usuario
 pictogramas que Dylan puede sustituir con sus capturas (`sube.js` con `reemplazar`). Pendientes de dato: «Los botones de cada
 pedido» (Instalación 2, sin pedidos listos) y «Horas ya validadas» (Parte diario 1).
 
+### Pedido ↔ trabajo: sin duplicados ni huérfanos (Dylan 2026-12-27, «limpiar cualquier imperfección… que todo se conecte»)
+
+Auditoría de las conexiones pedido ↔ trabajo con datos reales (227 pedidos, 132 trabajos) tras los casos Shirley (trabajo duplicado),
+Mauro (trabajo abierto de un pedido solo de fabricación) y Jean Louis (horas en el día equivocado). Hallazgos y arreglos:
+- **Pedido restaurado desde la papelera creaba un segundo trabajo**: al volver a escribirse de golpe con `status` listo, `instalacionAlListo`
+  lo veía «recién listo»; el trabajo real de la obra no estaba enlazado por id y el enganche por `mismaObra` solo miraba trabajos con
+  `tipoTrabajo:'instalacion'` (uno creado a mano sin pedido podía no tenerlo). Ahora: (1) `restaurado` = documento que NACE ya entregado /
+  en ruta / instalado o con `fechaListoParaCargar` de hace más de un día → no se crea trabajo (como mucho se engancha); (2) el enganche
+  acepta trabajos abiertos de la obra sin tipo (`esInstOSinTipo`), nunca medición/reparación.
+- **Pedido cerrado o «solo recoger» con trabajo automático sin arrancar**: mismo trigger, bloque `cerradoAhora` (FAB → completado, o
+  `sinInstalacion` → true; una compra directa que se completa al entregarse NO cuenta): un trabajo `auto_fabrica`, pendiente, sin fecha,
+  sin equipo, sin misiones, sin mensajes ni fotos y sin otros pedidos se quita con copia en `papelera` (formato de `borrarConRegistro`:
+  `tipo:'eliminado', coleccion, docId, datos, resumen, por:'Sistema ARTAL', pantalla:'functions/instalacionAlListo'`) + movimiento; si el
+  trabajo ya tiene vida, solo recibe `pedidoCerradoAviso` y un movimiento «el pedido se cerró y este trabajo sigue abierto».
+- **Horas al validar van al día del trabajo**: la ventana de horas de Instalación (`abrirValidacion`) ya tenía «Día del trabajo» pero
+  proponía hoy; ahora propone la fecha agendada (o la última retoma) si es anterior a hoy, con el texto «Van al parte del mié 24 dic…».
+- **Datos**: Shirley (duplicado borrado, misión vieja cerrada), Mauro (trabajo quitado, pedido `sinInstalacion`), Plaza Manuela (trabajo
+  borrado con historial completo en la papelera, pedido cerrado con nota), MDSGE → enganchado al trabajo de Michael (Lomita Maravilla),
+  Altea Villa 11 (misión pendiente en trabajo completado), Jean Louis (parte borrador del 26 borrado: las horas estaban en el del 24).
+  Los registros de papelera escritos por script llevan `docId` (no `id`) para que «↩ Restaurar» de Historial funcione.
+- Quedan abiertos a propósito: Pablo — Quitaespuelas 3 (pedido pagado y cerrado, obra en pausa con misiones: falta una cabina de ducha),
+  Aloha 1 parte 1/2 y parte 2 (obra por partes) y «Delvis — Instalación para Delvis» (sin pedido, manual). Los pedidos en `pendiente_fabrica`
+  (Artal Dominicana — Fachada LOCAL TERRENAS, Gregory — Riviera Coson Villa 3) tendrán trabajo al quedar listos.
+
 ### Vehículos de la empresa: fin de «Dylan en la Hilux» (Dylan 2026-12-25, maqueta validada)
 
 Dylan: «la Hilux es mi vehículo personal, puede estar por defecto asignado a mí pero también existe la posibilidad de usar otro vehículo,
