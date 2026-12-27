@@ -114,9 +114,11 @@
     <div class="tabpanel" id="tab-general">
         <p class="hint" style="margin:0 0 8px">Horas que no son obra: taller, almacén, oficina, transporte de compras. No generan informe de cierre.</p>
         <div class="tabla-wrap" id="ge-tabla"></div>
+        <div class="tabla-wrap" id="ge-viajes"></div>
     </div>
     <div class="tabpanel" id="tab-informes">
         <p class="hint" style="margin:0 0 10px">Un informe por trabajo, generado al completarlo (también en Historial → carpeta de la obra). Se recalcula solo cuando llega un parte o un viaje tardío.</p>
+        <p id="inf-acciones" style="margin:0 0 10px"></p>
         <div id="inf-lista"></div>
     </div>
 </main>
@@ -130,7 +132,7 @@
     import { idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto PRY-AAAA-NNN (2026-11-03)
     import { etiquetaTrabajo } from './estados.js';
     // MOTOR ÚNICO (Dylan 2026-12-27): la misma fórmula que el informe de cierre del servidor. Aquí no se calcula nada a mano.
-    import { costearLineas, agruparCostos, configDe, tipoLineaLabel, esTrabajoSinInforme, mismaObra } from './costo-obras.js?v=20261227';
+    import { costearLineas, agruparCostos, configDe, tipoLineaLabel, esTrabajoSinInforme, mismaObra, resolverTrabajo, esDestinoInterno } from './costo-obras.js?v=20261227c';
 
     const usuario = await requireAuth(['contable']);
     await requirePin(usuario);   // (auditoría 2026-11-12) muestra el costo por persona: PIN como el resto del área financiera
@@ -196,11 +198,11 @@
     const casaTexto = (g) => { const t = normB(texto()); if (!t) return true; return normB([g.label, ...(g.nombres || []), ...(g.personas || []), (pryDe(g) || []).join(' ')].join(' ')).includes(t); };
 
     // ---------- cálculo (todo por el motor) ----------
-    let cache = { lineas: [], grupos: [], general: [], viajesSinObra: [] };
+    let cache = { lineas: [], grupos: [], general: [], viajesSinObra: [], viajesInternos: [], transporteInterno: 0 };
     function calcular() {
         const lineas = costearLineas({ partes, costosPartes, empleados, config: configRaw, feriadosTrab });
         const r = agruparCostos({ lineas, viajes, trabajos, enPeriodo: enPeriodo() });
-        cache = { lineas: r.lineas, grupos: r.grupos, general: r.general, viajesSinObra: r.viajesSinObra };
+        cache = { lineas: r.lineas, grupos: r.grupos, general: r.general, viajesSinObra: r.viajesSinObra, viajesInternos: r.viajesInternos, transporteInterno: r.transporteInterno };
         return cache;
     }
     const abierto = (g) => g.trabajo ? (g.trabajo.estado || 'pendiente') !== 'completado' : false;
@@ -250,7 +252,7 @@
             <div class="kpi"><div class="v">${grupos.length}</div><div class="l">obras con horas o viajes</div></div>
             <div class="kpi"><div class="v">${fmtRD0(mo)}</div><div class="l">mano de obra en obras</div></div>
             <div class="kpi"><div class="v">${fmtRD0(tr)}</div><div class="l">transporte · ${viajes.filter(v => enPeriodo()(v.fecha)).length} viaje(s) del camión</div></div>
-            <div class="kpi"><div class="v">${fmtRD0(gen)}</div><div class="l">costo general · ${general.map(g => tipoLineaLabel(g.tipo).replace(/^\S+\s/, '').split(' /')[0].toLowerCase() + ' ' + h1(g.horas) + ' h').join(' · ') || 'sin horas'}</div></div>
+            <div class="kpi"><div class="v">${fmtRD0(gen + cache.transporteInterno)}</div><div class="l">costo general · ${general.map(g => tipoLineaLabel(g.tipo).replace(/^\S+\s/, '').split(' /')[0].toLowerCase() + ' ' + h1(g.horas) + ' h').join(' · ') || 'sin horas'}${cache.viajesInternos.length ? ' · ' + cache.viajesInternos.length + ' viaje(s) al almacén' : ''}</div></div>
             <div class="kpi"><div class="v">${h1(h)} h</div><div class="l">horas en obra · ${h1(h / C.jornada)} días-persona</div></div>
             <div class="kpi ${nAv ? 'warn' : ''}"><div class="v">${nAv}</div><div class="l">aviso(s) por resolver</div></div>`;
     }
@@ -294,7 +296,7 @@
         const det = document.getElementById('o-detalle'); const g = grupos.find(x => x.id === obraAbierta);
         if (!g) { det.innerHTML = ''; return; }
         const D = cache.lineas.filter(l => !l.interno && l.tipo !== 'ausente' && perteneceA(l, g)).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.nombre).localeCompare(String(b.nombre)));
-        const V = viajes.filter(v => enPeriodo()(v.fecha) && (v.obras || []).some(o => perteneceA(o, g))).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+        const V = viajes.filter(v => enPeriodo()(v.fecha) && (v.obras || []).some(o => !(!o.trabajoId && esDestinoInterno(o.cliente, o.obra)) && perteneceA(o, g, v.fecha))).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
         const I = informesDe(g).sort((a, b) => String(b.fechaCierre).localeCompare(String(a.fechaCierre)));
         const vias = { id: 0, pedido: 0, nombre: 0 }; D.forEach(l => { vias[l.trabajoId && g.trabajo && l.trabajoId === g.trabajo.id ? 'id' : 'nombre']++; });
         det.innerHTML = `<div class="det"><h2>${esc(g.label)} ${estadoTag(g)} · ${fmtRD(g.total)}</h2>
@@ -304,19 +306,15 @@
             ${D.map(l => `<tr><td style="white-space:nowrap">${esc(fmtFecha(l.fecha))}${l.feriado ? ' <span class="tag a">feriado</span>' : ''}</td><td class="txt">${esc(l.nombre)}${g.nombres.length > 1 ? `<div class="mini">${esc(l.obra || l.obraLabel)}</div>` : ''}</td><td class="n">${h1(l.horas)}${l.horasExtra > 0.05 ? ` <span class="mini">(+${h1(l.horasExtra)} extra)</span>` : ''}</td><td class="n">${l.costoHora ? l.costoHora.toFixed(2) : '<span class="tag g">sin costo</span>'}</td><td class="n">${fmtRD(l.costo)}</td><td>${esc(l.encargado)}${l.borrador ? ' <span class="tag a">borrador</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">Sin horas en los partes de este periodo.</p>'}
             <h2 class="sec">🚚 Viajes del camión con esta obra a bordo · ${fmtRD(g.transporte)}</h2>
             ${V.length ? `<div class="tabla-wrap"><table class="rep"><thead><tr><th>Fecha</th><th class="txt">Vehículo · recorrido</th><th class="n">Km</th><th class="n">Costo del viaje</th><th class="n">Obras a bordo</th><th class="n">Le toca</th><th>Chofer</th></tr></thead><tbody>
-            ${V.map(v => { const o = (v.obras || []).find(x => perteneceA(x, g)) || {}; return `<tr><td style="white-space:nowrap">${esc(fmtFecha(v.fecha))}</td><td class="txt">${esc(v.vehiculoNombre || v.vehiculoId)} · ${esc(v.rutaNombre || '')}${o.trabajoId ? ' <span class="tag b">asignado</span>' : ''}</td><td class="n">${Math.round(n2(v.kmTot))}</td><td class="n">${fmtRD(v.costoTotal)}</td><td class="n">${(v.obras || []).length}</td><td class="n"><b>${fmtRD(o.costo)}</b></td><td>${esc(v.choferNombre || '')}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="hint">Ningún viaje registrado con esta obra a bordo.</p>'}
+            ${V.map(v => { const o = (v.obras || []).find(x => perteneceA(x, g, v.fecha)) || {}; return `<tr><td style="white-space:nowrap">${esc(fmtFecha(v.fecha))}</td><td class="txt">${esc(v.vehiculoNombre || v.vehiculoId)} · ${esc(v.rutaNombre || '')}${o.trabajoId ? ' <span class="tag b">asignado</span>' : ''}</td><td class="n">${Math.round(n2(v.kmTot))}</td><td class="n">${fmtRD(v.costoTotal)}</td><td class="n">${(v.obras || []).length}</td><td class="n"><b>${fmtRD(o.costo)}</b></td><td>${esc(v.choferNombre || '')}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="hint">Ningún viaje registrado con esta obra a bordo.</p>'}
             ${I.length ? `<h2 class="sec">📋 Informes de cierre</h2>${I.map(informeHTML).join('')}` : ''}
             <div class="accs">${g.trabajo && !abierto(g) && !esTrabajoSinInforme(g.trabajo) ? `<button class="btn btn-o" onclick="recalcular('${esc(g.trabajo.id)}', this)">↻ ${I.length ? 'Recalcular' : 'Generar'} informe</button>` : ''}${g.trabajo ? `<a class="btn btn-o" href="instalacion.html?job=${encodeURIComponent(g.trabajo.id)}" style="text-decoration:none">🔧 Abrir en Instalación</a>` : ''}<a class="btn btn-o" href="historial.html?cliente=${encodeURIComponent(g.cliente || '')}&obra=${encodeURIComponent(g.obra || '')}" style="text-decoration:none">📁 Carpeta en Historial</a><button class="btn btn-o" onclick="verObra(null)">✕ cerrar</button></div></div>`;
     }
-    // ¿Esta línea o esta obra de viaje pertenece al grupo g? (misma regla que usó el motor para agrupar)
-    function perteneceA(item, g) {
-        if (g.trabajo) {
-            if (item.trabajoId) return item.trabajoId === g.trabajo.id;
-            const peds = Array.isArray(item.pedidos) ? item.pedidos : []; const mios = [].concat(g.trabajo.orderId || [], g.trabajo.orderIds || []);
-            if (peds.some(p => mios.includes(p))) return true;
-            return !!item.cliente && mismaObra(item.cliente, item.obra, g.trabajo.cliente, g.trabajo.obra) && !trabajos.some(j => j.id !== g.trabajo.id && peds.some(p => j.orderId === p || (Array.isArray(j.orderIds) && j.orderIds.includes(p))));
-        }
-        return !!item.cliente && g.nombres.some(n => { const i = n.indexOf(' — '); return mismaObra(item.cliente, item.obra, i > 0 ? n.slice(0, i) : n, i > 0 ? n.slice(i + 3) : ''); });
+    // ¿Esta línea o esta obra de viaje pertenece al grupo g? La MISMA resolución del motor (id → pedido → nombre, con la fecha).
+    function perteneceA(item, g, fecha) {
+        const r = resolverTrabajo({ ...item, fecha: fecha || item.fecha }, trabajos);
+        if (g.trabajo) return !!r.trabajo && r.trabajo.id === g.trabajo.id;
+        return !r.trabajo && !!item.cliente && g.nombres.some(n => { const i = n.indexOf(' — '); return mismaObra(item.cliente, item.obra, i > 0 ? n.slice(0, i) : n, i > 0 ? n.slice(i + 3) : ''); });
     }
     window.verObra = function (k) { obraAbierta = k; renderTodo(); if (k) document.getElementById('o-detalle').scrollIntoView({ behavior: 'smooth' }); };
 
@@ -340,6 +338,9 @@
         document.getElementById('ge-tabla').innerHTML = G.length ? `<table class="rep"><thead><tr><th class="txt">Actividad</th><th class="n">Horas</th><th class="n">Extras</th><th class="n">Costo</th><th>Personas</th><th class="n">Días</th></tr></thead><tbody>
             ${G.map(g => `<tr><td class="txt">${esc(g.label)}${g.conBorrador ? ' <span class="tag a">borrador</span>' : ''}</td><td class="n">${h1(g.horas)}</td><td class="n">${g.extras > 0.05 ? h1(g.extras) : '—'}</td><td class="n">${fmtRD(g.costo)}</td><td>${esc(g.personas.map(p => String(p).split(' ')[0]).join(', '))}</td><td class="n">${g.dias.length}</td></tr>`).join('')}
             <tr class="tot"><td>Total</td><td class="n">${h1(G.reduce((s, g) => s + g.horas, 0))}</td><td></td><td class="n">${fmtRD(G.reduce((s, g) => s + g.costo, 0))}</td><td colspan="2"></td></tr></tbody></table>` : '<p class="hint">Sin horas de taller, almacén, oficina ni transporte en este periodo.</p>';
+        const VI = cache.viajesInternos;
+        document.getElementById('ge-viajes').innerHTML = VI.length ? `<h2 class="sec">🚚 Viajes al almacén / taller (transporte interno) · ${fmtRD(cache.transporteInterno)}</h2><table class="rep"><thead><tr><th>Fecha</th><th class="txt">Destino</th><th>Vehículo</th><th>Chofer</th><th class="n">Le toca</th></tr></thead><tbody>
+            ${VI.map(v => `<tr><td style="white-space:nowrap">${esc(fmtFecha(v.fecha))}</td><td class="txt">${esc([v.cliente, v.obra].filter(Boolean).join(' — '))}</td><td>${esc(v.vehiculo)}</td><td>${esc(v.chofer)}</td><td class="n">${fmtRD(v.costo)}</td></tr>`).join('')}</tbody></table>` : '';
     }
     function informeHTML(i) {
         const mo = i.manoObra || {}, tr = i.transporte || {};
@@ -356,6 +357,8 @@
         const enP = enPeriodo(), t = normB(texto());
         const I = informes.filter(i => enP(i.fechaCierre) && (!t || normB([i.cliente, i.obra, i.obraLabel].join(' ')).includes(t))).sort((a, b) => String(b.fechaCierre).localeCompare(String(a.fechaCierre)));
         document.getElementById('inf-lista').innerHTML = I.length ? I.map(informeHTML).join('') : '<p class="hint">No hay informes de cierre en este periodo.</p>';
+        // Admin: recalcular todos los del periodo con el motor único (p. ej. después de corregir nombres o al cambiar la fórmula).
+        document.getElementById('inf-acciones').innerHTML = esAdmin && I.length ? `<button class="btn btn-o" id="btn-recalc-todos" onclick="recalcularTodos()">↻ Recalcular los ${I.length} informes del periodo con el motor único</button> <span class="hint">· uno por uno, actualiza el mensaje de Mensajería sin volver a avisar</span>` : '';
     }
     let _renderPend = false;
     window.renderTodo = function () {
@@ -390,6 +393,19 @@
             alert(`✓ Informe actualizado: ${fmtRD(j.total)} (${j.horas} h, ${j.viajes} viaje(s)). El mensaje de Mensajería se actualizó.`);
         } catch (e) { alert('No se pudo recalcular: ' + (e && e.message ? e.message : e)); if (btn) { btn.disabled = false; btn.textContent = '↻ Recalcular informe'; } }
     };
+    window.recalcularTodos = async function () {
+        const enP = enPeriodo(); const I = informes.filter(i => enP(i.fechaCierre)).sort((a, b) => String(a.fechaCierre).localeCompare(String(b.fechaCierre)));
+        if (!I.length || !confirm(`Se recalculan ${I.length} informes con el motor único. Los totales de informes viejos pueden cambiar (extras por día, nombres corregidos). ¿Seguir?`)) return;
+        const btn = document.getElementById('btn-recalc-todos'); btn.disabled = true;
+        const tok = await auth.currentUser.getIdToken(); let ok = 0; const fallos = [];
+        for (let k = 0; k < I.length; k++) {
+            btn.textContent = `Recalculando ${k + 1} de ${I.length}… (${ok} listos)`;
+            try { const r = await fetch(FN_RECALC, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ instalacionId: I[k].instalacionId || I[k].id }) }); if (!r.ok) throw new Error((await r.json()).error || r.status); ok++; }
+            catch (e) { fallos.push((I[k].obraLabel || I[k].obra) + ': ' + (e && e.message ? e.message : e)); }
+        }
+        btn.disabled = false; btn.textContent = '↻ Recalcular los informes del periodo';
+        alert(`✓ ${ok} informe(s) recalculados.` + (fallos.length ? `\n\nNo se pudieron: \n${fallos.join('\n')}` : ''));
+    };
     window.exportarCSV = function () {
         const { desde, hasta } = rango(); const L = cache.lineas.filter(l => l.tipo !== 'ausente');
         const grupoDe = (l) => l.interno ? tipoLineaLabel(l.tipo).replace(/^\S+\s/, '') : ((cache.grupos.find(x => perteneceA(l, x)) || {}).label || l.obraLabel || '');
@@ -397,7 +413,7 @@
         const lines = [['Fecha', 'Encargado', 'Persona', 'Tipo', 'Obra / trabajo', 'Registrada como', 'Horas', 'Horas extra', 'Costo por hora', 'Costo RD$', 'Borrador', 'Feriado'].join(';')]
             .concat(L.map(l => [l.fecha, l.encargado, l.nombre, tipoLineaLabel(l.tipo).replace(/^\S+\s/, ''), grupoDe(l), l.obraLabel || '', l.horas, l.horasExtra.toFixed(2), l.costoHora.toFixed(2), l.costo.toFixed(2), l.borrador ? 'sí' : '', l.feriado ? 'sí' : ''].map(q).join(';')));
         const V = viajes.filter(v => enPeriodo()(v.fecha));
-        if (V.length) { lines.push(''); lines.push(['Fecha', 'Chofer', 'Vehículo', 'Recorrido', 'Km', 'Costo viaje', 'Obra a bordo', 'Trabajo', 'Costo por obra'].join(';')); V.forEach(v => (v.obras || []).forEach(o => { const g = cache.grupos.find(x => perteneceA(o, x)); lines.push([v.fecha, v.choferNombre || '', v.vehiculoNombre || v.vehiculoId, v.rutaNombre || '', Math.round(n2(v.kmTot)), n2(v.costoTotal).toFixed(2), [o.cliente, o.obra].filter(Boolean).join(' — '), g ? g.label : 'SIN OBRA RECONOCIDA', n2(o.costo).toFixed(2)].map(q).join(';')); })); }
+        if (V.length) { lines.push(''); lines.push(['Fecha', 'Chofer', 'Vehículo', 'Recorrido', 'Km', 'Costo viaje', 'Obra a bordo', 'Trabajo', 'Costo por obra'].join(';')); V.forEach(v => (v.obras || []).forEach(o => { const g = cache.grupos.find(x => perteneceA(o, x, v.fecha)); lines.push([v.fecha, v.choferNombre || '', v.vehiculoNombre || v.vehiculoId, v.rutaNombre || '', Math.round(n2(v.kmTot)), n2(v.costoTotal).toFixed(2), [o.cliente, o.obra].filter(Boolean).join(' — '), g ? g.label : 'SIN OBRA RECONOCIDA', n2(o.costo).toFixed(2)].map(q).join(';')); })); }
         const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `costo-obras-${desde || 'inicio'}_${hasta}.csv`; a.click();
     };

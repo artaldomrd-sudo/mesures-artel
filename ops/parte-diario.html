@@ -400,6 +400,10 @@
         ['oficina', '🏢 Oficina'], ['capacitacion', '🎓 Capacitación'], ['sin_trabajo', '🌧️ Sin trabajo (lluvia / sin material)'], ['ausente', '🚫 Ausente / permiso']
     ];
     const tipoLabel = (t) => (TIPOS.find(x => x[0] === t) || [t, t])[1];
+    // (Dylan 2026-12-27) taller y almacén pueden llevar obra: «preparación de obra en almacén, incluso fabricación»; sin obra es trabajo
+    // general del almacén (limpiar, organizar, mejorar). Misma regla que el motor de costo (ops/costo-obras.js → TIPOS_CON_OBRA).
+    const TIPOS_CON_OBRA = new Set(['obra', 'taller', 'almacen']);
+    const esLugar = (t) => t === 'taller' || t === 'almacen';
 
     // ---------------- Datos base ----------------
     let empleados = [], equipo = {}, ordersCache = [], instCache = [], feriados = new Set(), feriadosTrab = new Map(), partes = [];
@@ -515,7 +519,7 @@
         // Obras que ya aparecen en partes (manuales o viejas) siguen disponibles; las de este encargado en los
         // últimos 7 días cuentan como "suyas".
         partes.forEach(p => (p.lineas || []).forEach(l => {
-            if (l.tipo !== 'obra' || !l.obraKey) return;
+            if (!TIPOS_CON_OBRA.has(l.tipo) || !l.obraKey) return;
             if (!map.has(l.obraKey)) map.set(l.obraKey, { key: l.obraKey, label: l.obraLabel || l.obraKey, activa: false, mia: false, fin: 0 });
             if (String(p.encargadoEmail || '').toLowerCase() === mio && p.fecha >= hace7d) map.get(l.obraKey).mia = true;
         }));
@@ -1014,7 +1018,7 @@
             const ls = lineasDe(id); const emp = empPorId(id); const nombre = ((ls[0] && ls[0].l.nombre) || (emp && emp.nombre) || id).replace(/\s*\(demo\)/, '');
             const tot = ls.reduce((s, x) => s + (x.l.tipo === 'ausente' ? 0 : n2(x.l.horas)), 0);
             return ls.map(({ l, i }, k) => {
-                const chipTxt = l.tipo === 'obra' ? (l.obraLabel || 'Elige la obra') : tipoLabel(l.tipo);
+                const chipTxt = l.tipo === 'obra' ? (l.obraLabel || 'Elige la obra') : (esLugar(l.tipo) && l.obraKey ? tipoLabel(l.tipo) + ' · para ' + l.obraLabel : tipoLabel(l.tipo));
                 const chipCl = l.tipo === 'obra' && !l.obraKey ? 'falta' : (l.origenValidacion ? 'val' : '');
                 return `<div class="per"><div class="nm">${k === 0 ? `<b>${esc(nombre)}${tot > jornada ? ` <span class="hint" style="color:var(--md-bad)">+${tot - jornada} h extra</span>` : ''}</b>` : ''}<button type="button" class="chip ${chipCl}" onclick="abrirObraSheet(${i})" title="${l.origenValidacion ? 'Horas cargadas al validar el trabajo' : 'Cambiar obra o actividad'}">${esc(chipTxt)}</button></div>
                     <div class="st"><button type="button" onclick="setLinea(${i},'horas',${Math.max(0, n2(l.horas) - 1)})" ${l.tipo === 'ausente' ? 'disabled' : ''}>−</button><input type="number" step="0.5" min="0" max="16" value="${l.tipo === 'ausente' ? 0 : n2(l.horas)}" ${l.tipo === 'ausente' ? 'disabled' : ''} onchange="setLinea(${i},'horas',this.value)"><button type="button" onclick="setLinea(${i},'horas',${Math.min(16, n2(l.horas) + 1)})" ${l.tipo === 'ausente' ? 'disabled' : ''}>+</button></div>
@@ -1040,13 +1044,22 @@
     window.abrirObraSheet = function (i) {
         const l = parteActual.lineas[i]; if (!l) return;
         const obras = obrasDisponibles(); const G = ['Tus obras', 'En curso', 'Terminadas (45 días)'];
-        const acts = TIPOS.filter(t => t[0] !== 'obra').map(t => `<button type="button" class="chips-b" onclick="setLinea(${i},'tipo','${t[0]}'); cerrarSheet()" style="border:1.5px solid var(--md-line);border-radius:999px;padding:8px 12px;font-size:14px;background:${l.tipo === t[0] ? 'var(--md-blue)' : 'var(--md-card)'};color:${l.tipo === t[0] ? '#fff' : 'var(--md-fg)'};font-family:Arimo;cursor:pointer;margin:0 6px 6px 0">${esc(t[1])}</button>`).join('');
+        const acts = TIPOS.filter(t => t[0] !== 'obra').map(t => `<button type="button" class="chips-b" onclick="setLinea(${i},'tipo','${t[0]}'); ${esLugar(t[0]) ? `abrirObraParaLugar(${i})` : 'cerrarSheet()'}" style="border:1.5px solid var(--md-line);border-radius:999px;padding:8px 12px;font-size:14px;background:${l.tipo === t[0] ? 'var(--md-blue)' : 'var(--md-card)'};color:${l.tipo === t[0] ? '#fff' : 'var(--md-fg)'};font-family:Arimo;cursor:pointer;margin:0 6px 6px 0">${esc(t[1])}</button>`).join('');
         const lista = [0, 1, 2].map(g => { const L = obras.filter(o => o.grupo === g); return L.length ? `<div class="gh">${G[g]}</div>` + L.map(o => `<button type="button" class="ob" onclick="elegirObra(${i}, '${esc(o.key)}')">${esc(o.label)}<small>${esc(finTxt(o))}</small></button>`).join('') : ''; }).join('');
         abrirSheet(`<h4>${esc(l.nombre.replace(/\s*\(demo\)/, ''))} · ¿dónde estuvo?<button onclick="cerrarSheet()">✕</button></h4><div class="gh">Actividad</div><div style="margin:6px 0 14px">${acts}</div><div class="gh">Obra</div>${lista}<button type="button" class="ob" onclick="elegirObra(${i}, '__manual__')">✎ Otra obra (escribir)…</button>`);
     };
-    window.elegirObra = function (i, key) {
+    // Taller / almacén: ¿para qué obra? (opcional). «Trabajo general» deja la línea sin obra → costo general.
+    window.abrirObraParaLugar = function (i) {
         const l = parteActual.lineas[i]; if (!l) return;
-        l.tipo = 'obra'; if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H;
+        const obras = obrasDisponibles(); const G = ['Tus obras', 'En curso', 'Terminadas (45 días)'];
+        const lista = [0, 1, 2].map(g => { const L = obras.filter(o => o.grupo === g); return L.length ? `<div class="gh">${G[g]}</div>` + L.map(o => `<button type="button" class="ob" onclick="elegirObra(${i}, '${esc(o.key)}', true)">${esc(o.label)}<small>${esc(finTxt(o))}</small></button>`).join('') : ''; }).join('');
+        abrirSheet(`<h4>${esc(tipoLabel(l.tipo))} · ¿para qué obra?<button onclick="cerrarSheet()">✕</button></h4><p class="hint" style="margin:0 0 8px">Si preparó o fabricó algo para una obra, elígela: esas horas cuentan en el costo de esa obra. Si fue limpiar, organizar o mejorar el ${l.tipo === 'taller' ? 'taller' : 'almacén'}, es trabajo general.</p><button type="button" class="ob" onclick="elegirObra(${i}, '__general__', true)"><b>Trabajo general del ${l.tipo === 'taller' ? 'taller' : 'almacén'}</b><small>sin obra · limpiar, organizar, mejorar</small></button>${lista}<button type="button" class="ob" onclick="elegirObra(${i}, '__manual__', true)">✎ Otra obra (escribir)…</button>`);
+    };
+    window.elegirObra = function (i, key, paraLugar) {
+        const l = parteActual.lineas[i]; if (!l) return;
+        if (!(paraLugar && esLugar(l.tipo))) l.tipo = 'obra';
+        if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H;
+        if (key === '__general__') { l.obraKey = ''; l.obraLabel = ''; l.trabajoId = ''; cerrarSheet(); renderParte(); return; }
         if (key === '__manual__') {
             const txt = (prompt('Escribe la obra como «Cliente — Obra» (las dos partes):') || '').trim();
             if (txt) {
@@ -1068,7 +1081,7 @@
     window.setLinea = function (i, campo, valor) {
         const l = parteActual.lineas[i]; if (!l) return;
         if (campo === 'horas') l.horas = Math.max(0, Math.min(16, n2(valor)));
-        else if (campo === 'tipo') { l.tipo = valor; if (valor !== 'obra') { l.obraKey = ''; l.obraLabel = ''; l.trabajoId = ''; } if (valor === 'ausente') l.horas = 0; else if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H; }
+        else if (campo === 'tipo') { l.tipo = valor; if (!TIPOS_CON_OBRA.has(valor)) { l.obraKey = ''; l.obraLabel = ''; l.trabajoId = ''; } if (valor === 'ausente') l.horas = 0; else if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H; }
         renderParte();
     };
     window.agregarLinea = function (empId) {
@@ -1086,7 +1099,7 @@
         if (!parteActual) return;
         const fecha = parteActual.fecha, enc = encargadoSel();
         parteActual.nota = document.getElementById('p-nota').value.trim();
-        const lineas = parteActual.lineas.map(l => ({ empleadoId: l.empleadoId, nombre: l.nombre, tipo: l.tipo, obraKey: l.tipo === 'obra' ? (l.obraKey || '') : '', obraLabel: l.tipo === 'obra' ? (l.obraLabel || '') : '', trabajoId: l.tipo === 'obra' ? (l.trabajoId || '') : '', horas: l.tipo === 'ausente' ? 0 : n2(l.horas), ...(l.origenValidacion ? { origenValidacion: l.origenValidacion } : {}) }));
+        const lineas = parteActual.lineas.map(l => ({ empleadoId: l.empleadoId, nombre: l.nombre, tipo: l.tipo, obraKey: TIPOS_CON_OBRA.has(l.tipo) ? (l.obraKey || '') : '', obraLabel: TIPOS_CON_OBRA.has(l.tipo) ? (l.obraLabel || '') : '', trabajoId: TIPOS_CON_OBRA.has(l.tipo) ? (l.trabajoId || '') : '', horas: l.tipo === 'ausente' ? 0 : n2(l.horas), ...(l.origenValidacion ? { origenValidacion: l.origenValidacion } : {}) }));
         if (!lineas.length) { alert('El parte está vacío. Agrega al menos una persona (o quita el día si nadie trabajó).'); return; }
         const sinObra = lineas.filter(l => l.tipo === 'obra' && !l.obraKey).map(l => l.nombre);
         if (sinObra.length) { alert('Falta elegir la obra de: ' + [...new Set(sinObra)].join(', ') + '.'); return; }

@@ -3649,6 +3649,24 @@ servidor). Causa de fondo: el costo se colgaba de un TEXTO «Cliente — Obra» 
   CSV con trabajo y «SIN OBRA RECONOCIDA», nota del costo por hora. `estados.js` para la etiqueta del trabajo. Probada con Firestore simulado
   por import map y los datos reales (asignar viaje, filtros, pestañas, periodo «todo», buscador).
 
+- **Almacén / taller PARA una obra y viajes internos (Dylan 2026-12-27: «si se trabaja en almacén para una obra que quede registrado;
+  si es limpiar u organizar, general»)**: una línea de parte de tipo `taller` o `almacen` puede llevar `obraKey/obraLabel/trabajoId`
+  (`TIPOS_CON_OBRA`, `lineaConObra`) → el motor la cuenta en la obra con `lugar:'taller'|'almacen'`; sin obra va a costo general. En Mi
+  día, al elegir Taller o Almacén se abre «¿para qué obra?» (`abrirObraParaLugar`: «Trabajo general del almacén», la lista de obras u
+  «Otra obra»); el chip dice «📦 Almacén · para Cliente — Obra». Un viaje cuyo destino es el almacén / taller de ARTAL (`esDestinoInterno`:
+  cliente «artal» + obra almacén/taller/oficina) es **transporte interno** (`viajesInternos`, `transporteInterno`; pestaña Costo general),
+  nunca «sin obra» ni de una obra. **Reparto entre varios trabajos de la misma obra** (`elegirPorFecha`): el que cubre la fecha (21 días
+  antes de su primera fecha → cierre + 2 días) y, entre varios, el que cerró antes; los viajes se resuelven CON su fecha. La pantalla usa
+  `resolverTrabajo` del motor en `perteneceA` (misma lógica). Admin tiene «↻ Recalcular los N informes del periodo» en la pestaña Informes.
+- **Datos corregidos el 27/12 (con OK de Dylan, script `scratchpad/corregir.py`)**: viajes asignados por `trabajoId` (Jean louis, MDSGE →
+  Lomita, Salome NAMI SUSHI, GABOR — ALOHA 1 → Aloha, ASVASTA → trabajo de enero, Jean Pierre → trabajo nuevo); «ALTEA — Altea 11» →
+  «Nolwenn y Lionel — ALTEA VILLA 11» (partes, viajes, 5 pedidos); Katana → «Vanessa — Katana Sushi» (2 trabajos, partes, viaje, 4 pedidos);
+  las 71 h de «Almacén Artal» → actividad `almacen` sin obra; Gabord = GABOR (personal): los viajes del 14 y 21/12 NO llevaron el material
+  (quitado de los viajes con el costo repartido de nuevo; los 2 pedidos vuelven a «por recoger» con `entregaDeshecha`); Aloha parte 1/2 +
+  parte 2 = UN trabajo `MnqbepFAjqHSYPCKsCoo` «Villa Aloha-1 (Gabor) Fabricacion» (misiones, comentarios, fotos, pedidos y equipo unidos;
+  la parte 1/2 en la papelera); trabajos nuevos `jeanpierre-vidrio-insulado-2026` (completado 28/09, cot. 569, reemplazo en taller) y
+  `asvasta-cilindros-2027` (pendiente 15/01/2027). Tras ello: 0 viajes sin obra reconocida.
+
 ### Feriados trasladados al lunes (Ley 139-97) — caso del lunes 9/11/2026 (2026-11-12)
 
 Wilson tuvo que rellenar el parte del lunes 9/11 (feriado: Constitución, 6/11 viernes → se celebra el lunes 9) porque `rrhhFeriados` tenía
