@@ -489,10 +489,13 @@
         const mio = String((parteActual && parteActual.encargadoEmail) || encargadoSel().email || '').toLowerCase();
         const add = (cliente, obra, activa, extra) => {
             const label = [cliente, obra].filter(Boolean).join(' — '); if (!label.trim()) return;
-            const k = obraKeyDe(cliente, obra); const cur = map.get(k) || { key: k, label, activa: false, mia: false, fin: 0 };
+            const k = obraKeyDe(cliente, obra); const cur = map.get(k) || { key: k, label, activa: false, mia: false, fin: 0, trabajoId: '' };
             if (activa) cur.activa = true;
             if (extra && extra.mia) cur.mia = true;
             if (extra && extra.fin && extra.fin > cur.fin) cur.fin = extra.fin;
+            // (2026-12-27) id del trabajo de Instalación: la línea del parte lo guarda y así el costo se cuelga del trabajo, no del
+            // texto. Si la obra tiene varios trabajos gana el abierto; si los dos están abiertos o cerrados, el más reciente.
+            if (extra && extra.trabajoId && (!cur.trabajoId || (extra.activa && !cur.trabajoActivo) || (!!extra.activa === !!cur.trabajoActivo && (extra.fin || 0) >= (cur.trabajoFin || 0)))) { cur.trabajoId = extra.trabajoId; cur.trabajoActivo = !!extra.activa; cur.trabajoFin = extra.fin || 0; }
             map.set(k, cur);
         };
         ordersCache.forEach(o => {
@@ -507,7 +510,7 @@
             const fin = Math.max(tsMs(j.validadoFecha), tsMs(j.estadoFecha), tsMs(j.completadoEn));
             const reciente = Math.max(tsMs(j.fecha), tsMs(j.fechaCreacion), fin) > lim;
             const mia = (Array.isArray(j.asignados) ? j.asignados.some(a => String(a.email || '').toLowerCase() === mio) : String(j.instaladorEmail || '').toLowerCase() === mio);
-            if (enCurso || reciente) add(j.cliente, j.obra, enCurso, { mia, fin: enCurso ? 0 : fin });
+            if (enCurso || reciente) add(j.cliente, j.obra, enCurso, { mia, fin: enCurso ? 0 : fin, trabajoId: j.id, activa: enCurso });
         });
         // Obras que ya aparecen en partes (manuales o viejas) siguen disponibles; las de este encargado en los
         // últimos 7 días cuentan como "suyas".
@@ -943,11 +946,11 @@
         const libres = parteActual.lineas.filter(l => !l.origenValidacion);
         if (!libres.length || libres.some(l => l.tipo !== 'obra' || l.obraKey)) return;
         const obras = resumenActual.items.filter(i => i.ref.startsWith('inst:') && (i.estadoObra === 'terminada' || i.estadoObra === 'pausa')).map(i => instCache.find(j => 'inst:' + j.id === i.ref)).filter(Boolean)
-            .map(j => ({ obraKey: obraKeyDe(j.cliente, j.obra), obraLabel: [j.cliente, j.obra].filter(Boolean).join(' — ') }));
+            .map(j => ({ obraKey: obraKeyDe(j.cliente, j.obra), obraLabel: [j.cliente, j.obra].filter(Boolean).join(' — '), trabajoId: j.id }));
         const unicas = [...new Map(obras.map(o => [o.obraKey, o])).values()]; if (!unicas.length) return;
         const jornada = n2(config.horasJornada) || JORNADA_H; const h = Math.max(0.5, Math.round((jornada / unicas.length) * 2) / 2);
         const nuevas = [];
-        parteActual.lineas.forEach(l => { if (l.origenValidacion) { nuevas.push(l); return; } unicas.forEach(o => nuevas.push({ ...l, obraKey: o.obraKey, obraLabel: o.obraLabel, horas: h })); });
+        parteActual.lineas.forEach(l => { if (l.origenValidacion) { nuevas.push(l); return; } unicas.forEach(o => nuevas.push({ ...l, obraKey: o.obraKey, obraLabel: o.obraLabel, trabajoId: o.trabajoId || '', horas: h })); });
         parteActual.lineas = nuevas;
     }
     window.resSet = function (i, v) { const it = resumenActual.items[i]; if (!it) return; it.hecho = v; if (v) it.motivo = ''; renderResumen(); };
@@ -1050,10 +1053,10 @@
                 const pt = txt.split(/\s+[—-]\s+/); const cliente = (pt[0] || '').trim(), obra = pt.slice(1).join(' — ').trim();
                 // (auditoría 2026-12-03, alto 1) solo el cliente no sirve: esas horas no cierran ninguna obra ni entran en su costo.
                 if (!cliente || !obra) { alert('Escribe el cliente Y la obra, separados por un guion: «Vero solucentro — Jardines de la bonita».'); cerrarSheet(); renderParte(); return; }
-                l.obraKey = obraKeyDe(cliente, obra); l.obraLabel = cliente + ' — ' + obra;
+                l.obraKey = obraKeyDe(cliente, obra); l.obraLabel = cliente + ' — ' + obra; l.trabajoId = '';
             }
         }
-        else { const o = obrasDisponibles().find(x => x.key === key); l.obraKey = key; l.obraLabel = o ? o.label : key; }
+        else { const o = obrasDisponibles().find(x => x.key === key); l.obraKey = key; l.obraLabel = o ? o.label : key; l.trabajoId = (o && o.trabajoId) || ''; }
         cerrarSheet(); renderParte();
     };
     window.abrirPersonaSheet = function () {
@@ -1065,7 +1068,7 @@
     window.setLinea = function (i, campo, valor) {
         const l = parteActual.lineas[i]; if (!l) return;
         if (campo === 'horas') l.horas = Math.max(0, Math.min(16, n2(valor)));
-        else if (campo === 'tipo') { l.tipo = valor; if (valor !== 'obra') { l.obraKey = ''; l.obraLabel = ''; } if (valor === 'ausente') l.horas = 0; else if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H; }
+        else if (campo === 'tipo') { l.tipo = valor; if (valor !== 'obra') { l.obraKey = ''; l.obraLabel = ''; l.trabajoId = ''; } if (valor === 'ausente') l.horas = 0; else if (!n2(l.horas)) l.horas = n2(config.horasJornada) || JORNADA_H; }
         renderParte();
     };
     window.agregarLinea = function (empId) {
@@ -1083,7 +1086,7 @@
         if (!parteActual) return;
         const fecha = parteActual.fecha, enc = encargadoSel();
         parteActual.nota = document.getElementById('p-nota').value.trim();
-        const lineas = parteActual.lineas.map(l => ({ empleadoId: l.empleadoId, nombre: l.nombre, tipo: l.tipo, obraKey: l.tipo === 'obra' ? (l.obraKey || '') : '', obraLabel: l.tipo === 'obra' ? (l.obraLabel || '') : '', horas: l.tipo === 'ausente' ? 0 : n2(l.horas), ...(l.origenValidacion ? { origenValidacion: l.origenValidacion } : {}) }));
+        const lineas = parteActual.lineas.map(l => ({ empleadoId: l.empleadoId, nombre: l.nombre, tipo: l.tipo, obraKey: l.tipo === 'obra' ? (l.obraKey || '') : '', obraLabel: l.tipo === 'obra' ? (l.obraLabel || '') : '', trabajoId: l.tipo === 'obra' ? (l.trabajoId || '') : '', horas: l.tipo === 'ausente' ? 0 : n2(l.horas), ...(l.origenValidacion ? { origenValidacion: l.origenValidacion } : {}) }));
         if (!lineas.length) { alert('El parte está vacío. Agrega al menos una persona (o quita el día si nadie trabajó).'); return; }
         const sinObra = lineas.filter(l => l.tipo === 'obra' && !l.obraKey).map(l => l.nombre);
         if (sinObra.length) { alert('Falta elegir la obra de: ' + [...new Set(sinObra)].join(', ') + '.'); return; }

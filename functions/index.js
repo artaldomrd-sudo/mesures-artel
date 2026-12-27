@@ -3488,15 +3488,27 @@ function idProyectoSrv(o) {
     if (a) return a;
     return String((((o && o.appJSON) || {}).header || {}).idProveedor || '').trim().toUpperCase();
 }
+// MOTOR ÚNICO del costo (Dylan 2026-12-27): el mismo archivo que usa la pantalla Costo de obras (ops/costo-obras.js),
+// copiado a functions/compartido/ por `node functions/sync-compartido.js` (predeploy en firebase.json). Se carga con import()
+// porque este archivo es CommonJS y el módulo es ESM; una sola vez por instancia.
+let _motorCosto = null;
+const motorCosto = () => (_motorCosto = _motorCosto || import('./compartido/costo-obras.mjs'));
+// Trabajos (abiertos y cerrados) proyectados a lo que el motor necesita para casar líneas y viajes por id / pedido / nombre.
+async function trabajosParaMotor() {
+    return (await db.collection('instalaciones').select('cliente', 'obra', 'orderId', 'orderIds', 'estado', 'tipoTrabajo', 'fecha', 'validadoFecha', 'fechaCreacion').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+}
 async function generarInformeObra(instId, inst, opts) {
     opts = opts || {};
+    const M = await motorCosto();
     const cliente = String(inst.cliente || '').trim(), obra = String(inst.obra || '').trim();
     const obraKey = obraKeyDe(cliente, obra);
     // Fecha de cierre ESTABLE (auditoría 2026-09-28, crítico 6): al recalcular se conserva la del primer cierre, así las
     // ventanas de partes/viajes no se corren a "hoy" ni el informe absorbe horas posteriores, y sale de la ventana de
-    // recálculo automático (45 días) cuando le toca. Solo el primer informe usa la fecha de hoy.
+    // recálculo automático (45 días) cuando le toca. El primer informe se fecha el ÚLTIMO DÍA TRABAJADO (último parte de la
+    // obra; Dylan 2026-12-27, caso Jean Louis: fueron el 24 y el informe decía «completada el 26»), nunca después de hoy.
     const existente = (await db.doc('informesObra/' + instId).get()).data() || null;
-    const hoy = (existente && existente.fechaCierre) || hoySantoDomingo().fecha;
+    const hoySD = hoySantoDomingo().fecha;
+    let hoy = (existente && existente.fechaCierre) || hoySD;
     const esMia = (c, o) => mismaObra(cliente, obra, c, o);
     const todosInformes = (await db.collection('informesObra').get()).docs.map((d) => ({ _id: d.id, ...d.data() }));
     // D2 (revisión 2026-10-09): dos trabajos de la misma obra cerrados el MISMO día = UN solo informe. Los partes son por día y
@@ -3520,51 +3532,30 @@ async function generarInformeObra(instId, inst, opts) {
     const desde = previos.reduce((m, p) => (p.fechaCierre > m ? p.fechaCierre : m), '');
     const acumPrevio = previos.reduce((s, p) => s + (Number(p.total) || 0), 0);
 
+    // TODO EL CÁLCULO lo hace el motor compartido (costearLineas + informeDe): costo congelado, jornada, extras por persona y
+    // DÍA sumando todos los partes, feriado trabajado, y el casado de líneas/viajes por trabajoId → pedido → nombre.
     const cfg = (await db.doc('rrhhConfig/parteDiario').get()).data() || {};
-    const jornada = Number(cfg.horasJornada) || 9, factor = Number(cfg.factorExtra) || 1.35;   // jornada de instalación 9 h (usuario 2026-09-22)
-    const factorFer = Number(cfg.factorFeriado) || 2;   // feriado trabajado (avisado por comunicado): todas las horas al 200 %
+    const jornada = M.configDe(cfg).jornada;
     const feriadosTrab = new Set((await db.collection('rrhhFeriadosTrabajados').get()).docs.map((d) => d.data().fecha).filter(Boolean));
     const empleados = {}; (await db.collection('rrhhEmpleados').get()).docs.forEach((d) => { empleados[d.id] = d.data(); });
-    const costoHoraEmp = (e) => { if (!e) return 0; const dia = Number(e.costoDiaReal) > 0 ? Number(e.costoDiaReal) : (Number(e.sueldoBase) > 0 ? Number(e.sueldoBase) / 23.83 : 0); return dia / jornada; };
-
-    // Mano de obra: líneas de partes de esta obra, con la jornada por persona y día (extras al factor).
     // (auditoría 2026-11-12) solo los partes de la ventana del informe (antes bajaba la colección entera); el filtro en memoria se conserva.
-    const partes = (await db.collection('partesDiarios').where('fecha', '>', desde || '').where('fecha', '<=', hoy).get()).docs.map((d) => ({ _id: d.id, ...d.data() })).filter((p) => p.fecha && p.fecha > desde && p.fecha <= hoy);
+    const partes = (await db.collection('partesDiarios').where('fecha', '>', desde || '').where('fecha', '<=', hoy).get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.fecha && p.fecha > desde && p.fecha <= hoy);
     // G3: el costo por hora congelado de cada parte vive en partesCostos (solo finanzas); si falta, se calcula con la ficha actual.
     const costosParte = {}; (await db.collection('partesCostos').get()).docs.forEach((d) => { costosParte[d.id] = (d.data() || {}).costos || {}; });
-    const personas = {}, dias = {}, obrasIncluidas = {}; let horas = 0, horasExtra = 0, costoMO = 0, sinCosto = [];
-    const otrasObrasCliente = {};   // partes del mismo cliente que NO calzaron (para explicar un 0)
-    partes.forEach((p) => {
-        const porEmp = {};
-        (p.lineas || []).forEach((l) => { (porEmp[l.empleadoId] = porEmp[l.empleadoId] || []).push(l); });
-        Object.entries(porEmp).forEach(([empId, ls]) => {
-            const tot = ls.reduce((s, l) => s + (Number(l.horas) || 0), 0);
-            ls.forEach((l) => {
-                if (l.tipo !== 'obra' || !l.obraKey) return;
-                const [cliL, obraL] = String(l.obraKey).split('|');
-                if (!esMia(cliL, obraL)) { if (normTxtObra(cliL) === normTxtObra(cliente)) otrasObrasCliente[l.obraLabel || l.obraKey] = (otrasObrasCliente[l.obraLabel || l.obraKey] || 0) + (Number(l.horas) || 0); return; }
-                obrasIncluidas[l.obraLabel || l.obraKey] = (obrasIncluidas[l.obraLabel || l.obraKey] || 0) + (Number(l.horas) || 0);
-                const ch = Number((costosParte[p._id] || {})[empId]) || Number(l.costoHora) || costoHoraEmp(empleados[empId]);
-                const h = Number(l.horas) || 0, share = tot > 0 ? h / tot : 0;
-                const norm = Math.min(tot, jornada) * share, ext = Math.max(0, tot - jornada) * share;
-                const c = feriadosTrab.has(p.fecha) ? ch * h * factorFer : ch * norm + ch * ext * factor;
-                horas += h; horasExtra += ext; costoMO += c;
-                if (!(ch > 0)) sinCosto.push(l.nombre);
-                const per = personas[l.nombre] = personas[l.nombre] || { nombre: l.nombre, horas: 0, costo: 0, dias: new Set() };
-                per.horas += h; per.costo += c; per.dias.add(p.fecha);
-                dias[p.fecha] = (dias[p.fecha] || 0) + h;
-            });
-        });
-    });
-    // Transporte: viajes del camión con esta obra a bordo (costo ya repartido entre las obras del viaje).
-    const viajesSnap = await db.collection('viajes').get();
-    const viajes = viajesSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((v) => v.fecha && v.fecha > desde && v.fecha <= hoy && (v.obras || []).some((o) => esMia(o.cliente, o.obra))).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const detViajes = viajes.map((v) => { const o = (v.obras || []).find((x) => esMia(x.cliente, x.obra)) || {}; return { viajeId: v.id, fecha: v.fecha, vehiculo: v.vehiculoNombre || v.vehiculoId || '', ruta: v.rutaNombre || '', kmTot: v.kmTot || 0, costoViaje: v.costoTotal || 0, obrasEnViaje: (v.obras || []).length, costo: Number(o.costo) || 0, chofer: v.choferNombre || '' }; });
-    const costoTransporte = detViajes.reduce((s, v) => s + v.costo, 0);
-    const total = costoMO + costoTransporte;
-    const diasPersona = horas / jornada;
-    const listaPersonas = Object.values(personas).sort((a, b) => b.horas - a.horas).map((p) => ({ nombre: p.nombre, horas: Math.round(p.horas * 10) / 10, costo: Math.round(p.costo * 100) / 100, dias: p.dias.size }));
-    const listaDias = Object.keys(dias).sort().map((f) => ({ fecha: f, horas: dias[f] }));
+    const lineas = M.costearLineas({ partes, costosPartes: costosParte, empleados, config: cfg, feriadosTrab });
+    const viajesTodos = (await db.collection('viajes').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+    const trabajos = await trabajosParaMotor();
+    const trabajoMotor = { id: instId, ...inst };
+    let R = M.informeDe({ trabajo: trabajoMotor, lineas, viajes: viajesTodos, trabajos, desde, hasta: hoy });
+    // Primer informe: la fecha de cierre pasa al último día trabajado (si cae dentro de la ventana) y se recorta lo posterior.
+    if (!existente) {
+        const fc = M.fechaCierreDe(inst, R.ultimoDiaTrabajado, hoySD);
+        if (fc !== hoy && fc > (desde || '')) { hoy = fc; R = M.informeDe({ trabajo: trabajoMotor, lineas, viajes: viajesTodos, trabajos, desde, hasta: hoy }); }
+    }
+    const horas = R.manoObra.horas, horasExtra = R.manoObra.horasExtra, costoMO = R.manoObra.costo, sinCosto = R.manoObra.sinCosto;
+    const detViajes = R.transporte.detalle, costoTransporte = R.transporte.costo, total = R.total, diasPersona = R.manoObra.diasPersona;
+    const listaPersonas = R.manoObra.personas, listaDias = R.manoObra.dias;
+    const obrasIncluidas = Object.fromEntries(R.obrasIncluidas.map((o) => [o.nombre, o.horas])), otrasObrasCliente = Object.fromEntries(R.otrasObrasCliente.map((o) => [o.nombre, o.horas]));
     // Pedidos de la obra (para el enlace y para saber qué se entregó).
     // (auditoría 2026-11-12) mismaObra compara el cliente NORMALIZADO (mayúsculas/tildes), así que un where('cliente','==') exacto
     // podría perder pedidos; en vez de filtrar, se proyectan solo los 6 campos que se usan (sin appJSON ni items: la colección
@@ -3573,10 +3564,10 @@ async function generarInformeObra(instId, inst, opts) {
 
     const informe = {
         instalacionId: instId, cliente, obra, obraKey, obraLabel: [cliente, obra].filter(Boolean).join(' — '),
-        fechaCierre: hoy, cerradoPor: inst.validadoPor || inst.estadoPor || '', desde: desde || null, esPrimero: !previos.length, numero: previos.length + 1,
-        manoObra: { horas: Math.round(horas * 10) / 10, horasExtra: Math.round(horasExtra * 10) / 10, diasPersona: Math.round(diasPersona * 10) / 10, costo: Math.round(costoMO * 100) / 100, personas: listaPersonas, dias: listaDias, sinCosto: [...new Set(sinCosto)] },
-        transporte: { viajes: detViajes.length, costo: Math.round(costoTransporte * 100) / 100, detalle: detViajes },
-        total: Math.round(total * 100) / 100, acumuladoObra: Math.round((acumPrevio + total) * 100) / 100,
+        fechaCierre: hoy, fechaValidacion: (existente && existente.fechaValidacion) || hoySD, cerradoPor: inst.validadoPor || inst.estadoPor || '', desde: desde || null, esPrimero: !previos.length, numero: previos.length + 1,
+        manoObra: { horas, horasExtra, diasPersona, costo: costoMO, personas: listaPersonas, dias: listaDias, sinCosto: [...new Set(sinCosto)], conBorrador: R.manoObra.conBorrador === true },
+        transporte: { viajes: detViajes.length, costo: costoTransporte, detalle: detViajes },
+        total: Math.round(total * 100) / 100, acumuladoObra: Math.round((acumPrevio + total) * 100) / 100, motor: 'costo-obras.js',
         obrasIncluidas: Object.entries(obrasIncluidas).map(([nombre, h]) => ({ nombre, horas: Math.round(h * 10) / 10 })),
         otrasObrasCliente: Object.entries(otrasObrasCliente).map(([nombre, h]) => ({ nombre, horas: Math.round(h * 10) / 10 })),
         pedidos, idProyecto: [...new Set(pedidos.map((p) => p.idProyecto).filter(Boolean))], generado: FieldValue.serverTimestamp(),
@@ -3611,7 +3602,8 @@ async function generarInformeObra(instId, inst, opts) {
     const urlInforme = BASE_URL + 'ops/informe-obra.html?id=' + encodeURIComponent(instId);
     const L = [];
     L.push(`🏠 ${lugar}`);
-    L.push(`✅ Instalación completada el ${fmtF(hoy)}${informe.cerradoPor ? ' por ' + informe.cerradoPor : ''}`);
+    L.push(`✅ Trabajo realizado hasta el ${fmtF(hoy)}${informe.fechaValidacion && informe.fechaValidacion !== hoy ? ' · validado el ' + fmtF(informe.fechaValidacion) : ''}${informe.cerradoPor ? ' por ' + informe.cerradoPor : ''}`);
+    if (informe.manoObra.conBorrador) L.push('⏳ Incluye horas de un parte en BORRADOR (cargadas al validar, parte sin enviar).');
     (informe.descripcionTrabajo.lineas || []).forEach((d) => L.push(d));
     L.push('');
     L.push(`👷 Mano de obra: RD$ ${fmtMiles(costoMO)}` + (horas ? ` — ${informe.manoObra.horas} h · ${listaPersonas.length} persona(s) · ${listaDias.length} día(s)` : ' — ⚠ sin partes diarios de esta obra'));
@@ -3626,7 +3618,7 @@ async function generarInformeObra(instId, inst, opts) {
     // (el detalle largo de abajo queda solo como respaldo dentro del documento, no en el mensaje)
     const D = [];
     D.push(`Obra: ${lugar}`);
-    D.push(`Trabajo de instalación completado el ${fmtF(hoy)}${informe.cerradoPor ? ' por ' + informe.cerradoPor : ''}.${desde ? ' Este informe cubre desde el ' + fmtF(desde) + ' (informe nº ' + informe.numero + ' de esta obra).' : ''}`);
+    D.push(`Trabajo realizado hasta el ${fmtF(hoy)}${informe.fechaValidacion && informe.fechaValidacion !== hoy ? ' (validado el ' + fmtF(informe.fechaValidacion) + ')' : ''}${informe.cerradoPor ? ' por ' + informe.cerradoPor : ''}.${desde ? ' Este informe cubre desde el ' + fmtF(desde) + ' (informe nº ' + informe.numero + ' de esta obra).' : ''}`);
     D.push('');
     D.push(`MANO DE OBRA (partes diarios): ${informe.manoObra.horas} h en ${listaDias.length} día(s) · ${informe.manoObra.diasPersona} días-persona${horasExtra ? ' · ' + informe.manoObra.horasExtra + ' h extra' : ''} → ${fmtRD(costoMO)}`);
     listaPersonas.forEach((p) => D.push(`  • ${p.nombre}: ${p.horas} h en ${p.dias} día(s) → ${fmtRD(p.costo)}`));
@@ -3676,6 +3668,8 @@ exports.informeObraRecalcular = onRequest({ cors: true, timeoutSeconds: 120 }, a
 // Recalcula los informes de cierre recientes (45 días) de las obras tocadas por un parte diario o un viaje que
 // llega DESPUÉS de completado el trabajo (usuario 2026-09-27: el informe salía en 0 porque el parte de las 6 pm
 // aún no existía al validar a las 2 pm). Borra el mensaje anterior y regenera sin push (el mensaje se reemplaza).
+// `pares` = [{cliente, obra, trabajoId?, pedidos?}]: un informe se recalcula si su trabajo es el `trabajoId`, si alguno de los
+// `pedidos` es del trabajo, o si casa por nombre (regla de siempre para lo que no trae ids).
 async function recalcularInformesDeObras(pares) {
     if (!pares.length) return;
     const { fecha: hoy } = hoySantoDomingo();
@@ -3684,19 +3678,30 @@ async function recalcularInformesDeObras(pares) {
     const hechos = new Set();
     for (const inf of informes) {
         if (hechos.has(inf.id)) continue;
-        if (!pares.some((p) => mismaObra(inf.cliente, inf.obra, p.cliente, p.obra))) continue;
+        const porNombre = pares.some((p) => p.cliente && mismaObra(inf.cliente, inf.obra, p.cliente, p.obra));
+        const porId = pares.some((p) => p.trabajoId && (p.trabajoId === inf.id || (Array.isArray(inf.instalacionIds) && inf.instalacionIds.includes(p.trabajoId))));
+        let inst = null;
+        if (!porNombre && !porId) {
+            const peds = [...new Set(pares.flatMap((p) => Array.isArray(p.pedidos) ? p.pedidos : []))];
+            if (!peds.length) continue;
+            inst = (await db.doc('instalaciones/' + inf.id).get()).data(); if (!inst) continue;
+            const mios = new Set([].concat(inst.orderId || [], Array.isArray(inst.orderIds) ? inst.orderIds : []));
+            if (!peds.some((x) => mios.has(x))) continue;
+        }
         hechos.add(inf.id);
         try {
-            const inst = (await db.doc('instalaciones/' + inf.id).get()).data(); if (!inst) continue;
+            inst = inst || (await db.doc('instalaciones/' + inf.id).get()).data(); if (!inst) continue;
             await generarInformeObra(inf.id, inst, { push: false });
             console.log('informe recalculado', inf.id, inf.cliente, inf.obra);
         } catch (e) { console.error('recalcularInformesDeObras', inf.id, e); }
     }
 }
-const paresDeParte = (p) => (p && Array.isArray(p.lineas) ? p.lineas : []).filter((l) => l.tipo === 'obra' && l.obraLabel).map((l) => { const i = String(l.obraLabel).indexOf(' — '); return i > 0 ? { cliente: l.obraLabel.slice(0, i), obra: l.obraLabel.slice(i + 3) } : { cliente: l.obraLabel, obra: '' }; });
-// Huella de lo que afecta al costo (obra, horas, costo/hora, persona): si no cambió, no se recalcula nada (una nota,
-// el envío del borrador o un acuse no deben regenerar informes — auditoría 2026-09-28).
-const huellaLineasObra = (p) => JSON.stringify(((p && Array.isArray(p.lineas)) ? p.lineas : []).filter((l) => l.tipo === 'obra').map((l) => [l.empleadoId, l.obraKey || l.obraLabel, Number(l.horas) || 0]).sort());   // G3: el costo vive en partesCostos
+const paresDeParte = (p) => (p && Array.isArray(p.lineas) ? p.lineas : []).filter((l) => l.tipo === 'obra' && (l.obraLabel || l.trabajoId)).map((l) => { const i = String(l.obraLabel || '').indexOf(' — '); return { cliente: i > 0 ? l.obraLabel.slice(0, i) : (l.obraLabel || ''), obra: i > 0 ? l.obraLabel.slice(i + 3) : '', trabajoId: l.trabajoId || '' }; });
+const paresUnicos = (pares) => { const vistos = new Set(); return pares.filter((p) => { const k = (p.trabajoId || '') + '#' + normTxtObra(p.cliente) + '|' + normTxtObra(p.obra); if (vistos.has(k)) return false; vistos.add(k); return true; }); };
+// Huella de lo que afecta al costo: la del motor (`huellaParte`) mira TODAS las líneas con horas, porque las de taller o
+// transporte del mismo día reparten las extras de las de obra (antes solo miraba las de obra y un cambio ahí no recalculaba).
+// Una nota, el envío del borrador o un acuse siguen sin regenerar informes (auditoría 2026-09-28).
+const huellaLineasObra = (p) => JSON.stringify(((p && Array.isArray(p.lineas)) ? p.lineas : []).filter((l) => l.tipo !== 'ausente').map((l) => [l.empleadoId, l.tipo, l.trabajoId || l.obraKey || l.obraLabel || '', Number(l.horas) || 0]).sort());
 // ---- G3 (revisión 2026-10-09): el sueldo no sale de RRHH ----
 // `rrhhEmpleados` (sueldo, costo por día, cédula, dirección) solo lo leen admin/contable. Las pantallas del equipo (ventana de
 // horas de Instalación, Parte diario, Reuniones) usan `empleadosPublico/{id}`: nombre, correo, estado, cargo y departamento,
@@ -3741,16 +3746,33 @@ exports.congelarCostoParte = onDocumentWritten('partesDiarios/{id}', async (even
 
 exports.informeObraAlCambiarParte = onDocumentWritten('partesDiarios/{id}', async (event) => {
     const a = event.data.after.exists ? event.data.after.data() : null, b = event.data.before.exists ? event.data.before.data() : null;
-    if (a && b && huellaLineasObra(a) === huellaLineasObra(b) && a.fecha === b.fecha) return;
-    const pares = paresDeParte(a).concat(paresDeParte(b));
-    const vistos = new Set(); const unicos = pares.filter((p) => { const k = normTxtObra(p.cliente) + "|" + normTxtObra(p.obra); if (vistos.has(k)) return false; vistos.add(k); return true; });
-    try { await recalcularInformesDeObras(unicos); } catch (e) { console.error('informeObraAlCambiarParte', e); }
+    if (a && b && huellaLineasObra(a) === huellaLineasObra(b) && a.fecha === b.fecha && (a.borrador === true) === (b.borrador === true)) return;
+    try { await recalcularInformesDeObras(paresUnicos(paresDeParte(a).concat(paresDeParte(b)))); } catch (e) { console.error('informeObraAlCambiarParte', e); }
+});
+// (Dylan 2026-12-27) Carrera corregida: `congelarCostoParte` y el recálculo se disparaban con la misma escritura del parte y el
+// informe podía calcularse con la ficha actual ANTES de que existiera el costo congelado. Ahora el costo congelado también recalcula.
+exports.informeObraAlCongelarCosto = onDocumentWritten('partesCostos/{id}', async (event) => {
+    const a = event.data.after.exists ? event.data.after.data() : null, b = event.data.before.exists ? event.data.before.data() : null;
+    if (!a || (b && JSON.stringify(a.costos || {}) === JSON.stringify(b.costos || {}))) return;
+    try {
+        const parte = (await db.doc('partesDiarios/' + event.params.id).get()).data(); if (!parte) return;
+        await recalcularInformesDeObras(paresUnicos(paresDeParte(parte)));
+    } catch (e) { console.error('informeObraAlCongelarCosto', e); }
+});
+// Un feriado trabajado que se marca DESPUÉS de cerrar la obra cambia el costo de ese día (todas las horas al 200 %).
+exports.informeObraAlCambiarFeriado = onDocumentWritten('rrhhFeriadosTrabajados/{id}', async (event) => {
+    const a = event.data.after.exists ? event.data.after.data() : null, b = event.data.before.exists ? event.data.before.data() : null;
+    const fechas = [...new Set([a && a.fecha, b && b.fecha].filter(Boolean))]; if (!fechas.length) return;
+    try {
+        const partes = (await db.collection('partesDiarios').where('fecha', 'in', fechas).get()).docs.map((d) => d.data());
+        await recalcularInformesDeObras(paresUnicos(partes.flatMap(paresDeParte)));
+    } catch (e) { console.error('informeObraAlCambiarFeriado', e); }
 });
 exports.informeObraAlCambiarViaje = onDocumentWritten('viajes/{id}', async (event) => {
     const a = event.data.after.exists ? event.data.after.data() : null, b = event.data.before.exists ? event.data.before.data() : null;
-    const huellaV = (v) => JSON.stringify(v ? [v.fecha, v.costoTotal, (v.obras || []).map((o) => [o.cliente, o.obra, o.costo])] : null);
+    const huellaV = (v) => JSON.stringify(v ? [v.fecha, v.costoTotal, (v.obras || []).map((o) => [o.trabajoId || '', o.cliente, o.obra, o.costo, (o.pedidos || []).slice().sort()])] : null);
     if (a && b && huellaV(a) === huellaV(b)) return;
-    const pares = [].concat((a && a.obras) || [], (b && b.obras) || []).filter((o) => o && o.cliente).map((o) => ({ cliente: o.cliente, obra: o.obra || '' }));
+    const pares = [].concat((a && a.obras) || [], (b && b.obras) || []).filter((o) => o && (o.cliente || o.trabajoId || (o.pedidos || []).length)).map((o) => ({ cliente: o.cliente || '', obra: o.obra || '', trabajoId: o.trabajoId || '', pedidos: Array.isArray(o.pedidos) ? o.pedidos : [] }));
     try { await recalcularInformesDeObras(pares); } catch (e) { console.error('informeObraAlCambiarViaje', e); }
 });
 exports.informeObraAlCompletar = onDocumentWritten('instalaciones/{id}', async (event) => {
@@ -3760,9 +3782,10 @@ exports.informeObraAlCompletar = onDocumentWritten('instalaciones/{id}', async (
     // Un trabajo reabierto y completado de nuevo SÍ regenera su informe (generarInformeObra es estable e idempotente
     // desde 2026-09-29: conserva fechaCierre y actualiza el mensaje). Antes `after.informeObraId` lo impedía.
     if (after.estado !== 'completado' || before.estado === 'completado') return;
-    // Una TOMA DE MEDIDAS no es una obra realizada: sin informe de costo (Dylan 2026-10-09, caso YURI — dreamhouse). Su ruta es el
-    // pop-up de la oficina (medicionAOficina). Preparación de obra y reparaciones sí generan informe (son trabajo real en la obra).
-    if (after.tipoTrabajo === 'medicion') return;
+    // Trabajos que NO son una obra realizada → sin informe de costo (la lista vive en el motor: toma de medidas —Dylan 2026-10-09,
+    // caso YURI—, levantamiento y preparación de pedido en taller —Dylan 2026-12-27—). Sus horas se ven como costo general.
+    const M = await motorCosto();
+    if (M.esTrabajoSinInforme(after)) return;
     try { await generarInformeObra(event.params.id, after, { push: !after.informeObraId }); }
     catch (e) { console.error('informeObraAlCompletar', event.params.id, e); }
 });

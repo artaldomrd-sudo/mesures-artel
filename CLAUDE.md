@@ -3609,6 +3609,40 @@ Todo vive en `functions/index.js` (bloque Citrus) y en `ops/citrus.html` (secci�
   `gastosFijosAutomaticos` (7:30 am RD) crea el movimiento sola el día de pago; los manuales siguen con
   "Registrar este mes".
 
+### Costo de obras: MOTOR ÚNICO `ops/costo-obras.js` (Dylan 2026-12-27, «empieza por el motor único… que todo se conecte»)
+
+Análisis previo: informe https://claude.ai/artifact/P98dk4iTbRzTjMy4M8G6Rb (13 informes de cierre en 0, 241 h de obra sin informe, 8 viajes
+con obras que no casaban, extras por parte en vez de por día, dos fórmulas copiadas que ya diferían: factor 1 en pantalla vs 1,35 en el
+servidor). Causa de fondo: el costo se colgaba de un TEXTO «Cliente — Obra» escrito en cuatro sitios; ahora se cuelga del TRABAJO.
+- **`ops/costo-obras.js`** (ESM, importa `obras-util.js`): `DEFAULTS` (jornada 9, extras 1,35, feriado 2, divisor 23,83), `configDe(cfg)`,
+  `costoHoraFicha`, `costearLineas({partes, costosPartes, empleados, config, feriadosTrab})` (extras **por persona y DÍA sumando todos los
+  partes**; taller/oficina/transporte reparten la jornada pero van a «general»; `borrador` marcado; costo congelado → línea vieja → ficha),
+  `resolverTrabajo(item, trabajos)` (`trabajoId` → pedidos a bordo ↔ `orderId/orderIds` → `mismaObra`; con varios trabajos de la misma obra
+  gana el que cubre la fecha, luego el abierto, luego el más reciente: `elegirPorFecha`), `agruparCostos({lineas, viajes, trabajos,
+  enPeriodo})` → `{grupos, general, viajesSinObra}`, `informeDe({trabajo, lineas, viajes, trabajos, desde, hasta})` (mío = mi `trabajoId`,
+  o mi pedido, o sin ids por nombre con ESTE trabajo), `fechaCierreDe` (último día trabajado), `huellaParte`/`huellaViaje`,
+  `TRABAJOS_SIN_INFORME` (medicion, levantamiento, preparacion_taller) y `esTrabajoSinInforme`.
+- **El servidor usa el MISMO archivo**: `functions/sync-compartido.js` copia `ops/obras-util.js` y `ops/costo-obras.js` a
+  `functions/compartido/*.mjs` (predeploy en `firebase.json`; `--check` falla si están desactualizadas; las copias van en git); `index.js`
+  (CommonJS) las carga con `motorCosto()` = `import()` memoizado. **Regla: toda fórmula de costo vive en `ops/costo-obras.js`; en
+  `index.js` no se escribe ninguna.** `generarInformeObra`: `costearLineas` + `informeDe` sobre `trabajosParaMotor()` (instalaciones
+  proyectadas); el PRIMER informe se fecha el **último día trabajado** (`fechaCierreDe`, nunca después de hoy ni antes del informe
+  anterior) y guarda `fechaValidacion`; el mensaje dice «Trabajo realizado hasta el … · validado el …» y avisa de horas en borrador;
+  `motor:'costo-obras.js'` en el doc. `informeObraAlCompletar` salta `esTrabajoSinInforme`. Recalculan también
+  **`informeObraAlCongelarCosto`** (partesCostos; corrige la carrera con `congelarCostoParte`) e **`informeObraAlCambiarFeriado`**
+  (rrhhFeriadosTrabajados); `huellaLineasObra` mira todas las líneas con horas (taller/transporte reparten extras); `recalcularInformesDeObras`
+  casa por `trabajoId`, por pedido del viaje o por nombre. 🔴 Deploy pendiente.
+- **Partes con id**: `parte-diario.html` (`obrasDisponibles` guarda `trabajoId` del trabajo —abierto antes que cerrado, luego el más
+  reciente—; `elegirObra`, `prellenarHoras` y el envío lo escriben en cada línea de obra; «Otra obra (escribir)» lo deja vacío) e
+  `instalacion.html` (horas al validar: `trabajoId: c.id`). Las líneas anteriores no lo tienen y caen a la regla de nombre.
+- **Regresión** (`scratchpad/motor-test.mjs`, datos reales): 66 de 70 informes reproducidos al centavo; los 4 restantes son extras por día
+  (Nathalie, YURI) y dos informes viejos que estaban MAL en Firestore (Ducret 30/09 y Anahata 25/09 se generaron antes de que llegara el
+  parte del día y nunca se recalcularon). Casos sintéticos: 6 h + 6 h en dos partes = 3 extras al 135 %; taller reparte la jornada; feriado ×2.
+- **Pantalla nueva** (maqueta https://claude.ai/artifact/CjU9dNNHgLPUJxsJcbZyKK, pendiente de validar): periodo libre + buscador, estado por
+  obra, avisos accionables arriba (viaje sin obra → asignar `obras[i].trabajoId`; obra cerrada con horas después del informe → recalcular;
+  borrador; sin costo), pestaña «Costo general», nota del costo por hora. Hasta que Dylan la valide, `contabilidad-obras.html` sigue con su
+  lógica propia (pendiente de pasar al motor).
+
 ### Feriados trasladados al lunes (Ley 139-97) — caso del lunes 9/11/2026 (2026-11-12)
 
 Wilson tuvo que rellenar el parte del lunes 9/11 (feriado: Constitución, 6/11 viernes → se celebra el lunes 9) porque `rrhhFeriados` tenía
