@@ -136,6 +136,20 @@
         <p class="nota">¿Vacío? Carga el calendario oficial y luego ajusta los movibles.
             <button class="btn-o" style="min-height:auto;padding:6px 10px;margin-left:6px;" onclick="cargarFeriadosRD()">Cargar feriados RD (este año y el próximo)</button>
         </p>
+        <!-- Cierre de la empresa (Dylan 2026-12-27, decisión D): vacaciones colectivas, inventario, etc. Cada día laborable del cierre entra
+             como «feriado» con cierre:true → nada exige el parte esos días (push, bloqueo, puntos, Panel, Mi día). Si el cierre se carga
+             tarde, se borran los puntos negativos de «parte» y «falta» de esos días (decisión E). -->
+        <div style="margin-top:14px;padding:12px 14px;background:#fff8e1;border:1.5px solid #f1d98a;border-radius:12px;">
+            <div style="font-weight:bold;color:#8a5a00;margin-bottom:6px;">🏖️ Cierre de la empresa (vacaciones colectivas u otro cierre)</div>
+            <div class="mini-add" style="flex-wrap:wrap;">
+                <label style="font-size:12px;color:#666;display:grid;gap:2px;">Desde<input type="date" id="cie-desde"></label>
+                <label style="font-size:12px;color:#666;display:grid;gap:2px;">Hasta (último día cerrado)<input type="date" id="cie-hasta"></label>
+                <input class="grow" type="text" id="cie-motivo" placeholder="Motivo (ej. Vacaciones de fin de año)" value="Vacaciones / cierre de la empresa">
+                <label style="font-size:12.5px;color:#555;display:flex;align-items:center;gap:6px;"><input type="checkbox" id="cie-sab" checked> incluir sábados</label>
+                <button class="btn-y" onclick="cerrarEmpresa()">Cargar cierre</button>
+            </div>
+            <p class="nota" style="margin:6px 0 0;">Esos días no se exige el parte diario ni cuentan para los puntos; aparecen en Mi día, el Programa de instalación y el Panel como cierre. Para anular un día, bórralo de la lista de abajo.</p>
+        </div>
         <div id="feriados-lista"></div>
     </section>
 </main>
@@ -176,7 +190,7 @@
     import { requireAuth, auth, signOut } from './auth-common.js';
     import { requirePin } from './pin-gate.js';
     import { db, storage } from './firebase-config.js';
-    import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+    import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc, serverTimestamp, query, where, getDocs } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
     import { ref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-storage.js';
 
     const usuario = await requireAuth([]);
@@ -542,12 +556,34 @@
             for (const [fecha, nombre, nominal] of nuevos) await addDoc(collection(db, 'rrhhFeriados'), { fecha, nombre, creadoPor: usuario.nombre, ...(fecha !== nominal ? { fechaOriginal: nominal, trasladado: true } : {}) });
         } catch (e) { alert('No se pudo cargar todo: ' + e.message); }
     };
+    // Cierre de la empresa (decisión D + E, 2026-12-27).
+    window.cerrarEmpresa = async function () {
+        const desde = document.getElementById('cie-desde').value, hasta = document.getElementById('cie-hasta').value;
+        const motivo = (document.getElementById('cie-motivo').value || '').trim() || 'Cierre de la empresa';
+        const conSab = document.getElementById('cie-sab').checked;
+        if (!desde || !hasta || hasta < desde) { alert('Pon la fecha de inicio y el último día cerrado.'); return; }
+        const dias = []; const d = new Date(desde + 'T12:00:00'), fin = new Date(hasta + 'T12:00:00');
+        for (; d <= fin; d.setDate(d.getDate() + 1)) { const dow = d.getDay(); if (dow === 0 || (dow === 6 && !conSab)) continue; const f = d.toISOString().slice(0, 10); if (!feriados.some(x => x.fecha === f)) dias.push(f); }
+        if (!dias.length) { alert('Todos esos días ya están cargados como feriado o cierre.'); return; }
+        if (!confirm(`Se cargan ${dias.length} día(s) de cierre (${dias[0]} → ${dias[dias.length - 1]}): «${motivo}».\nEsos días no se exige el parte y no cuentan para los puntos. ¿Seguir?`)) return;
+        try {
+            for (const fecha of dias) await addDoc(collection(db, 'rrhhFeriados'), { fecha, nombre: motivo, cierre: true, cierreDesde: desde, cierreHasta: hasta, creadoPor: usuario.nombre, creado: serverTimestamp() });
+            // Días ya pasados: el sistema pudo restar puntos por «parte no enviado» o «falta» antes de saber del cierre → se borran.
+            const hoy = hoyISO(); const pasados = dias.filter(f => f <= hoy); let borrados = 0;
+            for (let i = 0; i < pasados.length; i += 10) {
+                const lote = pasados.slice(i, i + 10);
+                try { const snap = await getDocs(query(collection(db, 'puntos'), where('fechaEvento', 'in', lote))); for (const p of snap.docs) { const t = p.data().tipo; if (t === 'parte' || t === 'falta') { await deleteDoc(p.ref); borrados++; } } } catch (e) { console.warn('puntos del cierre', e); }
+            }
+            document.getElementById('cie-desde').value = ''; document.getElementById('cie-hasta').value = '';
+            alert(`Cierre cargado: ${dias.length} día(s).` + (borrados ? ` Se quitaron ${borrados} punto(s) negativo(s) de parte/falta de días ya pasados.` : ''));
+        } catch (e) { alert('No se pudo cargar el cierre: ' + e.message); }
+    };
     function renderFeriados() {
         const cont = document.getElementById('feriados-lista');
         if (!feriados.length) { cont.innerHTML = '<p class="empty">Sin feriados cargados.</p>'; return; }
         cont.innerHTML = feriados.map(f => `<div class="order-card feriado-row">
             <span class="sub" style="min-width:130px">${esc(fmtFechaCorta(f.fecha))}</span>
-            <span class="nom">${esc(f.nombre)}${f.trasladado && f.fechaOriginal ? ` <span style="color:#889;font-weight:normal;font-size:12px">(trasladado del ${esc(fmtFechaCorta(f.fechaOriginal))})</span>` : ''}</span>
+            <span class="nom">${f.cierre ? '🏖️ ' : ''}${esc(f.nombre)}${f.cierre ? ' <span style="color:#8a5a00;font-weight:normal;font-size:12px">(cierre de la empresa)</span>' : ''}${f.trasladado && f.fechaOriginal ? ` <span style="color:#889;font-weight:normal;font-size:12px">(trasladado del ${esc(fmtFechaCorta(f.fechaOriginal))})</span>` : ''}</span>
             <button class="b-del" onclick="borrarFeriado('${f.id}')" style="min-height:36px;border-radius:8px;padding:7px 11px;font-weight:bold;cursor:pointer;font-family:'Arimo';font-size:12.5px;">🗑</button>
         </div>`).join('');
     }

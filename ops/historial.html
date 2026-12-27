@@ -498,6 +498,10 @@
         if (nuevoEstado !== 'completado' && o.instalado === true) avisos.push('ya estaba marcado INSTALADO: se quitará esa marca');
         if (nuevoEstado === 'completado' && esFabricacion(o) && o.instalado !== true) avisos.push('se marcará como INSTALADO sin pasar por Instalación (cierre manual)');
         if (nuevoEstado === 'completado' && esCompraDirecta(o) && o.entregado !== true) avisos.push('se marcará como ENTREGADO sin pasar por Transportes (cierre manual)');
+        // (Dylan 2026-12-27, decisión A) «Completado» = entregado e instalado. Un PAGO no cierra el pedido: se registra con Anny (Citrus).
+        // Si la obra sigue abierta en Instalación se avisa con nombre y estado antes de cerrar.
+        const abiertosObra = nuevoEstado === 'completado' && esFabricacion(o) ? window.__trabajosAbiertosDe(id, o) : [];
+        if (abiertosObra.length) avisos.push('la obra sigue ABIERTA en Instalación (' + abiertosObra.map(j => [j.cliente, j.obra].filter(Boolean).join(' — ') + ': ' + window.__estadoTrabajoTxt(j)).join('; ') + '). «Completado» significa entregado e instalado; si solo quieres registrar un PAGO, no cierres el pedido: eso se anota con Anny');
         if (!confirm(`¿Cambiar el estado de "${o.cliente || ''} — ${o.obra || ''}" a "${lblEstado(nuevoEstado)}"?` + (avisos.length ? '\n\nOjo: ' + avisos.join('; ') + '.' : ''))) return;
         try {
             const cambios = { status: nuevoEstado, estadoManualPor: usuario.nombre, estadoManualPorEmail: usuario.email, estadoManualFecha: serverTimestamp(), estadoManualDesde: o.status || null };
@@ -1344,10 +1348,26 @@
     }
     window.restaurarPapelera = async function (id) {
         const r = papelera.find(x => x.id === id); if (!r) return;
-        if (!confirm(`¿Restaurar "${r.resumen || r.docId}" en ${r.coleccion}?`)) return;
+        // (Dylan 2026-12-27, decisión B) Se dice en qué estado vuelve el documento y qué hay abierto de esa obra, antes de confirmar.
+        const d = r.datos || {}; const lugar = [d.cliente, d.obra].filter(Boolean).join(' — ') || r.resumen || r.docId;
+        let detalle = '';
+        if (r.coleccion === 'orders') {
+            const ab = window.__trabajosAbiertosDe(r.docId, d);
+            detalle = `\n\nVuelve TAL COMO ESTABA: estado «${etiquetaPedido(d)}», ${d.entregado === true ? 'entregado' : 'NO entregado'}, ${d.instalado === true ? 'instalado' : 'no instalado'}.` + (ab.length ? `\nLa obra ya tiene ${ab.length} trabajo${ab.length > 1 ? 's' : ''} abierto${ab.length > 1 ? 's' : ''} en Instalación (${ab.map(j => window.__estadoTrabajoTxt(j)).join(', ')}): el pedido se engancha a ese, no se crea otro.` : `\nNo hay trabajo abierto de esta obra: si el pedido vuelve «listo», el sistema NO crea trabajo (es una restauración); agéndalo desde Instalación si hace falta.`);
+        } else if (r.coleccion === 'instalaciones') {
+            const ab = instAbiertas.filter(j => j.id !== r.docId && (!j.tipoTrabajo || j.tipoTrabajo === 'instalacion') && mismaObra(d.cliente, d.obra, j.cliente, j.obra));
+            detalle = `\n\nVuelve como estaba: ${window.__estadoTrabajoTxt(d)}${d.estado === 'completado' ? ' (completado)' : ''}.` + (ab.length ? `\n⚠ Esta obra YA tiene un trabajo abierto (${ab.map(j => window.__estadoTrabajoTxt(j)).join(', ')}): quedarían dos.` : '');
+        }
+        if (!confirm(`¿Restaurar «${lugar}» (${r.coleccion === 'orders' ? 'pedido' : r.coleccion === 'instalaciones' ? 'trabajo de instalación' : r.coleccion})?${detalle}`)) return;
         try { const m = await import('./papelera.js'); await m.restaurarDePapelera(r, usuario); } catch (e) { alert('No se pudo restaurar: ' + e.message); }
     };
     onSnapshot(collection(db, 'papelera'), (snap) => { papelera = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderPapelera(); }, () => {});
+    // Trabajos ABIERTOS de Instalación (Dylan 2026-12-27): para avisar al cerrar un pedido a mano con la obra abierta y al restaurar.
+    let instAbiertas = [];
+    onSnapshot(query(collection(db, 'instalaciones'), where('estado', 'in', ['pendiente', 'en_proceso', 'sin_fecha'])), (s) => { instAbiertas = s.docs.map(d => ({ id: d.id, ...d.data() })); }, () => {});
+    const trabajosAbiertosDe = (id, o) => instAbiertas.filter(j => j.orderId === id || (Array.isArray(j.orderIds) && j.orderIds.includes(id)) || ((!j.tipoTrabajo || j.tipoTrabajo === 'instalacion') && mismaObra(o.cliente, o.obra, j.cliente, j.obra)));
+    const estadoTrabajoTxt = (j) => j.enPausa ? 'en pausa' : j.estado === 'en_proceso' ? 'en proceso' : j.fecha ? 'agendado' : 'por programar';
+    window.__trabajosAbiertosDe = trabajosAbiertosDe; window.__estadoTrabajoTxt = estadoTrabajoTxt;
 
     onSnapshot(collection(db, 'movimientosInstalaciones'), (snap) => {
         auditMovs = snap.docs.map(d => d.data());

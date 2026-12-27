@@ -5693,6 +5693,15 @@ Mauro (trabajo abierto de un pedido solo de fabricación) y Jean Louis (horas en
   select con los trabajos abiertos del cliente, los de la misma obra primero; Compras añade la compra a `orderIds` del trabajo al guardar y el
   servidor lo repite). Una compra repartida entre obras es siempre material. `instalacionAlListo`: `modo = instalacion || (pedidoVinculadoId ?
   'nueva' : 'ninguna')` para las compras viejas. La tarjeta de la compra muestra la elección.
+- **Decisiones A–E del informe del 27/12 (Dylan: «construye las decisiones que propones»)**: (A) Historial → cambiar a «Completado» un
+  pedido de fábrica con la obra abierta avisa con nombre y estado del trabajo y recuerda que un PAGO no cierra el pedido (se anota con Anny);
+  Instalación muestra «⚠ El pedido de esta obra se cerró en la oficina y el trabajo sigue abierto» cuando el servidor dejó `pedidoCerradoAviso`.
+  (B) Historial → «↩ Restaurar» dice en qué estado vuelve el pedido (estado, entregado, instalado) y si la obra ya tiene trabajo abierto (se
+  engancha, no se crea) o, para un trabajo, si quedarían dos. (C) Compras preselecciona «para un trabajo que ya existe» cuando el cliente tiene
+  un trabajo abierto de la MISMA obra y la oficina no eligió nada. (D) RRHH → Asistencia → «🏖️ Cierre de la empresa»: desde / hasta / motivo /
+  sábados → un doc por día laborable en `rrhhFeriados` con `cierre:true, cierreDesde, cierreHasta` (la lista los marca «cierre de la empresa»).
+  (E) El mismo botón borra los eventos `parte` y `falta` de `puntos` de los días del cierre ya pasados (regla: un cierre cargado tarde no deja
+  puntos negativos). `instAbiertas` (Historial) = trabajos abiertos para esos avisos.
 - Quedan abiertos a propósito: Pablo — Quitaespuelas 3 (pedido pagado y cerrado, obra en pausa con misiones: falta una cabina de ducha),
   Aloha 1 parte 1/2 y parte 2 (obra por partes) y «Delvis — Instalación para Delvis» (sin pedido, manual). Los pedidos en `pendiente_fabrica`
   (Artal Dominicana — Fachada LOCAL TERRENAS, Gregory — Riviera Coson Villa 3) tendrán trabajo al quedar listos.
