@@ -2477,6 +2477,14 @@ Dylan: «puedes utilizar las mismas formas de perfiles que Euroamerica, es el mi
   `itemsListosFabrica` del pedido (hoy la fábrica interna los marca en su tablero) y la pestaña de acceso en
   `ops/fabrica-interna.html` + rol `taller` (área sistema). Regla de `orders`: `obra()` puede escribir `taller.*` (no está en
   `protegidosObra()`); si se crea el rol `taller` hay que sumarlo a `obra()` en `firestore.rules`.
+- **Al taller entra SOLO lo asignado (Dylan 2026-12-28, captura: en el taller salían una compra de planchas aluzinc, 3 rollers de Blinds
+  company y un pedido de ALUCUFEL)**: antes la consulta era `destino == 'interno'` y `tiposDeOrden` daba por del taller todo ítem sin
+  fabricante. Ahora la consulta es por estado (cualquier destino), excluye COT / compra directa / `entregado`, y exige
+  `Object.values(fabricantes).includes('taller')`; `tiposDeOrden(o, explicito=true)` solo cuenta ítems con `fabricantes[iid] === 'taller'`
+  (el ejemplo y el pedido a mano siguen sin esa exigencia). En Fábrica interna el selector por ítem arranca «sin asignar» (ya no «taller» por
+  defecto) y el resumen dice «sin asignar · elige Fábrica ARTAL arriba» o «en el taller · abrir»; la opción se llama «Fábrica ARTAL (taller)».
+  Camino de prueba: cuaderno → Enviar → Fábrica Interna → «Quién fabrica cada ítem» → Todos los ítems → Fábrica ARTAL → aparece en el taller.
+  Mosaico «🪚 Fábrica ARTAL · Taller» en el Panel (2026-12-27) con la misma regla de acceso que la pestaña.
 - **Acceso (Dylan 2026-12-15: «crea el rol taller pero de momento nadie dentro; solo Dylan tiene acceso hasta que entre en funcionamiento»)**:
   rol **`taller`** («Taller propio (cortes y etapas)» en `ops/usuarios.html`; `homePorRol` → `../taller.html`; en `firestore.rules`
   `taller()` solo puede actualizar `orders` tocando ÚNICAMENTE el campo `taller` y lee lo general como `miembro()`; no escribe
