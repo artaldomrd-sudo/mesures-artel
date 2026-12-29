@@ -71,6 +71,8 @@ function formHTML() {
             <div><button type="button" class="cf-lnk" onclick="repAddFila()">+ Otra obra</button></div>
             <div id="c-rep-total" style="font-size:12px;color:#556;margin-top:6px;"></div>
         </div>
+        <div class="cf-f w2"><label>Dónde se entrega <span style="font-weight:normal;color:#888;">(dirección, opcional)</span></label><input type="text" id="c-direccion" placeholder="Ej: Av. 27 de Febrero 123, Santiago · local al lado de la ferretería" autocomplete="off"></div>
+        <div class="cf-f"><label>Enlace de Google Maps o coordenadas</label><input type="text" id="c-gps" placeholder="https://maps.app.goo.gl/… o 19.45, -70.69" autocomplete="off"><p class="cf-hint" id="c-gps-hint"></p></div>
         <div class="cf-f w2"><label>Qué se compró</label><textarea id="c-descripcion" placeholder="Ej: 20 tubos de aluminio 100x45, 3 puertas de vidrio templado…"></textarea></div>
         <div class="cf-f"><label>Cantidad de artículos</label><input type="number" id="c-cantidad" min="1" value="1"></div>
         <div class="cf-f w2"><label>Orden de compra o factura <span style="font-weight:normal;color:#888;">(PDF o foto, opcional)</span></label><input type="file" id="c-pdf" accept="application/pdf,image/png,image/jpeg" multiple><div id="c-pdf-actual" style="font-size:12px;color:#666;margin-top:4px;display:none;"></div></div>
@@ -134,6 +136,13 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
         return ordersCache.filter(o => o._id && o.docType !== 'COMPRA_DIRECTA' && normObra(o.cliente) === k).sort((a, b) => msDe(b.fechaCreacion || b.createdAt || b.fecha) - msDe(a.fechaCreacion || a.createdAt || a.fecha));
     }
     const pedidoDe = (id) => ordersCache.find(o => o._id === id);
+    // Dónde se entrega (Dylan 2026-12-29): dirección + enlace de Google Maps / Waze o coordenadas. Mismos campos `direccion` y `gps` que los
+    // trabajos de Instalación, así el trabajo que crea el servidor (instalacionAlListo) los hereda y el chofer ve «Abrir en Maps».
+    const gpsNorm = (t) => { const v = String(t || '').trim(); return /^(www\.|maps\.app\.goo\.gl|goo\.gl|maps\.google|waze\.com)/i.test(v) ? 'https://' + v : v; };   // enlace pegado sin https://
+    const gpsOk = (t) => { const v = gpsNorm(t); return !v || /^https?:\/\//i.test(v) || /(-?\d{1,3}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/.test(v); };
+    function pintarGpsHint() { const h = $('c-gps-hint'); if (!h) return; const v = $('c-gps').value.trim(); h.textContent = !v ? '' : gpsOk(v) ? '✓ El chofer tendrá el botón «Abrir en Maps».' : 'No lo reconozco: pega el enlace de Google Maps (empieza por https://) o las coordenadas «19.4512, -70.6975».'; h.style.color = !v || gpsOk(v) ? (v ? '#1e7d4f' : '#888') : '#b3261e'; }
+    $('c-gps').addEventListener('input', pintarGpsHint);
+    function prellenarUbicacion() { const v = $('c-obra-sel').value; if (!String(v).startsWith('order:')) return; const p = pedidoDe(v.slice(6)); if (!p) return; if (!$('c-direccion').value.trim() && (p.direccion || p.ubicacion)) $('c-direccion').value = p.direccion || p.ubicacion || ''; if (!$('c-gps').value.trim() && p.gps) { $('c-gps').value = p.gps; pintarGpsHint(); } }
     let obrasTodas = false;
     function poblarObras() {
         const sel = $('c-obra-sel'); if (!sel) return;
@@ -239,7 +248,7 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
     }
     function setInstModo(v) { instModo = v; if (v !== 'existente') instTrabajoSel = ''; poblarTrabajos(); }
     $('c-inst-trabajo').addEventListener('change', function () { instTrabajoSel = this.value; });
-    function onObraSel() { const sel = $('c-obra-sel').value; $('c-obra').style.display = sel === NUEVO ? 'block' : 'none'; poblarTrabajos(); }
+    function onObraSel() { const sel = $('c-obra-sel').value; $('c-obra').style.display = sel === NUEVO ? 'block' : 'none'; poblarTrabajos(); prellenarUbicacion(); }
     $('c-cliente').addEventListener('input', () => { poblarObras(); checkClienteAviso(); });
     // ---- proveedores ----
     function refreshProveedores() {
@@ -282,6 +291,8 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
         const proveedor = proveedorActual();
         const cantidad = parseInt($('c-cantidad').value, 10) || 1;
         const descripcion = $('c-descripcion').value.trim();
+        const direccion = $('c-direccion').value.trim(), gps = gpsNorm($('c-gps').value);
+        if (!gpsOk(gps)) { alert('El enlace de ubicación no se reconoce. Pega el enlace de Google Maps (empieza por https://) o las coordenadas, por ejemplo «19.4512, -70.6975».'); return; }
         const files = Array.from($('c-pdf').files || []);
         const status = $('c-status').value;
         if (!cliente) { alert('Escribe el cliente.'); return; }
@@ -301,7 +312,7 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
             if (!repartos && !modoInst) { alert('Di qué es esta compra: material sin instalación, un trabajo que hay que instalar, o material para un trabajo que ya existe.'); btn.disabled = false; btn.textContent = txtBtn; return; }
             if (modoInst === 'existente' && !instTrabajoSel) { alert('Elige el trabajo al que va este material.'); btn.disabled = false; btn.textContent = txtBtn; return; }
             const trabajoInst = modoInst === 'existente' ? instCache.find(j => j.id === instTrabajoSel) : null;
-            const datos = { cliente, obra, proveedor, descripcion, totalItems: cantidad, status,
+            const datos = { cliente, obra, proveedor, descripcion, totalItems: cantidad, status, direccion, gps,
                 instalacion: modoInst, sinInstalacion: modoInst === 'ninguna', trabajoId: trabajoInst ? trabajoInst.id : null, trabajoObra: trabajoInst ? [trabajoInst.cliente, trabajoInst.obra].filter(Boolean).join(' — ') : null,
                 pedidoVinculadoId: pedVinc ? pedVinc._id : null, pedidoVinculadoTipo: pedVinc ? tipoPedido(pedVinc) : null, pedidoVinculadoObra: pedVinc ? (pedVinc.obra || '') : null,
                 repartos: repartos || null, multiObra: !!repartos };
@@ -341,7 +352,7 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
         editandoId = null; obrasTodas = false; repFilas = []; toggleReparto(false);
         instModo = ''; instTrabajoSel = ''; pintarInst();
         $('c-cliente-sel').value = ''; $('c-cliente').value = ''; $('c-obra-sel').value = ''; $('c-obra').value = '';
-        $('c-proveedor-sel').value = ''; $('c-proveedor').value = ''; $('c-cantidad').value = '1'; $('c-descripcion').value = '';
+        $('c-proveedor-sel').value = ''; $('c-proveedor').value = ''; $('c-cantidad').value = '1'; $('c-descripcion').value = ''; $('c-direccion').value = ''; $('c-gps').value = ''; pintarGpsHint();
         $('c-status').value = 'listo_para_cargar'; $('c-status').disabled = false; pintarFichasEstado(); pintarEnvio({});
         $('c-pdf').value = ''; $('c-pdf-actual').style.display = 'none';
         $('form-title').textContent = 'Registrar una compra'; $('c-btn').textContent = 'Registrar compra'; $('c-cancel-btn').style.display = 'none';
@@ -364,7 +375,7 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
         const provSel = $('c-proveedor-sel');
         if ([...provSel.options].some(op => op.value === o.proveedor)) provSel.value = o.proveedor; else { provSel.value = NUEVO; $('c-proveedor').value = o.proveedor || ''; }
         onProveedorSel();
-        $('c-cantidad').value = o.totalItems || 1; $('c-descripcion').value = o.descripcion || '';
+        $('c-cantidad').value = o.totalItems || 1; $('c-descripcion').value = o.descripcion || ''; $('c-direccion').value = o.direccion || ''; $('c-gps').value = o.gps || ''; pintarGpsHint();
         repFilas = Array.isArray(o.repartos) ? o.repartos.map(r => ({ cliente: r.cliente || '', obraSel: r.pedidoVinculadoId ? 'order:' + r.pedidoVinculadoId : (r.obra || ''), cantidad: r.cantidad == null ? null : r.cantidad })) : [];
         toggleReparto(repFilas.length > 0);
         instModo = o.instalacion || (o.sinInstalacion ? 'ninguna' : (o.trabajoId ? 'existente' : (o.pedidoVinculadoId ? 'nueva' : ''))); instTrabajoSel = o.trabajoId || ''; poblarTrabajos();

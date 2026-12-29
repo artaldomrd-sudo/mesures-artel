@@ -2598,6 +2598,11 @@ Transportes». Maqueta: tableros 8–10 del lienzo de la fábrica (https://claud
   va al FINAL de `montarCompraForm` (el callback puede dispararse en el acto: TDZ real de `pintarEnvio`). Guías de la Academia
   actualizadas ese día: `guia-transportes` (curso «Transportes y compras», lección 01 reescrita, lección nueva `guia-transportes-05`
   «Compras (oficina)»), `guia-compras` (remite a Transportes) y `guia-fabrica` (curso «Fabricación…», lección nueva `guia-fabrica-05`).
+- **«Dónde se entrega» (Dylan 2026-12-29, «quiero poder registrar ubicación y entrar link de Google Maps»)**: el formulario tiene
+  «Dónde se entrega (dirección)» y «Enlace de Google Maps o coordenadas» → `orders.direccion` / `orders.gps` (los MISMOS campos que los
+  trabajos: `instalacionAlListo` ya los copia al trabajo que crea). `gpsOk` acepta enlace https (o pegado sin https: `gpsNorm` lo
+  antepone) o coordenadas «19.4512, -70.6975», con pista en vivo; al elegir una obra vinculada a un pedido se prellenan desde él. En
+  Transportes `ubicacionHTML(o)` pinta la dirección y los botones «📍 Abrir en Maps» / «🚗 Waze» en la tarjeta (compra y pedido).
 - Probado con Firestore simulado por import map (arnés `ops/_pr/*` + `_prueba-tr/fab.html`, borrados): Fabricación (guardar puestos,
   buscador, atender aviso, confirmar ruta con lamas → comprado), Transportes oficina (pestañas y conteos, chip, registrar compra → doc
   correcto, pendiente → listo, editar/cancelar, En ruta con el modal del viaje, cambio de pestaña sin duplicados) y chofer a 375 px (sin
