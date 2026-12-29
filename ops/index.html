@@ -115,9 +115,10 @@
         <a class="card-link" data-tile="puntos" href="puntos.html"><div class="emoji">⭐</div><div class="title">Puntos del equipo</div><div class="desc">Uso de la plataforma a tiempo y opinión de los clientes; reglas y encuestas</div></a>
         <a class="card-link" data-tile="academia" href="academia.html"><div class="emoji">🎓</div><div class="title">Academia</div><div class="desc">Cursos de inducción y capacitación del equipo</div></a>
         <a class="card-link" data-tile="mensajes" href="mensajes.html"><span class="tile-badge" id="badge-mensajes"></span><div class="emoji">✉️</div><div class="title">Mensajería ARTAL</div><div class="desc">Comunicados y documentos para firmar del equipo</div></a>
+        <!-- «Mis Notas» ARCHIVADA (Dylan 2026-12-28: no la usa; función reservada para Milim). La página ops/notas.html sigue existiendo; para reactivarla, quitar este comentario:
         <a class="card-link" data-tile="notas" href="notas.html"><div class="emoji">🗒️</div><div class="title">Mis Notas</div><div class="desc">Tus notas personales (privadas)</div></a>
+        -->
         <a class="card-link" data-tile="coordinador" href="coordinador.html"><span class="tile-badge" id="badge-coordinador"></span><div class="emoji">🗓️</div><div class="title">Coordinador de Obras</div><div class="desc">Una sola conversación: el informe de la mañana, lo que le pides en el día y «Hacer informe ahora»</div></a>
-        <a class="card-link" data-tile="sesiones-claude" href="sesiones-claude.html"><span class="tile-badge" id="badge-sesiones-claude"></span><div class="emoji">🧠</div><div class="title">Pendientes con Claude</div><div class="desc">Lista simple de lo que dejaste a medias en la app de Claude</div></a>
         <a class="card-link" data-tile="usuarios" href="usuarios.html"><div class="emoji">👥</div><div class="title">Usuarios y roles</div><div class="desc">Quién entra a la plataforma y con qué permisos</div></a>
     </div>
     <div id="toasts"></div>
@@ -250,7 +251,6 @@
 
     // ---------------- Centro de notificaciones ----------------
     let ordersCache = [], solicitudesCache = [], citasCache = [], instCache = [], anticiposPend = [], solMaterialCache = [];
-    let sesionesViejas = [];
     // (2026-12-25) la vía «Hilux» pasó a ser «vehículo de la empresa» (ops/vehiculos.js): la tarjeta «Para llevar» la ve quien conduce.   // sesiones de Claude abiertas con 3+ días sin actividad (solo admin las lee)   // solMaterialCache = pedidos de material abiertos
     let ultimoCotizaciones = 0, medicionesPorCotizar = 0;
     let cotEnviadasCache = [], cotEnviadasCargando = false;   // (auditoría 2026-11-12) cotizaciones enviadas al cliente, solo para el desplegable del anticipo
@@ -467,11 +467,6 @@
             N.push({ key: `vh:${id}`, tipo: 'tarea', ic: '🚗', titulo: `Para llevar · ${veh ? veh.nombre : 'vehículo de la empresa'}${c.nombre ? ' · ' + c.nombre : ''}: ` + (o.cliente || '') + (o.obra ? ' — ' + o.obra : ''), sub: o.docType === 'COMPRA_DIRECTA' ? '🛒 ' + (o.proveedor || '') : (o.totalItems || 0) + ' ítems', txt: o.docType === 'COMPRA_DIRECTA' ? (o.descripcion || '') : (o.envio && o.envio.nota) || '',
                 acciones: `<button class="n-done" onclick="vehEntregado('${id}')">✅ Entregado</button>` });
         });
-        // 3g) Trabajos con Claude a medias (sesionesClaude, 2026-11-01): una sola tarjeta cuando hay sesiones abiertas con 3+ días sin tocar.
-        if (sesionesViejas.length) {
-            N.push({ key: `sc:${sesionesViejas.map(x => x.id.slice(0, 6)).sort().join('')}`, tipo: 'tarea', ic: '🧠', titulo: `${sesionesViejas.length} trabajo${sesionesViejas.length > 1 ? 's' : ''} con Claude a medias desde hace 3+ días`, sub: sesionesViejas.slice(0, 3).map(x => x.titulo || '').join(' · '), txt: '',
-                acciones: `<a class="n-ver" href="sesiones-claude.html">Ver y decidir</a>` });
-        }
         // 4) Solicitudes web nuevas (leads del sitio).
         solicitudesCache.forEach(({ id, s }) => {
             N.push({ key: `sw:${id}`, tipo: 'tarea', ic: '📥', titulo: 'Solicitud web: ' + (s.nombre || 'sin nombre'), sub: s.tipo || '', txt: [s.telefono, s.email, s.mensaje].filter(Boolean).join(' · '),
@@ -1088,14 +1083,6 @@
         try { await marcarEntregado(db, id, o, { nombre: (auth.currentUser && auth.currentUser.displayName) || c.nombre || '' }, { via: 'vehiculo', quien: c.nombre || '', desde: 'panel' }); }
         catch (e) { alert('No se pudo: ' + (e.message || e)); }
     };
-    // Trabajos con Claude a medias: badge = abiertas con 3+ días sin actividad (la colección solo la lee admin; si falla, sin badge).
-    onSnapshot(collection(db, 'sesionesClaude'), (snap) => {
-        const lim = Date.now() - 3 * 86400000;
-        const ms = (v) => v && typeof v.toDate === 'function' ? v.toDate().getTime() : (v ? new Date(v).getTime() : NaN);   // el sync las guarda como Timestamp
-        sesionesViejas = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => (x.estado || 'abierta') === 'abierta' && ms(x.ultimaActividad) < lim);
-        setBadge('badge-sesiones-claude', sesionesViejas.length);
-        renderNotifs();
-    }, () => { });
     onSnapshot(query(collection(db, 'solicitudesWeb'), where('estado', '==', 'nueva')), (snap) => {
         setBadge('badge-solicitudes', snap.size);
         solicitudesCache = snap.docs.map(d => ({ id: d.id, s: d.data() }));

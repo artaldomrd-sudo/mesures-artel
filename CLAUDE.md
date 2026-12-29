@@ -2341,6 +2341,12 @@ sola) el cuaderno es byte a byte el de siempre. Bloque «CASAS / UNIDADES DE LA 
   `localStorage.artal_sidebar_cerrado`; al plegar se llama `adaptDrawingToContent` de cada tarjeta). Oculto en `printing-sheets` y
   `readonly-view`; no se aplica con `?orderId=`.
 
+## «Mis Notas» archivada (Dylan 2026-12-28)
+
+«Mis notas» (`ops/notas.html`, colección `notas`) no se usa en ARTAL pero es una función que Milim podrá ofrecer: el mosaico del Panel
+queda como comentario HTML en `ops/index.html` (quitar el comentario para reactivarla) y en `paginas.js` tiene `roles: []` (solo admin, por
+URL). La página, las reglas y la memoria [[artal-notas-mensajeria]] siguen intactas.
+
 ## Interfaz del cuaderno en 5 bloques (2026-12-09, maqueta validada por Dylan; capturas del Mac en modo oscuro)
 
 Rediseño de PANTALLA sin tocar datos ni plantillas: todos los ids, clases y `onclick` de antes siguen existiendo (getAppJSON,
@@ -5118,6 +5124,11 @@ Firestore/DOM simulados (`scratchpad/hilo-test.mjs`, 27 comprobaciones: sin dupl
 subida restaura, borrar propia/ajena/vieja). Sin cambios de servidor ni reglas.
 
 ### Trabajos con Claude a medias (`sesionesClaude`, 2026-11-01)
+
+**ELIMINADO (Dylan 2026-12-28: «borra pendientes con claude, no es necesario»)**: se quitaron `ops/sesiones-claude.html`, el
+mosaico y la tarjeta del Panel, la entrada de `paginas.js`, la regla `sesionesClaude` y el hook local `sesion-sync.sh`. La colección
+`sesionesClaude` queda huérfana en Firestore (borrarla cuando se quiera); la herramienta local `herramientas/sesiones-claude/` no se tocó.
+El texto de abajo queda solo como historia.
 
 Dylan: «empiezo algo en una sesión de Claude y lo dejo varios días sin retomar, no es sostenible». `herramientas/sesiones-claude/sync.js`
 (local, no versionado; sin dependencias) lee los transcripts de la app (`~/.claude/projects/*/*.jsonl`, cabeza 256 KB + cola 4–32 MB,
