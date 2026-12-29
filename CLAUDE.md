@@ -2589,6 +2589,15 @@ Transportes». Maqueta: tableros 8–10 del lienzo de la fábrica (https://claud
   ensamble/vidrio/herrajes/calidad = marcados ÷ ítems del taller); pedido abierto con las 5 etapas como fichas (`.et.cur/.done`), ruta por
   ítem (un ítem con ruta «comprado» enlaza «registrar la compra →» a Transportes), avisos, acciones. `fabOpciones` conserva «Comprado hecho»
   como ruta de un ítem del cuaderno (no crea compra: se registra en Transportes).
+- **Dos fallos del primer uso real (Dylan 2026-12-29, compra de Suplax para «Artal Dominicana — Oficina sucursal Sdgo»)**: (1) la obra
+  escrita a mano no volvía a aparecer: las obras conocidas SIN pedido solo salían con «Ver todas las obras» → ahora el grupo «Otras obras de
+  este cliente (oficina, almacén, sin pedido)» sale siempre y detrás del botón quedan solo los pedidos completados; (2) «Quién lo lleva»
+  solo decía «la oficina decide»: `iniciarVehiculos` guardaba UN solo `onChange` (el de la página) y el formulario, que se suscribía
+  después, nunca recibía la lista de `equipo` → `ops/vehiculos.js` lleva ahora una lista de suscriptores (`subs`/`avisar`) y el
+  formulario repinta el selector de envío al llegar vehículos y personas mientras nadie lo haya tocado (`envioTocado`); la suscripción
+  va al FINAL de `montarCompraForm` (el callback puede dispararse en el acto: TDZ real de `pintarEnvio`). Guías de la Academia
+  actualizadas ese día: `guia-transportes` (curso «Transportes y compras», lección 01 reescrita, lección nueva `guia-transportes-05`
+  «Compras (oficina)»), `guia-compras` (remite a Transportes) y `guia-fabrica` (curso «Fabricación…», lección nueva `guia-fabrica-05`).
 - Probado con Firestore simulado por import map (arnés `ops/_pr/*` + `_prueba-tr/fab.html`, borrados): Fabricación (guardar puestos,
   buscador, atender aviso, confirmar ruta con lamas → comprado), Transportes oficina (pestañas y conteos, chip, registrar compra → doc
   correcto, pendiente → listo, editar/cancelar, En ruta con el modal del viaje, cambio de pestaña sin duplicados) y chofer a 375 px (sin

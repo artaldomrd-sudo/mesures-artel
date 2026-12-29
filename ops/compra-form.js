@@ -94,7 +94,9 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
     if (!root) return;
     if (!document.getElementById('compra-form-css')) { const st = document.createElement('style'); st.id = 'compra-form-css'; st.textContent = FORM_CSS; document.head.appendChild(st); }
     root.innerHTML = formHTML();
-    iniciarVehiculos(db);   // vehículos de la empresa para el selector de envío (2026-12-25)
+    // Vehículos y equipo para «¿Cómo llega?» (2026-12-25). Llegan después de pintar el formulario: se repinta el selector mientras la
+    // persona no lo haya tocado (Dylan 2026-12-29: «Quién lo lleva» solo decía «la oficina decide»).
+    let envioTocado = false;   // la suscripción a vehículos va al final de montarCompraForm (su callback puede dispararse en el acto)
     const $ = id => document.getElementById(id);
     const NUEVO = '__nuevo__';
     let clientMap = new Map(), ordersCache = [], clientesCache = [];
@@ -143,14 +145,16 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
         const optPed = (o) => `<option value="order:${esc(o._id)}">${esc(o.obra || '')}${idProyectoDe(o) ? ' · ' + esc(idProyectoDe(o)) : ''} · ${esc(tipoPedido(o))} · ${esc(lblEstado(o.status))}</option>`;
         const abiertos = pedidos.filter(o => o.status !== 'completado'), cerrados = pedidos.filter(o => o.status === 'completado');
         const otras = obras.filter(o => !cubiertas.has(normObra(o)));
-        const hayHist = cerrados.length + otras.length > 0 || !completadosCargados;
+        // (Dylan 2026-12-29: escribió la obra «Oficina sucursal Sdgo» para una compra de ARTAL y después no aparecía) Las obras conocidas SIN
+        // pedido (oficina, almacén, una obra escrita a mano) salen siempre; solo los pedidos ya completados van detrás de «Ver todas».
+        const hayHist = cerrados.length > 0 || !completadosCargados;
         const btn = $('c-obra-todas');
         btn.style.display = hayHist ? 'inline-block' : 'none';
-        btn.textContent = obrasTodas ? '➖ Solo obras en curso' : (completadosCargados ? `➕ Ver todas las obras (historial: ${cerrados.length + otras.length})` : '➕ Ver todas las obras (historial)');
+        btn.textContent = obrasTodas ? '➖ Ocultar pedidos completados' : (completadosCargados ? `➕ Ver pedidos completados (${cerrados.length})` : '➕ Ver pedidos completados (historial)');
         sel.innerHTML = `<option value="">— Elige una obra —</option>`
             + (abiertos.length ? `<optgroup label="📦 Obras en curso de este cliente (vincula la compra al pedido)">${abiertos.map(optPed).join('')}</optgroup>` : '')
+            + (otras.length ? `<optgroup label="Otras obras de este cliente (oficina, almacén, sin pedido)">${otras.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</optgroup>` : '')
             + (obrasTodas && cerrados.length ? `<optgroup label="✅ Pedidos ya completados">${cerrados.map(optPed).join('')}</optgroup>` : '')
-            + (obrasTodas && otras.length ? `<optgroup label="Otras obras conocidas">${otras.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</optgroup>` : '')
             + `<option value="${NUEVO}">➕ Escribir obra nueva…</option>`;
         if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
         onObraSel();
@@ -260,7 +264,8 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
         pintarFichasEstado();
     }
     $('c-proveedor').addEventListener('input', () => onProveedorSel());
-    const pintarEnvio = (o) => { $('c-envio-box').innerHTML = selectorEnvioHTML('c-env', o || {}, ['vehiculo', 'guagua', 'externo']); };
+    const pintarEnvio = (o) => { $('c-envio-box').innerHTML = selectorEnvioHTML('c-env', o || {}, ['vehiculo', 'guagua', 'externo']); envioTocado = false; };
+    $('c-envio-box').addEventListener('change', () => { envioTocado = true; });
     function proveedorActual() { const sel = $('c-proveedor-sel').value; return sel === NUEVO ? $('c-proveedor').value.trim() : sel; }
 
     // ---- guardar ----
@@ -393,5 +398,6 @@ export function montarCompraForm({ root, db, storage, usuario, getCompra, alGuar
     Object.assign(window, { onClienteSel, onObraSel, toggleObrasTodas, toggleReparto, repSet, repQuitar, repAddFila, setEstadoCompra, setInstModo, onProveedorSel, registrarCompra, cancelarEdicion, editarCompra, cambiarEstadoCompra, eliminarCompra });
     pintarFichasEstado(); pintarInst(); pintarEnvio({}); refreshProveedores();
     $('c-status').value = 'listo_para_cargar'; pintarFichasEstado();   // lo normal: ya se compró y se puede buscar
+    iniciarVehiculos(db, () => { if (!envioTocado && document.getElementById('c-envio-box')) pintarEnvio(editandoId && getCompra ? (getCompra(editandoId) || {}) : {}); });
     return { editarCompra, cancelarEdicion, cambiarEstadoCompra, eliminarCompra, pedidoDe: (id) => pedidoDe(id), ordersConocidos: () => ordersCache };
 }

@@ -57,13 +57,18 @@ export function vehiculoPorTexto(t) {
 }
 
 // Arranque: lee la lista (en vivo) y el equipo activo. `onChange` se llama en cada cambio con la lista activa.
+// (2026-12-29) Varios módulos de la misma página pueden suscribirse (Transportes + el formulario de compra): todos reciben cada cambio,
+// no solo el primero que llamó. Antes el segundo llamador solo recibía la lista de ese instante y «Quién lo lleva» quedaba vacío.
+const subs = [];
+const avisar = () => subs.forEach(f => { try { f(vehiculos()); } catch (e) { console.error('vehiculos onChange', e); } });
 export function iniciarVehiculos(db, onChange) {
+    if (onChange) subs.push(onChange);
     if (iniciado) { if (onChange) onChange(vehiculos()); return; }
     iniciado = true;
-    onSnapshot(doc(db, 'rrhhConfig', 'vehiculos'), (s) => { lista = s.exists() && Array.isArray(s.data().lista) ? s.data().lista : null; if (onChange) onChange(vehiculos()); }, () => { lista = null; if (onChange) onChange(vehiculos()); });
+    onSnapshot(doc(db, 'rrhhConfig', 'vehiculos'), (s) => { lista = s.exists() && Array.isArray(s.data().lista) ? s.data().lista : null; avisar(); }, () => { lista = null; avisar(); });
     onSnapshot(collection(db, 'equipo'), (s) => {
         personasEq = s.docs.filter(d => d.data().activo !== false && (d.data().nombre || '').trim()).map(d => ({ email: d.id.toLowerCase(), nombre: d.data().nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-        if (onChange) onChange(vehiculos());
+        avisar();
     }, () => { });
 }
 
