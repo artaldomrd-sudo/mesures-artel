@@ -227,10 +227,13 @@ function tiposDeItem(st, ref, iid) {
   else out.push({ ...base, fam: 'otro', serie: '', nota: ({ galandaje: 'galandaje: sin fórmula de corte todavía', plegable: 'plegable E63: sin fórmula de corte todavía', cerramiento: 'vidrio de ducha: compra de vidrio y herrajes, no pasa por corte', baranda: 'baranda: perfil U y vidrios según su despiece, no pasa por corte de perfiles', cortina: 'cortina: compra, no pasa por el taller', lamas: 'security lamas: proveedor Forti', mosquitera: 'mosquitera' })[cat] || (cat + ': no pasa por corte de perfiles') });
   return out;
 }
-function tiposDeOrden(o) {
+// (Dylan 2026-12-28, al ver en el taller una compra de planchas, 3 rollers comprados y un pedido de ALUCUFEL): con `explicito` solo cuentan
+// los ítems que la oficina asignó a 'taller' en Fábrica interna («Quién fabrica cada ítem»); sin asignar = no es del taller. Los pedidos
+// a mano y el ejemplo siguen sin esa exigencia.
+function tiposDeOrden(o, explicito) {
   const aj = o && o.appJSON || {}, cs = aj.cardsState || {}, inp = aj.inputsData || {}, order = Array.isArray(aj.order) && aj.order.length ? aj.order : Object.keys(cs);
   const fab = (o && o.fabricantes) || {}; const cont = {}; const out = [];
-  order.forEach(id => { const st = cs[id]; if (!st) return; if (fab[id] && fab[id] !== 'taller') return; let ref = (inp[id] && inp[id].ref || '').trim(); const ts = tiposDeItem(st, ref, id); ts.forEach(t => { if (!t.cod) { const p = PRE[t.fam] || 'X'; cont[p] = (cont[p] || 0) + 1; t.cod = p + cont[p]; } t.ubi = (inp[id] && inp[id].ubi || '').trim(); }); out.push(...ts); });
+  order.forEach(id => { const st = cs[id]; if (!st) return; if (explicito ? fab[id] !== 'taller' : (fab[id] && fab[id] !== 'taller')) return; let ref = (inp[id] && inp[id].ref || '').trim(); const ts = tiposDeItem(st, ref, id); ts.forEach(t => { if (!t.cod) { const p = PRE[t.fam] || 'X'; cont[p] = (cont[p] || 0) + 1; t.cod = p + cont[p]; } t.ubi = (inp[id] && inp[id].ubi || '').trim(); }); out.push(...ts); });
   return out;
 }
 
@@ -321,7 +324,7 @@ function resumenPedido(p) { const hc = hojaCorte(p), d = despiecePedido(p); cons
 const ESTADO_TXT = { pendiente_fabrica: 'Pendiente en fábrica', en_fabrica: 'En fábrica', parcialmente_listo: 'Parcialmente listo', listo_para_cargar: 'Listo para cargar', completado: 'Completado' };
 function pedidoDeOrden(id, o) {
   const h = (o.appJSON && o.appJSON.header) || {};
-  return { id, idProyecto: o.idProyecto || h.idProveedor || '', obra: o.obra || h.obra || '', cliente: o.cliente || h.cliente || '', color: h.color || o.color || '', ral: '', material: o.material || h.material || '', fecha: fechaTxt(o.fecha || o.createdAt), entrega: o.fechaSalidaEstimada ? 'salida ' + o.fechaSalidaEstimada : '', status: o.status || '', estado: o.status === 'en_fabrica' || o.status === 'parcialmente_listo' ? 'en_taller' : (o.status === 'listo_para_cargar' || o.status === 'completado') ? 'listo' : 'en_cola', tipos: tiposDeOrden(o), taller: o.taller || {}, otros: Object.keys((o.appJSON || {}).cardsState || {}).filter(k => o.fabricantes && o.fabricantes[k] && o.fabricantes[k] !== 'taller').length };
+  return { id, idProyecto: o.idProyecto || h.idProveedor || '', obra: o.obra || h.obra || '', cliente: o.cliente || h.cliente || '', color: h.color || o.color || '', ral: '', material: o.material || h.material || '', fecha: fechaTxt(o.fecha || o.createdAt), entrega: o.fechaSalidaEstimada ? 'salida ' + o.fechaSalidaEstimada : '', status: o.status || '', estado: o.status === 'en_fabrica' || o.status === 'parcialmente_listo' ? 'en_taller' : (o.status === 'listo_para_cargar' || o.status === 'completado') ? 'listo' : 'en_cola', tipos: tiposDeOrden(o, true), taller: o.taller || {}, otros: Object.keys((o.appJSON || {}).cardsState || {}).filter(k => o.fabricantes && o.fabricantes[k] && o.fabricantes[k] !== 'taller').length };
 }
 function fechaTxt(v) { try { const d = v && v.toDate ? v.toDate() : (v ? new Date(v) : null); return d && !isNaN(d) ? d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; } catch (e) { return ''; } }
 function cargarLocales() { try { return JSON.parse(localStorage.getItem('artal_taller_locales') || '[]'); } catch (e) { return []; } }
@@ -387,7 +390,7 @@ if (typeof window !== 'undefined') { window.go = go; window.act = act; }
 
 // ───────────── Oficina ─────────────
 function vPedidos() {
-  let html = `<div class="fila sb"><div><h1>Pedidos de fabricación</h1><p class="ayuda">Los de Fábrica interna llegan solos con la ficha del cuaderno. Al abrir uno, el taller tiene la hoja de corte, el listado de montaje, los vidrios y los herrajes. Un pedido activo en el taller a la vez.</p></div><div class="fila"><a class="btn" href="?demo=1#pedido">Ver el ejemplo</a><a class="btn p" href="#nuevo">＋ Pedido a mano</a></div></div>`;
+  let html = `<div class="fila sb"><div><h1>Pedidos de fabricación</h1><p class="ayuda">Aquí llegan los pedidos que la oficina asignó a Fábrica ARTAL (en Fábrica interna, «Quién fabrica cada ítem»), con la ficha del cuaderno. Al abrir uno, el taller tiene la hoja de corte, el listado de montaje, los vidrios y los herrajes. Un pedido activo en el taller a la vez.</p></div><div class="fila"><a class="btn" href="?demo=1#pedido">Ver el ejemplo</a><a class="btn p" href="#nuevo">＋ Pedido a mano</a></div></div>`;
   if (!PEDIDOS.length) return html + sinPedido();
   html += `<div class="grid g2" style="margin-top:14px">`;
   const orden = { en_taller: 0, en_cola: 1, listo: 2 };
@@ -587,10 +590,11 @@ onAuthStateChanged(auth, async user => {
   usuario = { email: user.email, roles, nombre: user.displayName || user.email, admin: roles.includes('admin') }; USUARIO_ADMIN = usuario.admin;
   pintarSesion(`${usuario.nombre}`, false);
   if (aj) { aplicarAjustes(aj); render(); }
-  // Pedidos de fábrica interna que todavía no se entregaron (los completados salen del taller)
-  const q = query(collection(db, 'orders'), where('destino', '==', 'interno'), where('status', 'in', ['pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar']));
+  // Al taller entra SOLO lo que la oficina asignó a Fábrica ARTAL (algún ítem con fabricante 'taller' en Fábrica interna), sea cual sea el
+  // destino del pedido; nunca cotizaciones, compras directas ni pedidos ya entregados (Dylan 2026-12-28).
+  const q = query(collection(db, 'orders'), where('status', 'in', ['pendiente_fabrica', 'en_fabrica', 'parcialmente_listo', 'listo_para_cargar']));
   unsub = onSnapshot(q, snap => {
-    const lista = snap.docs.filter(d => !String(d.data().docType || '').startsWith('COT') && d.data().docType !== 'COMPRA_DIRECTA').map(d => pedidoDeOrden(d.id, d.data())).filter(p => p.tipos.length);
+    const lista = snap.docs.filter(d => { const o = d.data(); return !String(o.docType || '').startsWith('COT') && o.docType !== 'COMPRA_DIRECTA' && o.entregado !== true && Object.values(o.fabricantes || {}).includes('taller'); }).map(d => pedidoDeOrden(d.id, d.data())).filter(p => p.tipos.length);
     setPedidosNube(lista);
   }, e => { console.error('orders', e); pintarSesion(`${usuario.nombre} · ⚠ no se pudieron leer los pedidos (${e.code || e.message})`, false); });
 });

@@ -596,6 +596,10 @@ try {
     3: { type: 'fachada_grid', categoria: 'fachada_grid', cantidad: 1, vidrio: 'templado', espesor: '10mm', cols: [{ w: 1500, rows: [{ h: 2200, celda: 'cor2', alu: 'E100' }] }, { w: 900, rows: [{ h: 2200, celda: 'puerta', apertura: 'adentro_1' }] }, { w: 800, rows: [{ h: 1200, celda: 'pf' }, { h: 1000, celda: 'vacio' }] }], fajaArriba: { h: 400, celda: 'louvers' } } } } });
   A(tipos.map(t => t.cod).join() === 'PV1,FC·1,FC·2,FC·3', 'tipos de la orden: ' + tipos.map(t => t.cod).join());
   A(tipos[0].serie === 'E200' && tipos[0].hojas === 3 && tipos[0].n === 2 && tipos[1].serie === 'E100' && tipos[2].fam === 'pta' && tipos[3].fam === 'fijo', 'mapeo de celdas');
+  // Modo explícito (pedidos de la nube): solo los ítems asignados a 'taller' por la oficina; sin asignar no entra (2026-12-28).
+  const tx = M.tiposDeOrden({ fabricantes: { '1': 'taller', '2': 'alucufel' }, appJSON: { order: ['1', '2', '3'], cardsState: { 1: { type: 'cor2', categoria: 'corredera', ancho: 2000, alto: 1200 }, 2: { type: 'win_ob', categoria: 'ventana', ancho: 900, alto: 1200 }, 3: { type: 'win_abat', categoria: 'ventana', ancho: 900, alto: 1200 } } } }, true);
+  A(tx.length === 1 && tx[0].fam === 'cor', 'explícito: solo el ítem asignado al taller (' + tx.length + ')');
+  A(M.tiposDeOrden({ appJSON: { order: ['1'], cardsState: { 1: { type: 'cor2', categoria: 'corredera', ancho: 2000, alto: 1200 } } } }, true).length === 0, 'explícito: sin asignar no entra');
   const demo = M.pedidoDemo(), r = M.resumenPedido(demo);
   A(r.barras > 20 && r.piezas === 135 && r.largas.length === 0 && r.hc[0].barras.every(b => b.retal >= 0), 'demo: ' + r.barras + '/' + r.piezas);
   A(M.hojaCorte(demo).every(a => a.barraMm === (a.k === 'scr' ? 5900 : 6400)), 'bareta de screen en barra de 5900');
