@@ -2559,6 +2559,41 @@ punch); Mi espacio es aparte de Mi día e igual para todo empleado; un **punch**
   mosaico «Mi espacio» para el equipo en el Panel de obra. Compras directas siguen naciendo en `compras.html` (convertirlas en pedidos
   normales toca servidor: segundo paso).
 
+## Compras directas en Transportes + Fabricación v2 (Dylan 2026-12-29, maqueta validada «Construye así»)
+
+Dylan: «¿por qué ya no puedo registrar en Compras directas? … Comprado hecho no debería estar dentro de Fabricación sino en Transportes: ahí
+se gestionan los pedidos hechos y ahí mismo se verifica el transporte» + «mejora significativamente la estética y practicidad de Fabricación y
+Transportes». Maqueta: tableros 8–10 del lienzo de la fábrica (https://claude.ai/artifact/8d59zjt3Ay3d5TygG9jsXV).
+- **`ops/compra-form.js`** (nuevo): el formulario de compra directa sacado ENTERO de `compras.html` como módulo. `montarCompraForm({ root, db,
+  storage, usuario, getCompra, alGuardar })` pinta el formulario (mismos ids `c-*` y mismos campos en `orders`: `docType COMPRA_DIRECTA`,
+  `status`, `envio`, `instalacion/sinInstalacion/trabajoId`, `pedidoVinculado*`, `repartos`, `compraPdfs`…) y deja en `window` las
+  funciones de los `onclick` (`onClienteSel`, `registrarCompra`, `editarCompra`, `cambiarEstadoCompra(id, nuevo, alCancelar)`,
+  `eliminarCompra`…). Exporta `compraArchivosDe`, `lblEstado`, `PROVEEDORES_SEED`, `FORM_CSS`. **Estado por defecto = «📦 Ya se puede buscar»
+  (listo_para_cargar)**; «⏳ El proveedor avisa» = pendiente_proveedor. Layout en rejilla de 3 columnas con chips para «¿Qué es esta compra?»
+  y «¿Cómo llega?». `compras.html` queda como acceso directo (aviso arriba + el mismo módulo + su lista con filtros).
+- **`ops/chofer.html` (Transportes)**: pestañas píldora con conteo `🛒 Compras · N` (SOLO oficina: admin o quien entra sin rol de obra,
+  `esOficina`) · `📍 Para buscar · N` (pestaña propia: compras + material del equipo por PARADA, antes era una sección de En espera) ·
+  `En espera · N` (solo pedidos de fábrica) · `🚚 En ruta · N` · `✓ Entregado`. `#veh-chip`: «🚗 Hilux · te toca a ti · N pedidos con tu
+  vehículo» (`vehiculoDeEmail`). Pestaña Compras = `#compras-panel` con el formulario (`montarCompraForm`) y `renderCompras()`: por recoger
+  agrupadas por parada (`paradasParaBuscar`, botón «En ruta con las N»), esperando al proveedor (`compraPendienteHTML` con «📦 Ya se puede
+  buscar»), en ruta y entregadas en los últimos 30 días («ver todas»), buscador `#compras-busq`; cada compra usa la MISMA tarjeta del chofer
+  (`orderCardHTML`: En ruta / Entregado / recepción con firma) + `compraEditHTML` (adjuntos, ✏ Editar, 🗑 Eliminar, select de estado).
+  `#compras` en la URL abre la pestaña (Fabricación enlaza así). **Trampa**: una compra puede pintarse en `#orders-list` y en `#compras-list`
+  con los mismos ids `recepcion-/firma-` → `setTab` vacía la lista que no se ve. Tarjeta: `En ruta` amarillo + `Entregado` verde de
+  contorno a media anchura cada uno, «No está listo» en su fila. `hayFormularioAbierto` mira las dos listas. El botón provisional
+  «Registrar una compra directa» (c5ea193) se quitó.
+- **`ops/fabricacion.html` v2**: el snapshot EXCLUYE `COMPRA_DIRECTA`; `clase()` = taller | externa | sinruta (sin «comprado»); barra de botones
+  (Paredes, Punch, Códigos, Ajustes, «Compras → Transportes», ALUCUFEL); «Hoy en el taller» en UNA línea (corte / mesa con el punch, pedido
+  activo) con «Cambiar» que despliega los selects (`editDia`); 4 KPIs; alertas con borde de color y botón; lista como tabla con pestañas con
+  conteo + buscador (`busq`) y barra de avance de 5 etapas (`avanceTaller(o).frac`: corte = media si hay barras, llena si hay ensamble;
+  ensamble/vidrio/herrajes/calidad = marcados ÷ ítems del taller); pedido abierto con las 5 etapas como fichas (`.et.cur/.done`), ruta por
+  ítem (un ítem con ruta «comprado» enlaza «registrar la compra →» a Transportes), avisos, acciones. `fabOpciones` conserva «Comprado hecho»
+  como ruta de un ítem del cuaderno (no crea compra: se registra en Transportes).
+- Probado con Firestore simulado por import map (arnés `ops/_pr/*` + `_prueba-tr/fab.html`, borrados): Fabricación (guardar puestos,
+  buscador, atender aviso, confirmar ruta con lamas → comprado), Transportes oficina (pestañas y conteos, chip, registrar compra → doc
+  correcto, pendiente → listo, editar/cancelar, En ruta con el modal del viaje, cambio de pestaña sin duplicados) y chofer a 375 px (sin
+  Compras, Para buscar por parada, dos botones). Las páginas reales exigen sesión: las verá Dylan.
+
 ## Perfilería y accesorios — resumen para cotizar al proveedor (2026-11-01, primer paso de la fábrica propia)
 
 Dylan: la fábrica interna propia arranca a inicios de 2027 y ALUCUFEL pasa a secundario; el módulo de producción (barras,

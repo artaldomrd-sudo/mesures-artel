@@ -101,12 +101,16 @@
 <main>
     <div id="aviso-ruta" style="display:none;"></div>
     <div id="veh-admin-box"></div><!-- ⚙️ Vehículos de la empresa (solo admin, 2026-12-25) -->
-    <div id="compra-btn-box" style="display:none;margin:0 0 12px;"><a href="compras.html" style="display:inline-block;background:linear-gradient(180deg,#ffd634,var(--amarillo));color:var(--azul-noche);border-radius:10px;padding:11px 18px;font-weight:bold;text-decoration:none;">🛒 Registrar una compra directa</a></div><!-- oficina (2026-12-29): el registro de compras vive aquí, no en Fabricación -->
-    <div class="tabs">
-        <button class="tab-btn active" id="tab-espera" onclick="setTab('espera')">En espera</button>
-        <button class="tab-btn" id="tab-ruta" onclick="setTab('ruta')">En ruta</button>
-        <button class="tab-btn" id="tab-entregado" onclick="setTab('entregado')">Entregado</button>
+    <!-- (Dylan 2026-12-29, maqueta validada) Transportes = compras hechas (oficina), lo que hay que buscar y lo que llega a la obra. -->
+    <div id="veh-chip" class="veh-chip" style="display:none;"></div>
+    <div class="tabs pills" id="tabs-tr">
+        <button class="tab-btn" id="tab-compras" onclick="setTab('compras')" style="display:none;">🛒 Compras</button>
+        <button class="tab-btn active" id="tab-buscar" onclick="setTab('buscar')">📍 Para buscar</button>
+        <button class="tab-btn" id="tab-espera" onclick="setTab('espera')">En espera</button>
+        <button class="tab-btn" id="tab-ruta" onclick="setTab('ruta')">🚚 En ruta</button>
+        <button class="tab-btn" id="tab-entregado" onclick="setTab('entregado')">✓ Entregado</button>
     </div>
+    <div id="compras-panel" style="display:none;"><div id="compra-form"></div><div class="tr-h2">Compras registradas <input id="compras-busq" placeholder="🔎 proveedor, obra, qué" oninput="renderCompras()"></div><div id="compras-list"><p class="empty">Cargando…</p></div></div>
     <!-- Solo en "Entregado": filtro por período (últimas entregas primero) -->
     <div id="entregado-filtros" style="display:none;margin:0 0 12px;">
         <div class="per-tabs">
@@ -145,6 +149,30 @@
     </div>
 </div>
 <style>
+    /* Rediseño 2026-12-29: pestañas píldora con conteo, chip del vehículo de quien mira, tarjeta con UN botón amarillo (En ruta) y
+       uno verde de contorno (Entregado), pestaña Compras (oficina) con el formulario corto arriba y la lista por estado debajo. */
+    .tabs.pills { display: flex; gap: 6px; flex-wrap: wrap; border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; width: auto; overflow: visible; margin-bottom: 12px; }
+    .tabs.pills .tab-btn { border: 1.5px solid #d9dee5 !important; background: #fff; color: #3d4b5a; border-radius: 999px; padding: 9px 14px; font-size: 13.5px; min-height: 42px; }
+    .tabs.pills .tab-btn.active { background: var(--artal-blue); color: #fff; border-color: var(--artal-blue) !important; }
+    .tabs.pills .tab-btn b { font-weight: 800; opacity: .85; margin-left: 3px; }
+    .veh-chip { display: inline-flex; align-items: center; gap: 8px; background: #164a73; color: #fff; border-radius: 12px; padding: 9px 14px; font-weight: bold; font-size: 13.5px; margin: 0 0 12px; }
+    .veh-chip small { font-weight: normal; color: #bcd0e2; }
+    .order-card { border-radius: 16px; }
+    .order-card > .actions .btn-enruta, .order-card > .actions .btn-listo { flex: 1 1 40%; min-width: 0; min-height: 48px; border-radius: 14px; font-size: 15px; }   /* «No está listo» (btn-deshacer) baja a su propia fila, como en shared.css */
+    .order-card > .actions .btn-listo { background: #fff; color: #1e8449; border: 2px solid #1e8449; box-shadow: none; }
+    .order-card > .actions .btn-listo:disabled { background: #e6eaef; color: #8a93a0; border-color: #e6eaef; }
+    .tr-h2 { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-family: 'Archivo','Inter',sans-serif; font-weight: 800; font-size: 18px; color: var(--artal-blue); margin: 4px 0 10px; }
+    .tr-h2 input { padding: 8px 10px; border: 1.5px solid #d9dee5; border-radius: 9px; font-family: 'Arimo'; font-size: 13px; width: 240px; max-width: 100%; }
+    .sec-cmp { font-size: 14px; font-weight: bold; color: #a0521c; background: #fff4e5; border-radius: 10px; padding: 9px 12px; margin: 14px 0 6px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .sec-cmp.az { background: #eaf3fb; color: #174f8c; } .sec-cmp.ve { background: #eef7f1; color: #1e7d4f; } .sec-cmp.gr { background: #eef1f4; color: #556; }
+    .sec-cmp small { font-weight: normal; font-size: 12.5px; opacity: .85; }
+    .cmp-edit { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: center; margin-top: 6px; font-size: 13px; }
+    .cmp-edit button, .cmp-edit a { background: none; border: 0; color: var(--artal-blue); font-weight: bold; font-family: 'Arimo'; font-size: 13px; cursor: pointer; padding: 6px 0; text-decoration: none; }
+    .cmp-edit button.rojo { color: #c0392b; }
+    .cmp-edit select { padding: 6px 8px; border: 1.5px solid #d9dee5; border-radius: 8px; font-family: 'Arimo'; font-size: 13px; }
+    .cmp-row { background: #fff; border: 1px solid #e3e8ee; border-left: 5px solid #e0a830; border-radius: 12px; padding: 10px 14px; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .cmp-row .q { font-weight: bold; font-size: 15px; } .cmp-row .s { font-size: 12.5px; color: #556; margin-top: 2px; }
+    .cmp-row button.ok { background: var(--artal-blue); color: #fff; border: 0; border-radius: 9px; padding: 9px 12px; font-weight: bold; font-family: 'Arimo'; font-size: 13px; cursor: pointer; min-height: 40px; }
     .per-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .per-btn { border: 1.5px solid #d7dee6; background: #fff; color: var(--artal-blue); border-radius: 999px; padding: 8px 14px; font-weight: bold; font-size: 13px; cursor: pointer; font-family: 'Arimo'; min-height: 38px; }
     .per-btn.active { background: var(--artal-blue); color: #fff; border-color: var(--artal-blue); }
@@ -172,6 +200,8 @@
     import { fabDe, fabMeta, fabsDe, fabInstala, itemsDe, listasFabrica, listasParaRecoger, nadaMarcadoEnFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
     import { borrarConRegistro } from './papelera.js';
     import { viaDe, envioTxt, VIAS, marcarEntregado, envioVehiculo, envioConductor } from './envios.js';
+    import { storage } from './firebase-config.js';
+    import { montarCompraForm, compraArchivosDe, lblEstado } from './compra-form.js';   // Compras dentro de Transportes (Dylan 2026-12-29)
     import { iniciarVehiculos, vehiculos, vehiculoDeEmail, montarVehiculosAdmin } from './vehiculos.js';   // vehículos de la empresa (2026-12-25)
     import { etiquetaPedido, ESTADO_PEDIDO } from './estados.js';   // nombres únicos de los estados (auditoría 2026-11-12)
     import { openOrderPreview } from './order-preview.js';
@@ -182,8 +212,27 @@
     // Nº de proyecto PRY-AAAA-NNN junto al cliente (2026-11-03). Una compra directa sin número propio no muestra nada.
     const pryO = (o) => pryChipHTML(idProyectoDe(o), { ocultarSin: o.docType === 'COMPRA_DIRECTA' });
     wireBackButton(usuario.roles);
-    { const rT = usuario.roles || []; if (rT.includes('admin') || !rT.some(r => ['chofer', 'instalador', 'ayudante'].includes(r))) document.getElementById('compra-btn-box').style.display = ''; }   // oficina: registra compras desde aquí
+    // Oficina = admin o quien entra por permiso de página sin rol de obra: ve la pestaña «🛒 Compras» (registrar + seguir). El chofer, no.
+    const esOficina = (() => { const rT = usuario.roles || []; return rT.includes('admin') || !rT.some(r => ['chofer', 'instalador', 'ayudante'].includes(r)); })();
     if ((usuario.roles || []).includes('admin')) montarVehiculosAdmin({ db, contenedorId: 'veh-admin-box', usuario });   // la lista de vehículos y responsables se edita aquí
+    let comprasCache = {}, comprasDocs = [], compraForm = null;
+    if (esOficina) {
+        document.getElementById('tab-compras').style.display = '';
+        compraForm = montarCompraForm({ root: document.getElementById('compra-form'), db, storage, usuario, getCompra: (id) => comprasCache[id], alGuardar: (id, datos, edicion) => { setTab('compras'); } });
+        onSnapshot(query(collection(db, 'orders'), where('docType', '==', 'COMPRA_DIRECTA')), (snap) => {
+            comprasCache = {}; snap.docs.forEach(d => { comprasCache[d.id] = d.data(); });
+            comprasDocs = snap.docs.slice().sort((a, b) => { const fa = a.data().fechaCompra, fb = b.data().fechaCompra; return (fb && fb.toMillis ? fb.toMillis() : 0) - (fa && fa.toMillis ? fa.toMillis() : 0); });
+            renderCompras();
+        }, (err) => { document.getElementById('compras-list').innerHTML = '<p class="empty">Error cargando compras: ' + esc(err.message) + '</p>'; });
+        if (location.hash === '#compras') setTimeout(() => setTab('compras'), 0);
+    }
+    // Chip del vehículo del que esta persona es responsable (ops/vehiculos.js); se repinta cuando llega la lista.
+    function pintarVehChip() {
+        const box = document.getElementById('veh-chip'); const v = vehiculoDeEmail(usuario.email);
+        if (!v) { box.style.display = 'none'; return; }
+        const mios = allDocs.filter(d => { const o = d.data(); return !o.entregado && viaDe(o) === 'vehiculo' && envioConductor(o).email === String(usuario.email || '').toLowerCase(); }).length;
+        box.style.display = ''; box.innerHTML = `🚗 ${esc(v.nombre)} · te toca a ti <small>· ${mios ? mios + ' pedido' + (mios > 1 ? 's' : '') + ' con tu vehículo' : 'nada asignado a tu vehículo ahora'}</small>`;
+    }
     document.getElementById('user-name').textContent = usuario.nombre;
     document.getElementById('signout-btn').onclick = () => signOut(auth);
     document.getElementById('notif-btn').onclick = () => enableNotifications(document.getElementById('notif-btn'));
@@ -372,16 +421,19 @@
     }
 
     let signaturePads = {};
-    let currentTab = 'espera';
+    let currentTab = 'buscar';
     let allDocs = [];
     let matChofer = [];   // solicitudesMaterial en «chofer» (lo busca el chofer)
 
     window.setTab = function (tab) {
         currentTab = tab;
-        document.getElementById('tab-espera').classList.toggle('active', tab === 'espera');
-        document.getElementById('tab-ruta').classList.toggle('active', tab === 'ruta');
-        document.getElementById('tab-entregado').classList.toggle('active', tab === 'entregado');
+        ['compras', 'buscar', 'espera', 'ruta', 'entregado'].forEach(t => document.getElementById('tab-' + t).classList.toggle('active', tab === t));
         document.getElementById('entregado-filtros').style.display = tab === 'entregado' ? '' : 'none';
+        document.getElementById('compras-panel').style.display = tab === 'compras' ? '' : 'none';
+        document.getElementById('orders-list').style.display = tab === 'compras' ? 'none' : '';
+        // Una misma compra puede pintarse en las dos listas (ids recepcion-/firma- repetidos): solo vive la de la pestaña abierta.
+        if (tab === 'compras') { document.getElementById('orders-list').innerHTML = ''; history.replaceState(null, '', '#compras'); renderCompras(); }
+        else { document.getElementById('compras-list').innerHTML = ''; if (location.hash === '#compras') history.replaceState(null, '', location.pathname); }
         render(allDocs);
     };
 
@@ -439,8 +491,8 @@
     let renderDiferido = null;
     function hayFormularioAbierto() {
         const list = document.getElementById('orders-list'); if (!list) return false;
-        if ([...list.querySelectorAll('.recepcion-form')].some(f => f.style.display === 'block')) return true;
-        const a = document.activeElement; return !!(a && list.contains(a) && /^(INPUT|TEXTAREA|SELECT|CANVAS)$/.test(a.tagName));
+        if ([...document.querySelectorAll('#orders-list .recepcion-form, #compras-list .recepcion-form')].some(f => f.style.display === 'block')) return true;
+        const a = document.activeElement; return !!(a && (list.contains(a) || document.getElementById('compras-list').contains(a)) && /^(INPUT|TEXTAREA|SELECT|CANVAS)$/.test(a.tagName));
     }
     function renderSiPendiente() { if (renderDiferido) { const d = renderDiferido; renderDiferido = null; render(d); } }
     function render(docs) {
@@ -459,11 +511,16 @@
         // pedidos, así uno puede cubrir al otro si falta.
         // Pestaña de cada pedido (chofer-pendientes.js): un pedido entregado con «resto por recoger» vuelve a En espera / En ruta.
         const tabDe = (d) => pestanaDe(d.data());
-        const cuenta = { espera: 0, ruta: 0, entregado: 0 }; docs.forEach(d => { const t = tabDe(d); if (t) cuenta[t]++; });
-        cuenta.espera += matChofer.length;   // el material del equipo también es algo que buscar
-        document.getElementById('tab-espera').textContent = `En espera (${cuenta.espera})`;
-        document.getElementById('tab-ruta').textContent = `En ruta (${cuenta.ruta})`;
-        let filtrados = docs.filter(d => tabDe(d) === currentTab);
+        const esCompraD = d => d.data().docType === 'COMPRA_DIRECTA';
+        const cuenta = { buscar: matChofer.length, espera: 0, ruta: 0, entregado: 0 };
+        docs.forEach(d => { const t = tabDe(d); if (t === 'espera') { if (esCompraD(d)) cuenta.buscar++; else cuenta.espera++; } else if (t) cuenta[t]++; });
+        document.getElementById('tab-buscar').innerHTML = `📍 Para buscar <b>· ${cuenta.buscar}</b>`;
+        document.getElementById('tab-espera').innerHTML = `En espera <b>· ${cuenta.espera}</b>`;
+        document.getElementById('tab-ruta').innerHTML = `🚚 En ruta <b>· ${cuenta.ruta}</b>`;
+        if (esOficina) document.getElementById('tab-compras').innerHTML = `🛒 Compras <b>· ${comprasDocs.filter(d => d.data().entregado !== true && d.data().status !== 'completado').length}</b>`;
+        pintarVehChip();
+        if (currentTab === 'compras') { renderCompras(); return; }
+        let filtrados = docs.filter(d => tabDe(d) === (currentTab === 'buscar' ? 'espera' : currentTab));
         signaturePads = {};
         if (currentTab === 'entregado') {
             const desde = inicioPeriodo(periodo);
@@ -482,10 +539,27 @@
             list.innerHTML = html;
             return;
         }
-        if (!filtrados.length && !(currentTab === 'espera' && matChofer.length)) {
+        if (currentTab === 'buscar') {
+            // Pestaña propia (2026-12-29): lo que hay que BUSCAR agrupado por PARADA (proveedor): compras directas + pedidos de material.
+            const compras = filtrados.filter(esCompraD);
+            const paradas = paradasParaBuscar(compras.map(d => ({ id: d.id, ...d.data(), _doc: d })), matChofer);
+            const nCosas = compras.length + matChofer.length;
+            if (!nCosas) { list.innerHTML = '<p class="empty">Nada que buscar ahora mismo.' + (esOficina ? ' Las compras se registran en «🛒 Compras».' : '') + '</p>'; return; }
+            list.innerHTML = `<div class="dia-sep" style="font-size:14px;">${paradas.length} parada${paradas.length > 1 ? 's' : ''} · ${nCosas} cosa${nCosas > 1 ? 's' : ''}</div>` + paradas.map(pa => {
+                const enEspera = pa.compras.filter(o => o.enRuta !== true);
+                const quienes = [...new Set([...pa.compras.map(o => o.cliente || 'Sin cliente'), ...pa.material.map(s => (s.pedidoPor && s.pedidoPor.nombre) || 'equipo')])].join(', ');
+                const det = [pa.compras.length ? `${pa.compras.length} compra${pa.compras.length > 1 ? 's' : ''}` : '', pa.material.length ? `${pa.material.length} de material del equipo` : ''].filter(Boolean).join(' · ');
+                return `<div class="parada"><div class="pa-t">📍 ${esc(pa.nombre)}<small>${det} · para: ${esc(quienes)}</small></div>${enEspera.length > 1 ? `<button onclick="marcarEnRuta('${enEspera[0].id}', ${JSON.stringify(enEspera.slice(1).map(o => o.id)).replace(/"/g, '&quot;')})">🚚 En ruta con las ${enEspera.length}</button>` : ''}</div>`
+                    + pa.compras.map(o => orderCardHTML(o.id, o._doc.data())).join('') + pa.material.map(s => materialCardHTML(s)).join('');
+            }).join('');
+            compras.forEach(d => { const canvas = document.getElementById('firma-' + d.id); if (canvas) signaturePads[d.id] = setupSignaturePad(canvas); });
+            return;
+        }
+        if (currentTab === 'espera') filtrados = filtrados.filter(d => !esCompraD(d));   // las compras van en «Para buscar»
+        if (!filtrados.length) {
             list.innerHTML = currentTab === 'entregado' ? '<p class="empty">No hay pedidos entregados todavía.</p>'
                 : currentTab === 'ruta' ? '<p class="empty">No hay pedidos en ruta ahora mismo.</p>'
-                : '<p class="empty">No hay pedidos en espera.</p>';
+                : '<p class="empty">No hay pedidos de fábrica en espera.</p>';
             return;
         }
         if (currentTab === 'espera') {
@@ -493,24 +567,12 @@
             // después el resto de pedidos ya entregados en parte, después los pedidos listos; lo que fábrica interna aún no marcó listo
             // va plegado, sin botones grandes, solo si la oficina lo pide.
             const sec = (titulo, arr) => arr.length ? `<div class="dia-sep" style="font-size:14px;">${titulo} (${arr.length})</div>` + arr.map(d => orderCardHTML(d.id, d.data())).join('') : '';
-            const compras = filtrados.filter(d => d.data().docType === 'COMPRA_DIRECTA');
             const restos = filtrados.filter(d => d.data().docType !== 'COMPRA_DIRECTA' && d.data().entregado === true);
             const sinListo = (d) => ['pendiente_fabrica', 'en_fabrica'].includes(d.data().status);
             const pedidos = filtrados.filter(d => d.data().docType !== 'COMPRA_DIRECTA' && d.data().entregado !== true && !sinListo(d));
             const internos = filtrados.filter(d => d.data().docType !== 'COMPRA_DIRECTA' && d.data().entregado !== true && sinListo(d));
-            // Paradas (sitios): compras directas + pedidos de material del equipo en la MISMA parada (chofer-pendientes.js, 2026-11-28).
-            const paradas = paradasParaBuscar(compras.map(d => ({ id: d.id, ...d.data(), _doc: d })), matChofer);
-            const nCosas = compras.length + matChofer.length;
-            const comprasHtml = nCosas ? `<div class="dia-sep" style="font-size:14px;">🛒 Para buscar · ${paradas.length} parada${paradas.length > 1 ? 's' : ''} · ${nCosas} cosa${nCosas > 1 ? 's' : ''}</div>`
-                + paradas.map(pa => {
-                    const enEspera = pa.compras.filter(o => o.enRuta !== true);
-                    const quienes = [...new Set([...pa.compras.map(o => o.cliente || 'Sin cliente'), ...pa.material.map(s => (s.pedidoPor && s.pedidoPor.nombre) || 'equipo')])].join(', ');
-                    const det = [pa.compras.length ? `${pa.compras.length} compra${pa.compras.length > 1 ? 's' : ''} directa${pa.compras.length > 1 ? 's' : ''}` : '', pa.material.length ? `${pa.material.length} de material del equipo` : ''].filter(Boolean).join(' · ');
-                    return `<div class="parada"><div class="pa-t">📍 ${esc(pa.nombre)}<small>${det} · para: ${esc(quienes)}</small></div>${enEspera.length > 1 ? `<button onclick="marcarEnRuta('${enEspera[0].id}', ${JSON.stringify(enEspera.slice(1).map(o => o.id)).replace(/"/g, '&quot;')})">🚚 En ruta con las ${enEspera.length} compras</button>` : ''}</div>`
-                        + pa.compras.map(o => orderCardHTML(o.id, o._doc.data())).join('') + pa.material.map(s => materialCardHTML(s)).join('');
-                }).join('') : '';
             const internosHtml = internos.length ? `<details class="mas fab-int"><summary>🏭 Todavía en fábrica interna (${internos.length}) · no hay nada que buscar, salvo que la oficina te lo pida</summary>${internos.map(d => fabricaInternaRowHTML(d.id, d.data())).join('')}</details>` : '';
-            list.innerHTML = comprasHtml + sec('📦 Resto por recoger en fábrica', restos) + sec('🚚 Pedidos listos para cargar', pedidos) + internosHtml;
+            list.innerHTML = sec('📦 Resto por recoger en fábrica', restos) + sec('🚚 Pedidos listos para cargar', pedidos) + internosHtml;
         } else list.innerHTML = filtrados.map(d => orderCardHTML(d.id, d.data())).join('');
         if (currentTab !== 'entregado') {
             filtrados.forEach(d => {
@@ -556,7 +618,45 @@
     // (2026-12-25) Los vehículos y sus costos salen de rrhhConfig/vehiculos (ops/vehiculos.js, editable arriba en ⚙️ Vehículos); el
     // Calculador de obra lee la misma lista. Sin lista guardada: respaldo con los tres de siempre.
     let CALC_VEHICULOS = vehiculos();
-    iniciarVehiculos(db, (l) => { CALC_VEHICULOS = l; });
+    iniciarVehiculos(db, (l) => { CALC_VEHICULOS = l; pintarVehChip(); });
+
+    // ── Pestaña «🛒 Compras» (solo oficina, 2026-12-29): el formulario arriba (compra-form.js) y debajo cada compra con su estado real de
+    // transporte: por recoger agrupadas por PARADA (mismos botones que usa el chofer: En ruta / Entregado), esperando al proveedor, en ruta y
+    // entregadas. Editar / eliminar / cambiar estado vienen del módulo.
+    const msDeC = v => v && v.toMillis ? v.toMillis() : (typeof v === 'string' ? Date.parse(v) || 0 : 0);
+    let comprasTodas = false;
+    window.verTodasCompras = () => { comprasTodas = true; renderCompras(); };
+    function compraEditHTML(id, o) {
+        const arch = compraArchivosDe(o);
+        return `<div class="cmp-edit">${arch.map((a, i) => `<a href="${esc(a.url)}" target="_blank">📎 ${esc(a.nombre || (a.tipo === 'pdf' ? 'orden de compra' : 'foto'))}</a>`).join('')}<button onclick="editarCompra('${id}')">✏ Editar</button><button class="rojo" onclick="eliminarCompra('${id}')">🗑 Eliminar</button><select onchange="cambiarEstadoCompra('${id}', this.value, renderCompras)" title="Cambiar estado a mano">${['pendiente_proveedor', 'listo_para_cargar', 'completado'].map(st => `<option value="${st}" ${st === o.status ? 'selected' : ''}>${esc(lblEstado(st))}</option>`).join('')}</select><span style="color:#999;font-size:12px">${o.creadoPorNombre ? 'registró ' + esc(o.creadoPorNombre) : ''}${o.fechaCompra ? ' · ' + esc(new Date(msDeC(o.fechaCompra)).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' })) : ''}</span></div>`;
+    }
+    function compraPendienteHTML(id, o) {
+        return `<div class="cmp-row"><div><div class="q">${esc(o.descripcion || 'Compra directa')}</div><div class="s">${esc(o.proveedor || 'proveedor sin indicar')} · para ${esc(o.cliente || '')}${o.obra ? ' — ' + esc(o.obra) : ''}${pryO(o)} · ${esc(o.totalItems) || 0} artículo(s)${o.destino === 'alucufel' ? ' · 🏗️ la manda ALUCUFEL' : ''}</div>${compraEditHTML(id, o)}</div>${o.destino === 'alucufel' ? '' : `<button class="ok" onclick="cambiarEstadoCompra('${id}','listo_para_cargar')">📦 Ya se puede buscar</button>`}</div>`;
+    }
+    function renderCompras() {
+        const list = document.getElementById('compras-list'); if (!list || !esOficina) return;
+        if (hayFormularioAbierto()) return;
+        const q = String((document.getElementById('compras-busq') || {}).value || '').trim().toLowerCase();
+        const pasa = o => !q || [o.proveedor, o.cliente, o.obra, o.descripcion].some(x => String(x || '').toLowerCase().includes(q));
+        const todas = comprasDocs.map(d => ({ id: d.id, o: d.data() })).filter(x => pasa(x.o));
+        if (!todas.length) { list.innerHTML = '<p class="empty">' + (comprasDocs.length ? 'Ninguna compra coincide con la búsqueda.' : 'No hay compras registradas todavía.') + '</p>'; return; }
+        const pend = todas.filter(x => x.o.status === 'pendiente_proveedor' && x.o.entregado !== true);
+        const porRec = todas.filter(x => x.o.status === 'listo_para_cargar' && x.o.entregado !== true && x.o.enRuta !== true);
+        const enRuta = todas.filter(x => x.o.entregado !== true && x.o.enRuta === true);
+        const entr = todas.filter(x => x.o.entregado === true || x.o.status === 'completado').sort((a, b) => fechaEntregaMs(b.o) - fechaEntregaMs(a.o));
+        const hace30 = Date.now() - 30 * 86400000;
+        const entrVis = comprasTodas || q ? entr : entr.filter(x => fechaEntregaMs(x.o) >= hace30);
+        const card = x => orderCardHTML(x.id, x.o) + compraEditHTML(x.id, x.o);
+        const paradas = paradasParaBuscar(porRec.map(x => ({ id: x.id, ...x.o })), []);
+        let html = '';
+        paradas.forEach(pa => { const enEspera = pa.compras.filter(o => o.enRuta !== true); html += `<div class="sec-cmp">📍 Por recoger · ${esc(pa.nombre)}<small>${pa.compras.length} compra${pa.compras.length > 1 ? 's' : ''}${pa.compras.length > 1 ? ' · misma parada' : ''}</small>${enEspera.length > 1 ? `<button class="ok" style="background:var(--artal-blue);color:#fff;border:0;border-radius:9px;padding:8px 12px;font-weight:bold;font-family:'Arimo';font-size:13px;cursor:pointer" onclick="marcarEnRuta('${enEspera[0].id}', ${JSON.stringify(enEspera.slice(1).map(o => o.id)).replace(/"/g, '&quot;')})">🚚 En ruta con las ${enEspera.length}</button>` : ''}</div>` + pa.compras.map(o => card({ id: o.id, o: comprasCache[o.id] || o })).join(''); });
+        if (pend.length) html += `<div class="sec-cmp gr">⏳ Esperando al proveedor<small>${pend.length} compra${pend.length > 1 ? 's' : ''} · el chofer todavía no las ve</small></div>` + pend.map(x => compraPendienteHTML(x.id, x.o)).join('');
+        if (enRuta.length) html += `<div class="sec-cmp az">🚚 En ruta<small>${enRuta.length} compra${enRuta.length > 1 ? 's' : ''}</small></div>` + enRuta.map(card).join('');
+        html += `<div class="sec-cmp ve">✓ Entregadas${comprasTodas || q ? '' : ' en los últimos 30 días'}<small>${entrVis.length} de ${entr.length}${!comprasTodas && !q && entr.length > entrVis.length ? ` · <a href="#" onclick="verTodasCompras();return false" style="color:#1e7d4f;font-weight:bold">ver todas</a>` : ''}</small></div>` + (entrVis.length ? entrVis.map(card).join('') : '<p class="empty" style="padding:14px">Ninguna entregada en este periodo.</p>');
+        list.innerHTML = html;
+        [...porRec, ...enRuta].forEach(x => { const canvas = document.getElementById('firma-' + x.id); if (canvas) signaturePads[x.id] = setupSignaturePad(canvas); });
+    }
+    window.renderCompras = renderCompras;
     const CALC_RUTAS = [
         { id: 'local-terrenas', nombre: 'Local — Las Terrenas y alrededores', km: 8, peaje: 0 },
         { id: 'terrenas-samana', nombre: 'Las Terrenas ↔ Samaná / Las Galeras', km: 45, peaje: 0 },

@@ -29,7 +29,7 @@ export const GRUPOS = [
 export const PAGINAS = [
     { id: "index.html", titulo: "Panel de Control", grupo: "panel", roles: [], desc: "Inicio del panel: mosaicos a cada módulo, badges con lo pendiente y centro de notificaciones (comentarios, problemas, solicitudes, recordatorios)." },
     { id: "calendario.html", titulo: "Calendario", grupo: "operaciones", roles: [], desc: "Calendario de gerencia: citas y recordatorios por persona (Anny, Dylan, Sara Inés), con etapas, recurrencia y push; pestaña «Programa de instalación» con la semana del equipo de obra." },
-    { id: "compras.html", titulo: "Compra Directa", grupo: "operaciones", roles: [], desc: "Compra Directa: artículos que se compran hechos a un proveedor y van directo a transporte/instalación con su orden de compra en PDF." },
+    { id: "compras.html", titulo: "Compra Directa", grupo: "operaciones", roles: [], desc: "Compra Directa: artículos que se compran hechos a un proveedor. Desde 2026-12-29 se registran y se siguen en Transportes › Compras (mismo formulario); esta página queda como acceso directo." },
     { id: "etiquetas.html", titulo: "Etiquetas de fábrica", grupo: "operaciones", roles: ["fabrica"], desc: "Impresión de etiquetas de fábrica por pedido/ítem para marcar las piezas." },
     // (2026-12-15) `taller.html` (Taller · cortes y etapas) vive en la RAÍZ como el cuaderno: no entra en este catálogo (idDeHref solo
     // reconoce rutas bajo /ops/); su acceso lo decide la propia página: rol `taller`, o la lista «Quién entra» de calculadores/taller (admin
