@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Fábrica ARTAL · llegada y salida</title>
+<style>
+/* Punch de llegada y salida del taller (Dylan 2026-12-29: «un iPad de los antiguos, sería su única función»). Página APARTE y
+   ligera: sin librerías de interfaz, sin sintaxis nueva (nada de ?. ni ??), botones grandes para tocar. Escribe en tallerRegistro
+   (tipo 'llegada' / 'salida_dia'), el mismo registro que usan las paredes, Mi día de fábrica y Fabricación. */
+*{box-sizing:border-box} html,body{height:100%;margin:0}
+body{font-family:Arimo,Helvetica,Arial,sans-serif;background:#0A3D62;color:#fff;display:flex;flex-direction:column;-webkit-user-select:none;user-select:none}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 22px;background:#062c48}
+header img{height:40px;background:#fff;border-radius:8px;padding:4px}
+header .h{font-size:22px;font-weight:700} header .h small{display:block;font-size:13px;font-weight:400;opacity:.8}
+#reloj{font-size:42px;font-weight:700;letter-spacing:1px}
+main{flex:1;padding:18px 22px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.modo{display:flex;gap:12px}
+.modo button{flex:1;border:0;border-radius:18px;padding:22px;font:700 30px Arimo,Arial,sans-serif;color:#1a1a1a;background:#dfe9f2}
+.modo button.on.llegada{background:#F2B705} .modo button.on.salida{background:#7fd1a0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.per{border:0;border-radius:16px;padding:18px 14px;background:#fff;color:#12314B;font:700 24px Arimo,Arial,sans-serif;text-align:left;min-height:96px;display:flex;flex-direction:column;justify-content:space-between}
+.per small{display:block;font-size:14px;font-weight:400;color:#4b6478;margin-top:6px}
+.per.ok{background:#e3f3ea;color:#1e7d4f} .per.ok small{color:#1e7d4f}
+.per.fuera{background:#eef2f6;color:#4b6478}
+#msg{position:fixed;left:0;right:0;bottom:0;padding:26px;text-align:center;font:700 34px Arimo,Arial,sans-serif;background:#1e7d4f;display:none}
+#msg.mal{background:#b3261e} #msg.warn{background:#b86e00;color:#fff}
+.pie{font-size:14px;opacity:.8}
+#sesion{font-size:14px;opacity:.9}
+#sesion button{background:#F2B705;border:0;border-radius:10px;padding:10px 16px;font:700 16px Arimo,Arial,sans-serif}
+.clave{display:none;background:#fff;color:#12314B;border-radius:16px;padding:16px;text-align:center}
+.clave input{font:700 34px Arimo,Arial,sans-serif;width:200px;text-align:center;border:2px solid #cfd9e2;border-radius:12px;padding:8px}
+.clave button{font:700 24px Arimo,Arial,sans-serif;border:0;border-radius:12px;padding:12px 22px;background:#0A3D62;color:#fff;margin-left:10px}
+</style>
+</head>
+<body>
+<header><div style="display:flex;gap:14px;align-items:center"><img src="logo.png" alt="Logotipo"><div class="h">Fábrica ARTAL<small id="fecha"></small></div></div><div id="reloj">--:--</div><div id="sesion"></div></header>
+<main>
+  <div class="modo"><button id="b-lleg" class="llegada on" onclick="setModo('llegada')">☀️ Llegué</button><button id="b-sal" class="salida" onclick="setModo('salida_dia')">🌙 Me voy</button></div>
+  <div class="pie" id="pie">Toca tu nombre. Si no está, avisa al encargado.</div>
+  <div class="grid" id="grid"></div>
+  <div class="clave" id="clave"><div style="font-size:18px;margin-bottom:8px" id="clave-t"></div><input id="clave-in" type="password" inputmode="numeric" placeholder="clave"><button onclick="confirmar()">OK</button><button onclick="cerrarClave()" style="background:#cfd9e2;color:#12314B">Cancelar</button></div>
+</main>
+<div id="msg"></div>
+<script>
+var MODO = 'llegada', OPS = [], HOY = {}, pend = null, usuario = null;
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function ymd(d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function hora(iso) { try { var d = new Date(iso); return pad(d.getHours()) + ':' + pad(d.getMinutes()); } catch (e) { return ''; } }
+function tick() { var d = new Date(); document.getElementById('reloj').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); document.getElementById('fecha').textContent = d.toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }); if (d.getHours() >= 13 && MODO === 'llegada' && !tick.tocado) setModo('salida_dia'); }
+setInterval(tick, 10000); tick();
+function setModo(m) { MODO = m; tick.tocado = true; document.getElementById('b-lleg').className = 'llegada' + (m === 'llegada' ? ' on' : ''); document.getElementById('b-sal').className = 'salida' + (m === 'salida_dia' ? ' on' : ''); document.getElementById('pie').textContent = m === 'llegada' ? 'Toca tu nombre al llegar.' : 'Toca tu nombre antes de irte.'; pintar(); }
+function msg(t, c) { var m = document.getElementById('msg'); m.textContent = t; m.className = c || ''; m.style.display = 'block'; clearTimeout(msg.k); msg.k = setTimeout(function () { m.style.display = 'none'; }, 3500); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function pintar() {
+  var g = document.getElementById('grid'); if (!OPS.length) { g.innerHTML = '<div class="per fuera">Sin operarios todavía<small>se crean en Ajustes del taller</small></div>'; return; }
+  g.innerHTML = OPS.map(function (o) { var h = HOY[o.codigo] || {}; var ll = h.llegada, sa = h.salida_dia; var cls = MODO === 'llegada' ? (ll ? 'ok' : '') : (sa ? 'ok' : (ll ? '' : 'fuera')); var sub = ll ? ('llegó ' + hora(ll)) + (sa ? ' · salió ' + hora(sa) : '') : 'sin llegada hoy'; return '<button class="per ' + cls + '" onclick="tocar(\'' + esc(o.codigo) + '\')">' + esc(o.nombre) + '<small>' + sub + '</small></button>'; }).join('');
+}
+function tocar(codigo) { var o = null; for (var i = 0; i < OPS.length; i++) if (OPS[i].codigo === codigo) o = OPS[i]; if (!o) return; var h = HOY[codigo] || {}; if (MODO === 'llegada' && h.llegada) { msg(o.nombre + ': ya marcaste la llegada a las ' + hora(h.llegada) + '.', 'warn'); return; } if (MODO === 'salida_dia' && h.salida_dia) { msg(o.nombre + ': ya marcaste la salida.', 'warn'); return; } if (MODO === 'salida_dia' && !h.llegada) { msg(o.nombre + ': no hay llegada marcada hoy. Marca la salida igual y avisa al encargado.', 'warn'); } if (o.clave) { pend = o; document.getElementById('clave').style.display = 'block'; document.getElementById('clave-t').textContent = o.nombre + ': tu clave'; var inp = document.getElementById('clave-in'); inp.value = ''; inp.focus(); return; } marcar(o); }
+function cerrarClave() { pend = null; document.getElementById('clave').style.display = 'none'; }
+function confirmar() { if (!pend) return; var v = document.getElementById('clave-in').value; if (String(v) !== String(pend.clave)) { msg('Clave incorrecta.', 'mal'); return; } var o = pend; cerrarClave(); marcar(o); }
+var escribir = function (ev) { msg('Sin conexión con la nube: inicia sesión arriba.', 'mal'); };
+function marcar(o) { var ev = { tipo: MODO, codigo: o.codigo, nombre: o.nombre, puesto: 'punch', fecha: ymd(), t: new Date().toISOString() }; escribir(ev); HOY[o.codigo] = HOY[o.codigo] || {}; HOY[o.codigo][MODO] = ev.t; pintar(); msg((MODO === 'llegada' ? '☀️ Buenos días, ' : '🌙 Hasta mañana, ') + o.nombre + ' · ' + hora(ev.t), ''); }
+document.getElementById('clave-in').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.keyCode === 13) confirmar(); });
+pintar();
+</script>
+<script type="module">
+import { db, auth, googleProvider } from './ops/firebase-config.js';
+import { signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js';
+import { collection, doc, onSnapshot, addDoc, query, where } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+var ses = document.getElementById('sesion'), unsubA = null, unsubR = null, diaSus = '';
+function pintarSesion(txt, boton) { ses.innerHTML = '<span>' + txt + '</span> ' + (boton ? '<button id="b-entrar">Iniciar sesión</button>' : '<button id="b-salir" style="background:transparent;color:#fff;border:1px solid #ffffff66">Salir</button>'); var b = document.getElementById('b-entrar'); if (b) b.onclick = function () { signInWithPopup(auth, googleProvider).catch(function () { signInWithRedirect(auth, googleProvider); }); }; var s = document.getElementById('b-salir'); if (s) s.onclick = function () { signOut(auth); }; }
+function suscribirDia() { var hoy = ymd(); if (diaSus === hoy && unsubR) return; if (unsubR) unsubR(); diaSus = hoy; HOY = {}; unsubR = onSnapshot(query(collection(db, 'tallerRegistro'), where('fecha', '==', hoy), where('puesto', '==', 'punch')), function (s) { HOY = {}; s.docs.forEach(function (d) { var e = d.data(); HOY[e.codigo] = HOY[e.codigo] || {}; if (e.tipo === 'llegada' && (!HOY[e.codigo].llegada || e.t < HOY[e.codigo].llegada)) HOY[e.codigo].llegada = e.t; if (e.tipo === 'salida_dia' && (!HOY[e.codigo].salida_dia || e.t > HOY[e.codigo].salida_dia)) HOY[e.codigo].salida_dia = e.t; }); pintar(); }, function (e) { msg('No se pudo leer el registro: ' + (e.code || e.message), 'mal'); }); }
+setInterval(function () { if (usuario && diaSus !== ymd()) { suscribirDia(); tick.tocado = false; } }, 60000);
+onAuthStateChanged(auth, function (user) {
+  if (unsubA) { unsubA(); unsubA = null; } if (unsubR) { unsubR(); unsubR = null; }
+  if (!user) { usuario = null; pintarSesion('Sin sesión', true); return; }
+  usuario = user; pintarSesion(user.email, false);
+  unsubA = onSnapshot(doc(db, 'calculadores', 'taller'), function (s) { var d = s.exists() ? s.data() : {}; OPS = (d.operarios || []).filter(function (o) { return o && o.codigo && o.activo !== false; }); pintar(); }, function (e) { msg('Sin acceso a los operarios: ' + (e.code || e.message), 'mal'); });
+  suscribirDia();
+  escribir = function (ev) { addDoc(collection(db, 'tallerRegistro'), Object.assign({}, ev, { porEmail: user.email, creado: new Date().toISOString() })).catch(function (e) { msg('No se guardó: ' + (e.code || e.message), 'mal'); }); };
+});
+</script>
+</body>
+</html>

@@ -161,7 +161,7 @@ service cloud.firestore {
       allow update: if oficina()
         || (obra() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protegidosObra()))
         || (alguno(['fabrica', 'contratista']) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protegidosFabrica()))
-        || (taller() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taller']));   // cortador / ensamblador / vidriero: solo su avance
+        || (taller() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taller', 'partesFabrica', 'itemsListosFabrica', 'status', 'fabListo']));   // paredes del taller: su avance y, al aprobar calidad, las partes listas y el estado derivado (2026-12-29)
       allow delete: if esAdmin();
     }
     match /ordersPrivado/{id}        { allow read, create, update: if oficina(); allow delete: if esAdmin(); }
@@ -386,7 +386,12 @@ service cloud.firestore {
     match /contaCentros/{id}        { allow read, write: if finanzas(); }
     match /catalogoCuentas/{id}     { allow read, write: if finanzas(); }
     match /cotizacionesEspecificaciones/{id} { allow write: if ventas(); }
-    match /calculadores/{id}      { allow write: if ventas(); }   // parámetros compartidos de los calculadores (rollo de tela mosquitera, precio por m²…)
+    match /calculadores/{id}      { allow write: if ventas(); }
+    // Fábrica ARTAL · paredes del taller y punch (2026-12-29). tallerDia = puestos del día y pedido activo (lo escribe la oficina);
+    // tallerRegistro = tarjeta escaneada en una pared, llegada/salida del punch, retales guardados e incidencias (lo escriben las
+    // paredes con el rol `taller`, la oficina y el equipo de obra; un retal se marca usado desde el taller o la oficina).
+    match /tallerDia/{id}         { allow read: if operativo() || taller(); allow write: if oficina(); }
+    match /tallerRegistro/{id}    { allow read: if operativo() || taller(); allow create: if taller() || oficina() || obra(); allow update: if oficina() || taller(); allow delete: if esAdmin(); }   // parámetros compartidos de los calculadores (rollo de tela mosquitera, precio por m²…)
 
     // Solicitudes del sitio web: CREAR lo puede el público SIN sesión (validado arriba); un
     // visitante anónimo NO puede leer (la lectura de más arriba exige `request.auth != null`, así

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARTAL — Mi espacio</title>
+<link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css?v=20261113">
+<style>
+/* Mi espacio (Dylan 2026-12-29, maqueta v3): el espacio personal de CADA empleado, igual para todos y aparte de Mi día. Hoy: lo que ya
+   existe (mensajería, pedir material, Academia, puntos, dotación recibida). «Mi empleo» (vacaciones, permisos, nómina con comentario,
+   cita con RRHH o dirección) llega en 2027: se muestran las tarjetas para que el equipo sepa que vienen, sin inventar nada. */
+main{max-width:620px;margin:0 auto;padding:14px}
+.hola{background:#0A3D62;color:#fff;border-radius:16px;padding:16px 18px;margin-bottom:12px} .hola b{font-size:22px} .hola .m{opacity:.85;font-size:13.5px;margin-top:4px}
+h2{font-size:13px;letter-spacing:.6px;text-transform:uppercase;color:#5b6b7b;margin:14px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.t{background:#fff;border:1.5px solid #dde5ee;border-radius:14px;padding:14px;text-decoration:none;color:#12314B;display:flex;flex-direction:column;gap:4px;min-height:96px;position:relative}
+.t .ic{font-size:26px} .t b{font-size:15px} .t span{font-size:12px;color:#5b6b7b}
+.t.off{opacity:.55;pointer-events:none} .t .badge{position:absolute;top:8px;right:8px;background:#F2B705;color:#1a1a1a;border-radius:999px;font-size:10.5px;font-weight:bold;padding:2px 8px}
+.card{background:#fff;border:1.5px solid #dde5ee;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-size:13.5px}
+.card .fila{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #eef2f6} .card .fila:first-of-type{border-top:0}
+</style>
+</head>
+<body>
+<header>
+  <div class="header-title"><img class="logo" src="../logo.png" alt="ARTAL"><h1>Mi espacio</h1></div>
+  <div class="who"><span id="user-name"></span><button id="notif-btn">🔔 Notificaciones</button><button id="signout-btn">Cerrar sesión</button></div>
+</header>
+<main id="main"><p class="empty">Cargando…</p></main>
+<script type="module">
+import './mensajeria-widget.js';
+import { requireAuth, auth, signOut } from './auth-common.js';
+import { enableNotifications } from './notifications.js';
+import { db } from './firebase-config.js';
+import { collection, query, where, onSnapshot, doc } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+const usuario = await requireAuth(['instalador', 'ayudante', 'chofer', 'taller', 'fabrica', 'contratista', 'cotizaciones', 'comunicaciones', 'dotacion', 'contable']);
+document.getElementById('user-name').textContent = usuario.nombre;
+document.getElementById('signout-btn').onclick = () => signOut(auth).then(() => location.href = 'index.html');
+document.getElementById('notif-btn').onclick = () => enableNotifications(document.getElementById('notif-btn'));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const roles = usuario.roles || [];
+let dot = [], tallerOp = null;
+const deObra = roles.some(r => ['instalador', 'ayudante', 'chofer'].includes(r)) || roles.includes('admin');
+function render() {
+  const miDia = tallerOp || roles.includes('taller') ? 'fabrica-midia.html' : (deObra ? 'parte-diario.html' : '');
+  document.getElementById('main').innerHTML = `<div class="hola"><b>Hola, ${esc((usuario.nombre || '').split(' ')[0])}</b><div class="m">Tu espacio en ARTAL: lo tuyo, igual para todo el equipo.${tallerOp ? ' Tarjeta del taller: ' + esc(tallerOp.codigo) + '.' : ''}</div></div>
+  <div class="grid">
+    ${miDia ? `<a class="t" href="${miDia}"><span class="ic">📋</span><b>Mi día</b><span>${miDia === 'fabrica-midia.html' ? 'tu puesto, el pedido y tus horas' : 'plan de hoy y parte'}</span></a>` : ''}
+    <a class="t" href="mensajes.html"><span class="ic">✉️</span><b>Mensajería</b><span>comunicados y avisos</span></a>
+    <a class="t" href="solicitudes-material.html"><span class="ic">📦</span><b>Pedir material</b><span>herramientas, tornillos…</span></a>
+    <a class="t" href="academia.html"><span class="ic">🎓</span><b>Academia</b><span>guías y cursos</span></a>
+    <a class="t" href="puntos.html"><span class="ic">⭐</span><b>Mis puntos</b><span>cómo vas</span></a>
+    ${roles.includes('taller') || tallerOp ? '' : (deObra ? `<a class="t" href="instalacion.html"><span class="ic">🔧</span><b>Instalación</b><span>obras y trabajos</span></a>` : '')}
+  </div>
+  <h2>Mi dotación · lo que te entregaron</h2>
+  <div class="card">${dot.length ? dot.map(d => `<div class="fila"><span>${esc(d.articulo)}${d.talla ? ' · ' + esc(d.talla) : ''} × ${d.cantidad || 1}${d.tarjeta && d.tarjeta.numero ? ' · ' + esc(d.tarjeta.numero) : ''}</span><span>${esc(d.fecha || '')}${d.firmaEmpleado ? ' · ✓ firmado' : ' · <b>sin firmar</b>'}</span></div>`).join('') : '<span style="color:#888">Nada registrado a tu nombre todavía.</span>'}${dot.some(d => !d.firmaEmpleado) ? `<div style="margin-top:8px"><a href="instalacion.html" style="font-weight:bold;color:#0A3D62">Firmar lo recibido (en Instalación → Dotación por confirmar)</a></div>` : ''}</div>
+  <h2>Mi empleo · llega en 2027</h2>
+  <div class="grid">
+    <a class="t off" href="#"><span class="badge">2027</span><span class="ic">🏖️</span><b>Vacaciones y permisos</b><span>pedir y ver días</span></a>
+    <a class="t off" href="#"><span class="badge">2027</span><span class="ic">💵</span><b>Mi nómina</b><span>volante y comentarios</span></a>
+    <a class="t off" href="#"><span class="badge">2027</span><span class="ic">🗓️</span><b>Cita con RRHH</b><span>o con la dirección</span></a>
+    <a class="t off" href="#"><span class="badge">2027</span><span class="ic">📄</span><b>Mis documentos</b><span>contrato, cartas</span></a>
+  </div>`;
+}
+onSnapshot(query(collection(db, 'rrhhDotacion'), where('empleadoCorreo', '==', String(usuario.email || '').toLowerCase())), s => { dot = s.docs.map(d => d.data()).filter(d => d.estado === 'entregado').sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))); render(); }, () => render());
+onSnapshot(doc(db, 'calculadores', 'taller'), s => { const ops = s.exists() ? (s.data().operarios || []) : []; tallerOp = ops.find(o => o && String(o.email || '').toLowerCase() === String(usuario.email || '').toLowerCase()) || null; render(); }, () => render());
+render();
+</script>
+</body>
+</html>

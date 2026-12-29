@@ -2506,6 +2506,59 @@ Dylan: «puedes utilizar las mismas formas de perfiles que Euroamerica, es el mi
   bareta en 5900, `aplicarAjustes`. Probado en navegador (desktop y tablet) con `?demo=1`: hoja de corte, puesto de corte (marcar
   barra, persistencia), ensamble, TV, ajustes, pedido a mano. Sin sesión real: la lectura de `orders` la verá Dylan.
 
+## Fabricación · tres espacios construidos (Dylan 2026-12-29, maqueta v3 validada https://claude.ai/artifact/8d59zjt3Ay3d5TygG9jsXV)
+
+Decisiones firmes de Dylan (28–29/12): arranque con **DOS paredes** (corte y mesa; la TV general se canceló), mini PC sin ventilador en
+ambas; el operario NO elige puesto (lo asigna la oficina cada mañana), se identifica **escaneando su tarjeta**; sin teclado ni ratón en
+las paredes (todo son códigos de barras de una hoja plastificada); el taller NO hace parte diario (las horas salen de las marcas y del
+punch); Mi espacio es aparte de Mi día e igual para todo empleado; un **punch** de llegada/salida en un iPad viejo. Modelo de datos en
+`scratchpad/fab/MODELO.md` (resumen aquí).
+- **`taller.html` (raíz)**: el script clásico sigue siendo el motor; vistas Oficina (`#pedidos`, `#pedido`, `#nuevo`, `#codigos`,
+  `#ajustes`) y Paredes (`#corte`, `#mesa`; las viejas ensamble/vidrio/herrajes/calidad/tv se fundieron en la mesa). **Escáner = teclado**
+  (`onTecla` junta lo tecleado fuera de una casilla y al Enter llama `procesarCodigo`): `OP:<código>` o la clave de 4 dígitos abre el
+  puesto (`entrarOp`, `S.op` en `localStorage.artal_taller_op`, caduca al cambiar de día), `A:<ACCION>` (`ACCIONES` por pared:
+  BARRA_CORTADA, RETAL_ESTANTE, IMPRIMIR, MEDIDA_DISTINTA, FALTA_MATERIAL, DESHACER, SALIR / ENSAMBLADO, VIDRIO_PUESTO, SIN_VIDRIO,
+  HERRAJES_OK, APROBADO, RECHAZADO…), `PZ:<ped4>:<idx>` pieza (idx = posición en `despiecePedido(p).P`; `ped4` = últimos 4 del Nº de
+  proyecto), `IT:<ped4>:<cod>` ítem, `R:<ref>` retal. Los botones siguen existiendo (panel `.acc-l`) por si hay ratón. **Toda marca lleva
+  firma** `{por, codigo, t}` (`marcar` convierte `true` → `firma()`; las marcas viejas `true` siguen valiendo). Grupos nuevos en
+  `orders.taller`: `pz.{cod|idx}` (pieza escaneada en la mesa) y `aviso.{clave}` (`{que, txt, puesto, por, t, atendido?}` → lo ve
+  Fabricación). ENSAMBLADO exige todas las piezas escaneadas; un segundo escaneo en 40 s lo fuerza (`forzado:true`). Vidrio templado
+  (`AJ.vidrioDirecto`) va directo a obra → «Sin vidrio en taller» (`vid.{cod}.sinVidrio`) no bloquea. **APROBADO** marca `cal` y, vía
+  `alAprobar` (módulo, `cambiosItemTodo(o, iid, 'taller')` + `todasLasPartesListas`), deja las partes del ítem listas en el pedido y
+  deriva `status` (listo_para_cargar / parcialmente_listo) + `fabListo.taller`: lo que antes marcaba la oficina a mano. **Retal** ≥
+  `retalMin` → `S.retalPend` con ref `R-NN`; RETAL_ESTANTE lo escribe en `tallerRegistro` (`tipo:'retal', usado:false`) e imprime la
+  etiqueta de película. Etiquetas (`imprimir(tipo, items)` → `#print` + `@page{margin:0}`, Brother QL rollo 62 mm: pieza 62×29,
+  retal 62×50, ítem 62×100, tarjeta 86×54; hoja de códigos A4) con **Code 128 B en SVG** (`code128`/`svgCode128`, tabla de 107
+  patrones). Impresión silenciosa = Chrome `--kiosk-printing`. `AJ`: `operarios[] {codigo, nombre, clave, email, activo}`, `mensajes`
+  (sinTrabajo/esperaVidrio/sinPedido), `autoImprimir`, `vidrioDirecto`, `estanteRetales` (editables en ⚙️ Ajustes). `ped()` obedece
+  `tallerDia.activo` si la oficina lo fijó; `?pedido=<id>` abre ese pedido. `verify.mjs` sigue en verde (expone además `code128`,
+  `pzIdx`, `opPor`, `etapaTipo`).
+- **`punch.html` (raíz)**: iPad de la entrada, una sola función: «☀️ Llegué» / «🌙 Me voy» (cambia solo a salida desde las 13:00), toca
+  tu nombre (+ clave si la tiene) → `tallerRegistro {tipo:'llegada'|'salida_dia', puesto:'punch', codigo, nombre, fecha, t}`. Código
+  sin `?.`/`??` para Safari viejo; necesita sesión Google (la cuenta de la fábrica) y Firebase v10 (iOS 14 o más: probar en el iPad real).
+- **`ops/fabricacion.html`** (admin, mosaico «Fabricación» que SUSTITUYE a Fábrica Interna, Fábrica ARTAL·Taller y Compra Directa en el
+  Panel; `fabrica-interna.html` y `compras.html` siguen existiendo como «más opciones»): nivel 1 = contadores (Fábrica ARTAL / externa /
+  comprado / listos / sin ruta) + alertas (ruta sin confirmar, avisos del taller con «Atendido», salida vencida) + **Puestos del taller
+  de hoy** (selects corte/mesa + pedido activo → `tallerDia/{fecha}`; muestra quién marcó el punch); nivel 2 = lista con pestañas por
+  quién fabrica (`clase(o)`: compra directa → comprado; `rutaDePedido` sin confirmar → sinruta); nivel 3 = pedido con la **ruta
+  propuesta por reglas** (`ops/fabricacion-reglas.js`, puro: `rutaDeItem`/`rutaDePedido`/`cambiosRuta`; correderas E70/E100/E200/P92,
+  P40, paños y fachadas → taller; galandaje/plegable → ALUCUFEL; cortinas/lamas → comprado; ducha/baranda → taller con vidrio de
+  proveedor; `vidrioDirecto` si templado), select por ítem y «Confirmar ruta» (escribe `fabricantes.{iid}` + `rutaConfirmada`), avance
+  del taller con quién/cuándo, «Mandar al taller hoy», hoja de corte, ficha, etiquetas. Reglas pensadas para pasar a ajustes editables.
+- **`ops/fabrica-midia.html`** (solo lectura, roles taller/instalador/ayudante/chofer; el operario se enlaza por `email` en
+  `AJ.operarios`): puesto de hoy, pedido activo y su avance, llegada/salida del punch, horas en puesto (entradas/salidas de pared),
+  marcas del día. **`ops/mi-espacio.html`** (todos los roles): Mi día (de fábrica o de obra según el rol), Mensajería, Pedir material,
+  Academia, Puntos, dotación recibida (`rrhhDotacion` propia) y «Mi empleo · llega en 2027» (tarjetas apagadas, sin inventar nada).
+  Enlace «🙋 Mi espacio» en el menú ☰ de Instalación; ambas en `paginas.js`.
+- **Reglas** (`firestore.rules`, banco 183/183): `tallerDia` read operativo()||taller(), write oficina(); `tallerRegistro` read
+  operativo()||taller(), create taller()||oficina()||obra(), update oficina()||taller(), delete admin; `taller()` en `orders` puede tocar
+  `taller, partesFabrica, itemsListosFabrica, status, fabListo`. **Pegar a mano en Firebase Console.** Cuenta de las paredes y del punch:
+  un usuario con rol `taller` (p. ej. fabrica@…) con sesión Google en cada Chrome/iPad.
+- **Pendiente / por probar con Dylan**: impresión real en la Brother (tamaños de etiqueta), lectura de los Code 128 con el escáner
+  real, el iPad viejo con Firebase v10, horas de la semana en Mi día de fábrica (hoy solo el día), reglas de ruta a ajustes editables,
+  mosaico «Mi espacio» para el equipo en el Panel de obra. Compras directas siguen naciendo en `compras.html` (convertirlas en pedidos
+  normales toca servidor: segundo paso).
+
 ## Perfilería y accesorios — resumen para cotizar al proveedor (2026-11-01, primer paso de la fábrica propia)
 
 Dylan: la fábrica interna propia arranca a inicios de 2027 y ALUCUFEL pasa a secundario; el módulo de producción (barras,

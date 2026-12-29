@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARTAL — Mi día de fábrica</title>
+<link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css?v=20261113">
+<style>
+/* Mi día de fábrica (Dylan 2026-12-29, maqueta v3): teléfono, SOLO LECTURA. El operario ve su puesto de hoy, el pedido activo y lo que
+   toca, su llegada/salida del punch y las horas; todo sale de lo que ya se marcó en las paredes y en el punch, aquí no se marca nada. */
+main{max-width:560px;margin:0 auto;padding:14px}
+.card{background:#fff;border:1.5px solid #dde5ee;border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.card h3{margin:0 0 6px;font-size:13px;letter-spacing:.5px;text-transform:uppercase;color:#5b6b7b}
+.big{font-size:26px;font-weight:bold;color:#0A3D62;line-height:1.1}
+.m{font-size:13.5px;color:#5b6b7b;margin-top:4px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.kv div{background:#f6f8fb;border-radius:10px;padding:8px 10px;font-size:12.5px;color:#5b6b7b} .kv b{display:block;font-size:20px;color:#12314B}
+.lista div{padding:8px 0;border-top:1px solid #eef2f6;font-size:14px;display:flex;justify-content:space-between;gap:8px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:bold;background:#eef2f6;color:#35424f}
+.chip.ok{background:#e3f3ea;color:#1e7d4f} .chip.warn{background:#fff4dc;color:#b86e00} .chip.az{background:#e5eef6;color:#0A3D62}
+.nota{background:#fff8e6;border:1.5px solid #f1d9a0;border-radius:10px;padding:10px 12px;font-size:13.5px}
+.enl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px} .enl a{font-size:13px;color:#0A3D62;font-weight:bold;text-decoration:none;background:#eef4fb;border-radius:8px;padding:7px 10px}
+</style>
+</head>
+<body>
+<header>
+  <div class="header-title"><a class="btn-back" href="mi-espacio.html" title="Mi espacio">← Mi espacio</a><img class="logo" src="../logo.png" alt="ARTAL"><h1>Mi día de fábrica</h1></div>
+  <div class="who"><span id="user-name"></span><button id="signout-btn">Cerrar sesión</button></div>
+</header>
+<main id="main"><p class="empty">Cargando…</p></main>
+<script type="module">
+import './mensajeria-widget.js';
+import { requireAuth, auth, signOut } from './auth-common.js';
+import { db } from './firebase-config.js';
+import { collection, query, where, onSnapshot, doc } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
+const usuario = await requireAuth(['taller', 'instalador', 'ayudante', 'chofer']);
+document.getElementById('user-name').textContent = usuario.nombre;
+document.getElementById('signout-btn').onclick = () => signOut(auth).then(() => location.href = 'index.html');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const ymd = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const hora = iso => { try { return new Date(iso).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } };
+const hs = ms => (Math.round(ms / 36e4) / 10).toFixed(1).replace('.0', '') + ' h';
+let TAJ = {}, DIA = {}, REG = [], ACT = null, yo = null;
+const miEmail = String(usuario.email || '').toLowerCase();
+function render() {
+  const main = document.getElementById('main');
+  const ops = (TAJ.operarios || []).filter(o => o && o.codigo && o.activo !== false);
+  yo = ops.find(o => String(o.email || '').toLowerCase() === miEmail) || null;
+  if (!yo) { main.innerHTML = `<div class="nota">Tu correo no está enlazado a ninguna tarjeta del taller. Pide al encargado que ponga <b>${esc(usuario.email)}</b> en tu fila de «Operarios y tarjetas» (⚙️ Ajustes del taller).</div><div class="enl"><a href="mi-espacio.html">Mi espacio</a></div>`; return; }
+  const puesto = ['corte', 'mesa'].find(k => (DIA[k] || []).includes(yo.codigo));
+  const mios = REG.filter(e => e.codigo === yo.codigo);
+  const ll = mios.filter(e => e.tipo === 'llegada').map(e => e.t).sort()[0], sa = mios.filter(e => e.tipo === 'salida_dia').map(e => e.t).sort().pop();
+  const enPared = mios.filter(e => e.tipo === 'entrada' || e.tipo === 'salida').sort((a, b) => a.t.localeCompare(b.t));
+  let msPared = 0, abierto = null; enPared.forEach(e => { if (e.tipo === 'entrada') abierto = e.t; else if (abierto) { msPared += new Date(e.t) - new Date(abierto); abierto = null; } }); if (abierto) msPared += Date.now() - new Date(abierto);
+  const jornada = ll ? ((sa ? new Date(sa) : new Date()) - new Date(ll)) : 0;
+  const marcas = ACT && ACT.taller ? ['corte', 'ens', 'vid', 'her', 'cal', 'pz'].reduce((n, k) => n + Object.values(ACT.taller[k] || {}).filter(v => v && v.codigo === yo.codigo && String(v.t || '').startsWith(ymd())).length, 0) : 0;
+  const t = ACT && ACT.taller || {}; const n = k => Object.values(t[k] || {}).filter(Boolean).length;
+  main.innerHTML = `<div class="card"><h3>Hoy · ${esc(new Date().toLocaleDateString('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3><div class="big">${puesto ? (puesto === 'corte' ? '🪚 Pared de corte' : '🔩 Pared de mesa') : 'Sin puesto asignado todavía'}</div><div class="m">${puesto ? 'La oficina te puso aquí. Escanea tu tarjeta en esa pared para empezar.' : 'El encargado asigna los puestos cada mañana en Fabricación.'}${['corte', 'mesa'].filter(k => k !== puesto && (DIA[k] || []).length).map(k => ` · ${k === 'corte' ? 'Corte' : 'Mesa'}: ${(DIA[k] || []).map(c => esc((ops.find(o => o.codigo === c) || {}).nombre || c)).join(', ')}`).join('')}</div></div>
+  <div class="card"><h3>Pedido activo en el taller</h3>${ACT ? `<div class="big">${esc(ACT.obra || '')}</div><div class="m">${esc(ACT.idProyecto || '')}${ACT.fechaSalidaEstimada ? ' · salida ' + esc(ACT.fechaSalidaEstimada) : ''}</div><div class="kv"><div><b>${n('corte')}</b>barras cortadas</div><div><b>${n('ens')}</b>ensamblados</div><div><b>${n('her')}</b>con herrajes</div><div><b>${n('cal')}</b>aprobados</div></div>` : '<div class="m">La oficina todavía no mandó ningún pedido a las paredes.</div>'}</div>
+  <div class="card"><h3>Tu jornada</h3><div class="lista"><div><span>Llegada (punch)</span><b>${ll ? hora(ll) : '— sin marcar'}</b></div><div><span>Salida (punch)</span><b>${sa ? hora(sa) : (ll ? 'en el taller' : '—')}</b></div><div><span>En un puesto</span><b>${enPared.length ? hs(msPared) : '—'}</b></div><div><span>Marcas de hoy (barras, piezas, etapas)</span><b>${marcas}</b></div></div><div class="m">${ll ? 'Jornada hasta ahora: ' + hs(jornada) + '.' : 'Marca la llegada en el iPad de la entrada.'} Las horas salen solas de las marcas: aquí no hay nada que llenar.</div></div>
+  <div class="enl"><a href="mi-espacio.html">🙋 Mi espacio</a><a href="solicitudes-material.html">📦 Pedir material</a><a href="mensajes.html">✉️ Mensajes</a></div>`;
+}
+onSnapshot(doc(db, 'calculadores', 'taller'), s => { TAJ = s.exists() ? s.data() : {}; render(); }, () => render());
+let unsubA = null;
+onSnapshot(doc(db, 'tallerDia', ymd()), s => { DIA = s.exists() ? s.data() : {}; if (unsubA) { unsubA(); unsubA = null; } ACT = null; if (DIA.activo) unsubA = onSnapshot(doc(db, 'orders', DIA.activo), o => { ACT = o.exists() ? { id: o.id, ...o.data() } : null; render(); }, () => render()); render(); }, () => render());
+onSnapshot(query(collection(db, 'tallerRegistro'), where('fecha', '==', ymd())), s => { REG = s.docs.map(d => d.data()); render(); }, () => render());
+setInterval(render, 60000);
+</script>
+</body>
+</html>
