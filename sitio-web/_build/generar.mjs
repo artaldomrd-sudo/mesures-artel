@@ -33,15 +33,15 @@ const esc = R.esc;
 // ---------- textos propios de cada idioma (título, descripción…) ----------
 const META = {
   es: { locale: 'es_DO', title: 'ARTAL Dominicana — Ventanas, puertas y fachadas de aluminio y vidrio a medida',
-    desc: 'Fabricamos e instalamos ventanas, puertas, correderas, barandas, fachadas y vidrio de ducha de aluminio y vidrio a la medida, en Las Terrenas, Samaná y toda República Dominicana.' },
+    desc: 'Fabricamos e instalamos ventanas, puertas, correderas, barandas, fachadas y vidrio de ducha de aluminio y vidrio a la medida, en toda la República Dominicana.' },
   en: { locale: 'en_US', title: 'ARTAL Dominicana — Custom aluminum & glass windows, doors and façades',
-    desc: 'Bespoke aluminum and glass windows, sliding doors, glass railings, façades and shower enclosures — measured, built and installed in Las Terrenas, Samaná and across the Dominican Republic.' },
+    desc: 'Bespoke aluminum and glass windows, sliding doors, glass railings, façades and shower enclosures — measured, built and installed anywhere in the Dominican Republic.' },
   fr: { locale: 'fr_FR', title: 'ARTAL Dominicana — Fenêtres, portes et façades sur mesure en aluminium et verre',
-    desc: 'Fenêtres, baies coulissantes, garde-corps en verre, façades et parois de douche en aluminium et verre, fabriqués et posés sur mesure à Las Terrenas, Samaná et dans toute la République dominicaine.' }
+    desc: 'Fenêtres, baies coulissantes, garde-corps en verre, façades et parois de douche en aluminium et verre, fabriqués et posés sur mesure dans toute la République dominicaine.' }
 };
 const urlHome = l => l === 'es' ? SITE + '/' : SITE + '/' + l;
 const urlFicha = (l, k) => SITE + '/fichas/' + (l === 'es' ? '' : l + '/') + k;
-const OG_IMG = SITE + '/obras/villa-2/01.jpg';
+const OG_IMG = SITE + '/obras/villa-4/01.jpg';   // la Villa 2 nunca de portada (dueño)
 const TEL = '+18492606106';
 
 // ---------- traducción del HTML (misma lógica que el motor de idiomas de la página) ----------
@@ -64,7 +64,7 @@ function trad(texto, lang, donde) {
   const D = I18N[lang];
   // anotar las piezas que faltan (también dentro de un texto compuesto)
   const piezas = k.split(/ · | — | \| |: /).map(x => x.trim()).filter(Boolean);
-  const sueltas = D[k] !== undefined ? [] : (piezas.length > 1 ? piezas : [k]).filter(x => D[x] === undefined && !W.I18N_NEUTRO.test(x) && !/^Foto \d+$/.test(x));
+  const sueltas = D[k] !== undefined ? [] : (piezas.length > 1 ? piezas : [k]).filter(x => D[x] === undefined && !W.I18N_NEUTRO.test(x) && !/^Foto \d+$/.test(x) && !/^(·\s*)?\d+\s+(páginas|página|fotos|foto)$/.test(x));
   sueltas.forEach(x => { if (!faltan[lang].has(x)) faltan[lang].set(x, donde); });
   const t = W.I18N_TR(lang, k);
   return t == null ? null : texto.replace(k, t);
@@ -131,13 +131,11 @@ const ld = o => `<script type="application/ld+json">${JSON.stringify(o)}</script
 // ---------- 1. index.html: contenido escrito + cabecera de buscadores ----------
 const VISIBLES = [];     // productos con tarjeta en la portada (en su orden)
 let index = leer('index.html');
-index.replace(/class="mat glass reveal" data-prod="([a-z0-9-]+)"/g, (m, k) => { if (PRODUCTOS[k] && !VISIBLES.includes(k)) VISIBLES.push(k); return m; });
+index.replace(/class="tile prod[^"]*" data-prod="([a-z0-9-]+)"/g, (m, k) => { if (PRODUCTOS[k] && !VISIBLES.includes(k)) VISIBLES.push(k); return m; });
 
 index = rellenar(index, 'obra-grid', R.gridPrincipal(OBRAS));
 index = rellenar(index, 'adGrid', R.adHTML());
 index = rellenar(index, 'hist-row', R.histHTML(HISTORIAS));
-index = rellenar(index, 'hsSlides', R.heroSlides(OBRAS));
-index = rellenar(index, 'hsDots', R.heroDots(OBRAS));
 index = index.replace(/<title>[\s\S]*?<\/title>/, `<title>${encT(META.es.title)}</title>`)
   .replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${encA(META.es.desc)}">`);
 function seoHome(lang) {
@@ -175,7 +173,7 @@ const GALERIA = { correderas: ['puertas-corredizas-e70', 'puertas-corredizas-e10
 const PDFS = { lamas: 'productos/lamas/ficha-tecnica-security-lamas.pdf' };
 const nombreProd = (k, p) => { const m = index.match(new RegExp(`data-prod="${k}"[\\s\\S]*?<h3>([\\s\\S]*?)</h3>`)); return m ? dec(m[1]).trim() : p.cat; };
 const resumenProd = (k, p) => { const m = index.match(new RegExp(`data-prod="${k}"[\\s\\S]*?</h3><p>([\\s\\S]*?)</p>`)); return m ? dec(m[1]).trim() : ''; };
-const fotoProd = p => (p.series && p.series[0] && p.series[0].foto) || (p.tipos && p.tipos[0] && p.tipos[0].img) || (p.muestras && p.muestras[0] && p.muestras[0].img) || 'obras/villa-2/01.jpg';
+const fotoProd = p => (p.series && p.series[0] && p.series[0].foto) || (p.tipos && p.tipos[0] && p.tipos[0].img) || (p.muestras && p.muestras[0] && p.muestras[0].img) || 'obras/villa-4/01.jpg';
 
 const ICO = {
   wa: '<svg viewBox="0 0 24 24"><path d="M17.5 14.4c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.7 1-.9 1.2-.3.2-.6.1a8.2 8.2 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.5-.5c.1-.2.2-.3.3-.5s0-.4 0-.5-.7-1.6-.9-2.2-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4a3.4 3.4 0 0 0-1 2.5 6 6 0 0 0 1.2 3.1 13.5 13.5 0 0 0 5.2 4.6c.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.7-.7 2-1.4.2-.7.2-1.2.1-1.4z"/></svg>',
@@ -192,7 +190,7 @@ function fichaPagina(k) {
   const secciones = [];
   if (p.feats && p.feats.length) secciones.push(`<div class="fx-feats">${p.feats.map(x => `<span>${esc(x)}</span>`).join('')}</div>`);
   for (const s of p.series || []) {
-    secciones.push(`<section class="fx-serie glass reveal in">
+    secciones.push(`<section class="fx-serie">
       <div class="fx-serie-img"><img src="{P}${esc(s.foto)}" alt="${esc(s.nombre)}" loading="lazy"></div>
       <div class="fx-serie-txt">
         <h2>${esc(s.nombre)}</h2>
@@ -201,11 +199,11 @@ function fichaPagina(k) {
       </div>
     </section>`);
   }
-  if (p.tipos) secciones.push(`<section class="fx-tipos">${p.tipos.map(t => `<div class="fx-tipo glass"><img src="{P}${esc(t.img)}" alt="${esc(t.n)}" loading="lazy"><div><h3>${esc(t.n)}</h3><p>${esc(t.d)}</p></div></div>`).join('')}</section>`);
+  if (p.tipos) secciones.push(`<section class="fx-tipos">${p.tipos.map(t => `<div class="fx-tipo"><img src="{P}${esc(t.img)}" alt="${esc(t.n)}" loading="lazy"><div><h3>${esc(t.n)}</h3><p>${esc(t.d)}</p></div></div>`).join('')}</section>`);
   const extra = [];
-  if (p.aperturas) extra.push(`<div class="fx-bloque glass"><h3>Configuraciones de apertura</h3><ul class="pm-aper">${p.aperturas.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>`);
-  if (p.acabados) extra.push(`<div class="fx-bloque glass"><h3>${esc(p.acabadosLbl || 'Acabados disponibles')}</h3><div class="pm-swatches">${p.acabados.map(a => `<div class="pm-sw"><span class="c" style="background:${ACAB[a] || '#ccc'}"></span>${esc(a)}</div>`).join('')}</div></div>`);
-  if (p.muestras) extra.push(`<div class="fx-bloque glass"><h3>Muestras de color reales</h3><div class="pm-muestras">${p.muestras.map(m => `<div class="pm-mu"><img src="{P}${esc(m.img)}" alt="${esc(m.n)}" loading="lazy">${esc(m.n)}</div>`).join('')}</div></div>`);
+  if (p.aperturas) extra.push(`<div class="fx-bloque"><h3>Configuraciones de apertura</h3><ul class="pm-aper">${p.aperturas.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>`);
+  if (p.acabados) extra.push(`<div class="fx-bloque"><h3>${esc(p.acabadosLbl || 'Acabados disponibles')}</h3><div class="pm-swatches">${p.acabados.map(a => `<div class="pm-sw"><span class="c" style="background:${ACAB[a] || '#ccc'}"></span>${esc(a)}</div>`).join('')}</div></div>`);
+  if (p.muestras) extra.push(`<div class="fx-bloque"><h3>Muestras de color reales</h3><div class="pm-muestras">${p.muestras.map(m => `<div class="pm-mu"><img src="{P}${esc(m.img)}" alt="${esc(m.n)}" loading="lazy">${esc(m.n)}</div>`).join('')}</div></div>`);
   if (extra.length) secciones.push(`<div class="fx-extra">${extra.join('')}</div>`);
   if (p.paginas) secciones.push(`<section class="fx-paginas"><h2>${esc(p.paginasTitulo || 'Ficha técnica')}</h2><div class="fx-pags">${p.paginas.map((src, i) => `<a href="{P}${esc(src)}" target="_blank" rel="noopener"><img src="{P}${esc(src)}" alt="${esc((p.paginasCaps || [])[i] || 'Ficha técnica')}" loading="lazy"><span>${esc((p.paginasCaps || [])[i] || '')}</span></a>`).join('')}</div></section>`);
   // fotos de obra relacionadas
@@ -214,16 +212,16 @@ function fichaPagina(k) {
   if (fotosObra.length) secciones.push(`<section class="fx-obras"><h2>En nuestras obras</h2><div class="fx-galeria">${fotosObra.slice(0, 8).map(x => `<img src="{P}${esc(x.src)}" alt="${esc(x.alt)}" loading="lazy">`).join('')}</div></section>`);
 
   const botones = [
-    pdf ? `<a class="btn btn-primario" href="{P}${pdf}" download>${ICO.pdf} Descargar ficha técnica (PDF)</a>` : '',
-    `<a class="btn ${pdf ? 'btn-vidrio' : 'btn-primario'} fx-wa" data-wa="${fichasRicas ? 'cot' : 'ficha'}" href="#" target="_blank" rel="noopener">${ICO.wa} ${fichasRicas ? 'Cotizar por WhatsApp' : 'Solicitar ficha técnica'}</a>`,
-    fichasRicas ? `<a class="btn btn-vidrio fx-wa" data-wa="ficha" href="#" target="_blank" rel="noopener">Solicitar ficha técnica detallada</a>` : ''
+    pdf ? `<a class="btn" href="{P}${pdf}" download>${ICO.pdf} Descargar ficha técnica (PDF)</a>` : '',
+    `<a class="btn ${pdf ? 'btn-sec' : ''} fx-wa" data-wa="${fichasRicas ? 'cot' : 'ficha'}" href="#" target="_blank" rel="noopener">${ICO.wa} ${fichasRicas ? 'Cotizar por WhatsApp' : 'Solicitar ficha técnica'}</a>`,
+    fichasRicas ? `<a class="btn btn-sec fx-wa" data-wa="ficha" href="#" target="_blank" rel="noopener">Solicitar ficha técnica detallada</a>` : ''
   ].filter(Boolean).join('');
 
   return { nombre, resumen, foto: fotoProd(p), cuerpo: `
 <main class="fx">
   <div class="wrap">
     <a class="fx-volver" href="{HOME}#materiales">${ICO.back} Todos los productos</a>
-    <section class="fx-hero glass">
+    <section class="fx-hero">
       <div class="fx-hero-txt">
         <span class="eyebrow">${esc(p.cat)}</span>
         <h1>${esc(nombre)}</h1>
@@ -233,57 +231,62 @@ function fichaPagina(k) {
       <div class="fx-hero-img"><img src="{P}${esc(fotoProd(p))}" alt="${esc(nombre)} · ARTAL Dominicana" fetchpriority="high"></div>
     </section>
     ${secciones.join('\n    ')}
-    <section class="fx-cta glass">
+    <section class="fx-cta">
       <h2>¿Lo quieres para tu proyecto?</h2>
-      <p>Medimos en tu obra, fabricamos a la medida e instalamos con nuestro equipo en toda República Dominicana.</p>
-      <div class="actions"><a class="btn btn-primario" href="{HOME}#contacto">Cotiza gratis</a><a class="btn btn-vidrio fx-wa" data-wa="cot" href="#" target="_blank" rel="noopener">${ICO.wa} WhatsApp</a></div>
+      <p>Medimos en tu obra, fabricamos a la medida e instalamos con nuestro propio equipo en toda la República Dominicana.</p>
+      <div class="actions"><a class="btn" href="{HOME}#contacto">Cotiza gratis</a><a class="btn btn-sec fx-wa" data-wa="cot" href="#" target="_blank" rel="noopener">${ICO.wa} WhatsApp</a></div>
     </section>
   </div>
 </main>` };
 }
 
 const FX_CSS = `
-.fx{padding:118px 0 30px}
-.fx-volver{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--azul);margin:0 0 18px}
+.fx{padding:124px 0 30px}
+.fx-volver{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--azul);margin:0 0 18px;text-decoration:none}
 .fx-volver svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2}
-.fx-hero{display:grid;grid-template-columns:1.1fr 1fr;gap:34px;align-items:center;padding:38px 42px}
-.fx-hero h1{font-size:clamp(2rem,4vw,3.1rem);font-weight:900;line-height:1.06;margin:14px 0;color:var(--azul-noche)}
-.fx-hero .lead{color:var(--gris);font-size:1.06rem;margin-bottom:24px}
-.fx-hero .actions{display:flex;gap:12px;flex-wrap:wrap}
+.fx-hero{display:grid;grid-template-columns:1.05fr 1fr;gap:40px;align-items:center}
+.fx-hero .eyebrow{display:inline-block;font-weight:700;font-size:14px;color:var(--azul);margin-bottom:10px}
+.fx-hero h1{font-size:clamp(40px,5vw,72px);font-weight:800;font-variation-settings:'wdth' 118;letter-spacing:-.035em;line-height:.95;margin:0 0 18px;color:var(--noche)}
+.fx-hero .lead{color:var(--tinta-2);font-size:19px;margin-bottom:26px;max-width:36em}
+.fx-hero .actions{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
 .fx-hero .btn svg{width:18px;height:18px;fill:currentColor;stroke:none}
 .fx-hero .btn[download] svg{fill:none;stroke:currentColor;stroke-width:2}
-.fx-hero-img{border-radius:20px;overflow:hidden;aspect-ratio:4/3;background:#e6edf3}
+.btn.btn-sec{background:#fff;color:var(--noche);border:2px solid var(--noche)}.btn.btn-sec:hover{background:var(--cielo)}
+.fx-hero-img{border-radius:4px;overflow:hidden;aspect-ratio:4/3;background:var(--cielo)}
 .fx-hero-img img{width:100%;height:100%;object-fit:cover;display:block}
-.fx-feats{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 4px}
-.fx-feats span{padding:9px 16px;border-radius:100px;background:var(--glass-strong);border:1px solid var(--glass-brd);font-weight:600;font-size:.9rem;color:var(--azul-noche)}
-.fx-serie{display:grid;grid-template-columns:1fr 1.15fr;gap:30px;padding:28px;margin-top:24px;align-items:start}
-.fx-serie-img{border-radius:16px;overflow:hidden;background:#fff;aspect-ratio:4/3;display:grid;place-items:center}
+.fx-feats{display:flex;flex-wrap:wrap;gap:10px;margin:32px 0 4px}
+.fx-feats span{padding:9px 16px;border-radius:999px;background:var(--cielo);font-weight:600;font-size:14px;color:var(--noche)}
+.fx-serie{display:grid;grid-template-columns:1fr 1.15fr;gap:36px;padding:40px 0 0;margin-top:40px;border-top:3px solid var(--amarillo);align-items:start}
+.fx-serie-img{border-radius:4px;overflow:hidden;background:#fff;aspect-ratio:4/3;display:grid;place-items:center;border:1px solid var(--linea)}
 .fx-serie-img img{width:100%;height:100%;object-fit:contain}
-.fx-serie h2,.fx-paginas h2,.fx-obras h2,.fx-cta h2{font-family:'Archivo',sans-serif;font-weight:800;color:var(--azul-noche);font-size:1.5rem;margin:0 0 10px}
-.fx-serie p{color:var(--gris);margin:0 0 16px}
-.fx-tipos{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:24px}
-.fx-tipo{display:grid;grid-template-columns:120px 1fr;gap:16px;padding:16px;align-items:center}
-.fx-tipo img{width:120px;height:120px;object-fit:contain;background:#fff;border-radius:12px}
-.fx-tipo h3{font-family:'Archivo',sans-serif;font-size:1.05rem;margin:0 0 4px;color:var(--azul-noche)}
-.fx-tipo p{margin:0;color:var(--gris);font-size:.92rem}
-.fx-extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:24px}
-.fx-bloque{padding:24px}
-.fx-bloque h3{font-family:'Archivo',sans-serif;font-size:1.05rem;margin:0 0 12px;color:var(--azul-noche)}
-.fx-paginas,.fx-obras{margin-top:40px}
+.fx-serie h2,.fx-paginas h2,.fx-obras h2,.fx-cta h2{font-weight:800;font-variation-settings:'wdth' 112;letter-spacing:-.02em;color:var(--noche);font-size:30px;margin:0 0 10px;line-height:1.05}
+.fx-serie p{color:var(--tinta-2);margin:0 0 18px}
+.fx-tipos{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:40px}
+.fx-tipo{display:grid;grid-template-columns:120px 1fr;gap:16px;padding:16px;align-items:center;border:1px solid var(--linea);border-radius:4px}
+.fx-tipo img{width:120px;height:120px;object-fit:contain;background:#fff;border-radius:4px}
+.fx-tipo h3{font-size:18px;margin:0 0 4px;color:var(--noche)}
+.fx-tipo p{margin:0;color:var(--tinta-2);font-size:15px}
+.fx-extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:40px}
+.fx-bloque{padding:24px;background:var(--cielo);border-radius:4px}
+.fx-bloque h3{font-size:18px;margin:0 0 14px;color:var(--noche)}
+.fx-paginas,.fx-obras{margin-top:56px}
 .fx-pags{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
-.fx-pags a{display:block;border-radius:12px;overflow:hidden;background:#fff;box-shadow:var(--glass-sh)}
+.fx-pags a{display:block;border-radius:4px;overflow:hidden;background:#fff;border:1px solid var(--linea)}
 .fx-pags img{width:100%;aspect-ratio:1/1.414;object-fit:cover;display:block}
-.fx-pags span{display:block;padding:8px 10px;font-size:.78rem;color:var(--gris)}
+.fx-pags span{display:block;padding:8px 10px;font-size:13px;color:var(--tinta-2)}
 .fx-galeria{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.fx-galeria img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;display:block}
-.fx-cta{margin-top:40px;padding:36px;text-align:center}
-.fx-cta p{color:var(--gris);margin:0 auto 20px;max-width:560px}
+.fx-galeria img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;display:block}
+.fx-cta{margin-top:64px;padding:56px 40px;text-align:center;background:var(--noche);color:#fff;border-radius:4px}
+.fx-cta h2{color:var(--amarillo);font-size:40px}
+.fx-cta p{color:#C9DCEC;margin:0 auto 24px;max-width:560px}
 .fx-cta .actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .fx-cta .btn svg{width:18px;height:18px;fill:currentColor}
-.fx-pie{margin:40px 16px 20px;padding:26px 30px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:.88rem;color:var(--gris)}
-.fx-pie a{color:var(--azul);font-weight:600}
-@media(max-width:860px){.fx-hero,.fx-serie{grid-template-columns:minmax(0,1fr)}.fx-hero .btn{max-width:100%;white-space:normal;text-align:center;justify-content:center}.fx-hero{padding:26px 22px}.fx-hero-img{order:-1}}
-@media(max-width:600px){header.nav nav{position:static!important;right:auto!important;width:auto!important;height:auto!important;flex-direction:row!important;background:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;padding:0!important;gap:8px!important}header.nav nav>a:not(.cta-nav){display:none}header.nav .brand b{display:none}header.nav .cta-nav{padding:8px 14px}.fx{padding-top:100px}.fx-tipo{grid-template-columns:90px 1fr}.fx-tipo img{width:90px;height:90px}}
+.fx-pie{margin:48px 0 0;padding:26px 0;background:var(--noche);color:#C9DCEC;font-size:14px}
+.fx-pie .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.fx-pie a{color:#fff;font-weight:600}
+.nav.fx-nav{position:fixed;top:0;left:0;right:0;background:var(--noche);box-shadow:0 10px 30px -18px rgba(0,0,0,.6)}
+.nav.fx-nav .bar{min-height:76px}.nav.fx-nav .brand{padding:5px 10px}.nav.fx-nav .brand img{height:40px}
+@media(max-width:900px){.fx-hero,.fx-serie{grid-template-columns:minmax(0,1fr)}.fx-hero .btn{width:100%}.fx-hero-img{order:-1}.fx{padding-top:92px}.fx-tipo{grid-template-columns:90px 1fr}.fx-tipo img{width:90px;height:90px}.fx-cta{padding:36px 20px}.fx-cta h2{font-size:30px}.nav.fx-nav nav>a{display:inline-flex}.nav.fx-nav .burger{display:none}.nav.fx-nav nav{gap:0}.nav.fx-nav nav>a{padding:10px;font-size:15px}.nav.fx-nav .cta-nav{display:inline-flex;min-height:40px;padding:0 14px;font-size:14px;margin-left:4px}.nav.fx-nav .lang-switch{display:none}}
 `;
 
 function paginaProducto(k, lang) {
@@ -314,21 +317,20 @@ ${LD.map(ld).join('\n')}
 <link rel="icon" type="image/png" sizes="32x32" href="${P}favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="${P}apple-touch-icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Archivo:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,75..125,400..900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="${P}estilos.css">
 <style>${FX_CSS}</style>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-9YN2RSW01V"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-9YN2RSW01V');</script>
 </head>
 <body>
-<div class="bg"><div class="orb a"></div><div class="orb b"></div><div class="orb c"></div><div class="orb d"></div><div class="grain"></div></div>
-<header class="nav" id="nav">
-  <div class="bar glass">
-    <a href="{HOME}" class="brand"><img src="${P}logo.png" alt="ARTAL Dominicana"><b>ARTAL <i>Dominicana</i></b></a>
-    <nav id="menu" style="gap:18px">
+<header class="nav fx-nav" id="nav">
+  <div class="bar">
+    <a href="{HOME}" class="brand" aria-label="ARTAL Dominicana, inicio"><img src="${P}logo.png" alt="ARTAL Dominicana"></a>
+    <nav id="menu" aria-label="Principal">
       <a href="{HOME}#obra">Proyectos</a>
       <a href="{HOME}#materiales">Productos</a>
-      <a href="{HOME}#contacto" class="cta-nav">Cotiza gratis</a>
+      <a href="{HOME}#contacto" class="btn cta-nav">Pedir cotización</a>
       <div class="lang-switch" id="lang-switch">
         <a href="${linkLang('es')}" data-lang="es" class="${lang === 'es' ? 'on' : ''}"><span class="flag">🇩🇴</span><span>ES</span></a>
         <a href="${linkLang('en')}" data-lang="en" class="${lang === 'en' ? 'on' : ''}"><span class="flag">🇺🇸</span><span>EN</span></a>
@@ -338,9 +340,9 @@ ${LD.map(ld).join('\n')}
   </div>
 </header>
 ${cuerpo}
-<footer class="fx-pie glass">
-  <span>© ${new Date().getFullYear()} ARTAL Dominicana · Las Terrenas, Samaná · República Dominicana</span>
-  <span><a href="https://wa.me/18492606106" target="_blank" rel="noopener">WhatsApp · +1 (849) 260-6106</a></span>
+<footer class="fx-pie">
+  <div class="wrap"><span>© ${new Date().getFullYear()} ARTAL Dominicana SRL · Santo Domingo · Las Terrenas · toda la República Dominicana</span>
+  <span><a href="https://wa.me/18492606106" target="_blank" rel="noopener">WhatsApp · +1 (849) 260-6106</a></span></div>
 </footer>
 <script>
 (function(){

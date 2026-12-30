@@ -1,4 +1,4 @@
-/* Plantillas compartidas del sitio.
+/* Plantillas compartidas del sitio (rediseño 2026-12, propuesta B).
    Las usan la página (al cargar) y _build/generar.mjs (que las escribe dentro del HTML para que
    Google, WhatsApp y cualquier lector sin JavaScript vean el portafolio, el Antes/Después y las historias).
    Si cambias una plantilla aquí, vuelve a correr: node sitio-web/_build/generar.mjs */
@@ -6,14 +6,26 @@
   const OCULTAR = ['decoracion'];                 // colecciones retiradas de momento
   const NOMBRE_OVR = {   // nombres de las obras principales (Dylan 2026-12-19)
     'villa-1': 'Villa Mirador', 'villa-2': 'Villa Infinito Azul', 'villa-3': 'Villa Esperanza Residences', 'villa-4': 'Villa Panorama',
-    'villa-5': 'Residencial Vista Mar', 'villa-6': 'Villa Reflejo', 'villa-7': 'Plaza & Residencial' };  // renombres
-  const PRINCIPAL = ['villa-1', 'villa-2', 'villa-3', 'villa-4', 'villa-5', 'villa-6', 'villa-7'];
-  // Vitrina del hero: [obra, nº de foto, nombre]
-  const SHOW = [['villa-2', 0, ''], ['villa-5', 0, ''], ['villa-4', 0, ''], ['villa-3', 0, ''], ['villa-6', 0, ''], ['puertas-corredizas-e100', 0, 'Puertas corredizas E100']];   // '' = el nombre de la obra
+    'villa-5': 'Residencial Vista Mar', 'villa-6': 'Villa Reflejo', 'villa-7': 'Plaza & Residencial' };
+  const PRINCIPAL = ['villa-4', 'villa-1', 'villa-3', 'villa-5', 'villa-6', 'villa-7', 'villa-2'];
+  // Obra que abre la sección en grande y su foto [obra, nº de foto]. Villa 2 nunca va de portada (dueño).
+  const DESTACADA = ['villa-4', 11];
+  // Portada de cada obra en la rejilla (nº de foto). La Villa 2 usa una foto secundaria, nunca la piscina.
+  const PORTADA = { 'villa-1': 14, 'villa-2': 15, 'villa-7': 2 };
+  // Una línea por obra para la tarjeta
+  const LINEA = {
+    'villa-4': 'Correderas E100 negras, muro cortina, fachada fija con ventilación de tubos, espejos y mampara. La corredera de 16 metros vive aquí.',
+    'villa-1': 'Correderas, barandas de vidrio, techo de aluminio',
+    'villa-3': 'Paños fijos, correderas y puertas',
+    'villa-5': 'Correderas, ventanas y pérgolas',
+    'villa-6': 'Puerta de entrada a doble altura',
+    'villa-7': 'Fachadas de vidrio, correderas y barandas',
+    'villa-2': 'Muro cortina, escalera y barandas de vidrio'
+  };
   // Antes / Después: ar = proporción del marco (ancho/alto), pos = encuadre de las fotos
   const COMPARACIONES = [
-    { a: 'antes-despues/c1a.jpg', b: 'antes-despues/c1b.jpg', la: 'Antes', lb: 'Después', ar: '1/1', pos: '50% 62%',
-      titulo: 'Baranda de vidrio con base tipo U', desc: 'De baranda de madera con columnas de concreto a baranda de vidrio con base tipo U.' },
+    { a: 'antes-despues/c1a.jpg', b: 'antes-despues/c1b.jpg', la: 'Antes', lb: 'Después', ar: '16/11', pos: '50% 62%',
+      titulo: 'Baranda de vidrio con base tipo U', desc: 'Una terraza con baranda de madera y columnas de concreto. Quitamos todo y montamos vidrio templado sobre base de aluminio tipo U: la vista completa, sin barrotes.' },
     { a: 'antes-despues/c2a.jpg', b: 'antes-despues/c2b.jpg', la: 'Antes', lb: 'Después', ar: '1/1', pos: '50% 58%',
       titulo: 'Puerta de aluminio con divisiones + techo', desc: 'De una puerta de madera a una puerta de aluminio con divisiones y techo.' },
     { a: 'antes-despues/c3a.jpg', b: 'antes-despues/c3b.jpg', la: 'Abierta', lb: 'Cerrada', ar: '1/1', pos: '55% 50%',
@@ -59,86 +71,74 @@
   }
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const camIco = '<svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
-  const gridIco = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
 
   const nombreDe = o => NOMBRE_OVR[o.slug] || o.nombre;
-  // ficha de la obra (obras-info.js, se llena a mano)
   const infoDe = o => ((root.OBRAS_INFO || {})[o.slug]) || {};
   const visibles = OBRAS => (OBRAS || []).filter(o => !OCULTAR.includes(o.slug));
   const principales = OBRAS => PRINCIPAL.map(s => visibles(OBRAS).find(o => o.slug === s)).filter(Boolean);
   const diversas = OBRAS => visibles(OBRAS).filter(o => !PRINCIPAL.includes(o.slug));
+  const portadaDe = o => o.fotos[PORTADA[o.slug] !== undefined ? PORTADA[o.slug] : 0] || o.fotos[0];
+  const lineaDe = o => LINEA[o.slug] || infoDe(o).sistemas || o.catLabel;
 
-  // Texto alternativo descriptivo: «Villa frente al mar — Puerta corrediza E100 · ARTAL Dominicana»
+  // Texto alternativo descriptivo: «Villa Mirador — Puerta corrediza E100 · ARTAL Dominicana»
   function altFoto(o, i) {
     const cap = capLimpia(o.caps && o.caps[i]);
     return nombreDe(o) + (cap ? ' — ' + cap : '') + ' · ARTAL Dominicana';
   }
-  function obraCard(o) {
-    return `<article class="card-obra reveal in" data-slug="${esc(o.slug)}">
-      <img class="ph" src="${esc(o.fotos[0])}" alt="${esc(altFoto(o, 0))}" loading="lazy">
-      <div class="glass-sheen"></div>
-      <div class="meta">
-        <span class="tag">${esc(o.catLabel)}</span>
-        <h3>${esc(nombreDe(o))}</h3>${infoDe(o).tipo ? `
-        <span class="loc">${esc(infoDe(o).tipo)}</span>` : ''}
-        <span class="count">${camIco}${o.n} <span>${o.n === 1 ? 'foto' : 'fotos'}</span></span>
-      </div>
+  // Tarjeta de obra (abre la galería al tocar)
+  function obraCard(o, extra) {
+    const i = PORTADA[o.slug] !== undefined ? PORTADA[o.slug] : 0;
+    return `<article class="card-obra tile reveal in${extra ? ' ' + extra : ''}" data-slug="${esc(o.slug)}" tabindex="0" role="button" aria-label="${esc(nombreDe(o))}: ver la galería">
+      <img src="${esc(portadaDe(o))}" alt="${esc(altFoto(o, i))}" loading="lazy">
+      <div class="tx"><h3>${esc(nombreDe(o))}</h3><p>${esc(lineaDe(o))}</p><span class="count">${camIco}${o.n} ${o.n === 1 ? 'foto' : 'fotos'}</span></div>
     </article>`;
   }
-  function diversasCard(OBRAS) {
-    const dv = diversas(OBRAS);
-    const cov = (visibles(OBRAS).find(o => o.slug === 'fachadas-techos') || dv[0] || {}).fotos;
-    if (!cov) return '';
-    return `<article class="card-obra card-diversas reveal in">
-      <img class="ph" src="${esc(cov[0])}" alt="Realizaciones diversas de ARTAL Dominicana" loading="lazy">
-      <div class="glass-sheen"></div>
-      <div class="meta">
-        <span class="tag">Más trabajos</span>
-        <h3>Realizaciones diversas</h3>
-        <span class="count">${gridIco}${dv.length} <span>colecciones</span></span>
-      </div>
+  // La obra destacada, a todo lo ancho
+  function obraDestacada(OBRAS) {
+    const o = visibles(OBRAS).find(x => x.slug === DESTACADA[0]); if (!o) return '';
+    const i = Math.min(DESTACADA[1], o.fotos.length - 1);
+    const inf = infoDe(o);
+    return `<article class="obra-hero card-obra reveal in" data-slug="${esc(o.slug)}" tabindex="0" role="button" aria-label="${esc(nombreDe(o))}: ver la galería">
+      <img src="${esc(o.fotos[i])}" alt="${esc(altFoto(o, i))}" loading="lazy">
+      <div class="tx"><div class="wrap"><p class="big">${esc(nombreDe(o))}</p><p class="sub">${esc(LINEA[o.slug] || inf.sistemas || '')}</p><span class="count">${camIco}${o.n} fotos</span></div></div>
     </article>`;
   }
-  function gridPrincipal(OBRAS) { return principales(OBRAS).map(obraCard).join('') + diversasCard(OBRAS); }
-  function gridDiversas(OBRAS) {
+  // Rejilla de la portada: destacada + las cuatro siguientes
+  function gridPrincipal(OBRAS) {
+    const ps = principales(OBRAS).filter(o => o.slug !== DESTACADA[0]).slice(0, 4);
+    return obraDestacada(OBRAS) + `<div class="obra-4">${ps.map(o => obraCard(o)).join('')}</div>`;
+  }
+  // Todas las obras: las principales y luego las colecciones diversas por grupo
+  function gridTodas(OBRAS) {
     const grupos = [], gs = {};
     diversas(OBRAS).forEach(o => { if (gs[o.catLabel] == null) { gs[o.catLabel] = grupos.length; grupos.push({ label: o.catLabel, items: [] }); } grupos[gs[o.catLabel]].items.push(o); });
-    return `<button type="button" class="card-volver"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></svg> Volver a proyectos</button>`
-      + grupos.map(g => `<div class="obra-group-h"><span class="dot"></span>${esc(g.label)}</div>` + g.items.map(obraCard).join('')).join('');
+    return `<div class="obra-group-h"><span>Obras principales</span></div><div class="obra-4">${principales(OBRAS).map(o => obraCard(o)).join('')}</div>`
+      + grupos.map(g => `<div class="obra-group-h"><span>${esc(g.label)}</span></div><div class="obra-4">${g.items.map(o => obraCard(o)).join('')}</div>`).join('')
+      + `<button type="button" class="card-volver lnk">Ver menos</button>`;
   }
+  const gridDiversas = gridTodas;   // compatibilidad con el nombre anterior
 
   // Antes / Después con deslizador (la foto «después» se descubre arrastrando la línea)
   function adHTML() {
     return COMPARACIONES.map((c, i) => `
-    <div class="ad-item glass reveal in">
+    <div class="ad-item reveal in${i === 0 ? ' ad-main' : ''}">
       <div class="ad-cmp" style="--ar:${c.ar};--pos:50%">
-        <img class="ad-img ad-a" src="${esc(c.a)}" alt="${esc(c.titulo + ' — ' + c.la)}" loading="lazy" style="object-position:${c.pos}">
-        <div class="ad-clip"><img class="ad-img ad-b" src="${esc(c.b)}" alt="${esc(c.titulo + ' — ' + c.lb)}" loading="lazy" style="object-position:${c.pos}"></div>
+        <img class="ad-img ad-a" src="${esc(c.a)}" alt="${esc(c.titulo + ' — ' + c.la)}" loading="lazy" style="object-position:${c.pos}" draggable="false">
+        <div class="ad-clip"><img class="ad-img ad-b" src="${esc(c.b)}" alt="${esc(c.titulo + ' — ' + c.lb)}" loading="lazy" style="object-position:${c.pos}" draggable="false"></div>
         <span class="ad-tag">${esc(c.la)}</span><span class="ad-tag b">${esc(c.lb)}</span>
         <span class="ad-line" aria-hidden="true"><span class="ad-knob"><svg viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span></span>
         <input class="ad-range" type="range" min="0" max="100" value="50" aria-label="${esc(c.titulo + ': deslizar para comparar')}">
       </div>
-      <div class="ad-cap"><h4>${esc(c.titulo)}</h4><p>${esc(c.desc)}</p></div>
+      <div class="ad-cap"><h3>${esc(c.titulo)}</h3><p>${esc(c.desc)}</p></div>
     </div>`).join('');
   }
 
   function histHTML(H) {
-    return (H || []).map((h, i) => `<button class="hist-item" data-i="${i}">
+    return (H || []).map((h, i) => `<button class="hist-item" data-i="${i}" type="button">
       <span class="hist-ring"><img src="${esc(h.cover)}" alt="${esc(h.titulo)}" loading="lazy"></span>
       <span class="lbl">${esc(h.titulo)}</span></button>`).join('');
   }
 
-  function heroItems(OBRAS) {
-    const ALL = visibles(OBRAS);
-    return SHOW.map(([slug, i, nom]) => { const o = ALL.find(x => x.slug === slug); return o ? { o, src: o.fotos[i] || o.fotos[0], nom: nom || nombreDe(o) } : null; }).filter(Boolean);
-  }
-  function heroSlides(OBRAS) {
-    return heroItems(OBRAS).map((it, i) => `<figure class="hs-slide${i === 0 ? ' on' : ''}"><img src="${esc(it.src)}" alt="${esc(it.nom + ' · ARTAL Dominicana')}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></figure>`).join('');
-  }
-  function heroDots(OBRAS) {
-    return heroItems(OBRAS).map((_, i) => `<button type="button" aria-label="Foto ${i + 1}"${i === 0 ? ' class="on"' : ''}></button>`).join('');
-  }
-
-  root.ArtalRender = { OCULTAR, NOMBRE_OVR, capLimpia, infoDe, PRINCIPAL, SHOW, COMPARACIONES, esc, nombreDe, visibles, principales, diversas, altFoto,
-    obraCard, diversasCard, gridPrincipal, gridDiversas, adHTML, histHTML, heroItems, heroSlides, heroDots };
+  root.ArtalRender = { OCULTAR, NOMBRE_OVR, DESTACADA, PORTADA, capLimpia, infoDe, PRINCIPAL, COMPARACIONES, esc, nombreDe, visibles, principales, diversas, altFoto,
+    portadaDe, lineaDe, obraCard, obraDestacada, gridPrincipal, gridTodas, gridDiversas, adHTML, histHTML };
 })(typeof window !== 'undefined' ? window : globalThis);
