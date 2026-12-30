@@ -24,9 +24,11 @@
   };
   // Antes / Después: ar = proporción del marco (ancho/alto), pos = encuadre de las fotos
   const COMPARACIONES = [
-    { a: 'antes-despues/c1a.jpg', b: 'antes-despues/c1b.jpg', la: 'Antes', lb: 'Después', ar: '16/11', pos: '50% 62%',
+    // sa/oa y sb/ob: escala y origen (transform) de cada foto para que las líneas del antes y del después
+    // (pasamanos, suelo, horizonte, puerta) queden a la misma altura y el deslizador muestre una continuidad.
+    { a: 'antes-despues/c1a.jpg', b: 'antes-despues/c1b.jpg', la: 'Antes', lb: 'Después', ar: '16/11', pos: '50% 62%', sb: 1.2, ob: '50% 2.7%',
       titulo: 'Baranda de vidrio con base tipo U', desc: 'Una terraza con baranda de madera y columnas de concreto. Quitamos todo y montamos vidrio templado sobre base de aluminio tipo U: la vista completa, sin barrotes.' },
-    { a: 'antes-despues/c2a.jpg', b: 'antes-despues/c2b.jpg', la: 'Antes', lb: 'Después', ar: '1/1', pos: '50% 58%',
+    { a: 'antes-despues/c2a.jpg', b: 'antes-despues/c2b.jpg', la: 'Antes', lb: 'Después', ar: '1/1', pos: '50% 58%', sa: 1.17, oa: '16.5% 50.6%',
       titulo: 'Puerta de aluminio con divisiones + techo', desc: 'De una puerta de madera a una puerta de aluminio con divisiones y techo.' },
     { a: 'antes-despues/c3a.jpg', b: 'antes-despues/c3b.jpg', la: 'Abierta', lb: 'Cerrada', ar: '1/1', pos: '55% 50%',
       titulo: 'Corredera E100 de esquina', desc: 'La misma corredera de esquina, mostrada abierta y cerrada.' }
@@ -123,10 +125,10 @@
     return COMPARACIONES.map((c, i) => `
     <div class="ad-item reveal in${i === 0 ? ' ad-main' : ''}">
       <div class="ad-cmp" style="--ar:${c.ar};--pos:50%">
-        <img class="ad-img ad-a" src="${esc(c.a)}" alt="${esc(c.titulo + ' — ' + c.la)}" loading="lazy" style="object-position:${c.pos}" draggable="false">
-        <div class="ad-clip"><img class="ad-img ad-b" src="${esc(c.b)}" alt="${esc(c.titulo + ' — ' + c.lb)}" loading="lazy" style="object-position:${c.pos}" draggable="false"></div>
+        <img class="ad-img ad-a" src="${esc(c.a)}" alt="${esc(c.titulo + ' — ' + c.la)}" loading="lazy" style="object-position:${c.pos}${c.sa ? `;transform:scale(${c.sa});transform-origin:${c.oa}` : ''}" draggable="false">
+        <div class="ad-clip"><img class="ad-img ad-b" src="${esc(c.b)}" alt="${esc(c.titulo + ' — ' + c.lb)}" loading="lazy" style="object-position:${c.pos}${c.sb ? `;transform:scale(${c.sb});transform-origin:${c.ob}` : ''}" draggable="false"></div>
         <span class="ad-tag">${esc(c.la)}</span><span class="ad-tag b">${esc(c.lb)}</span>
-        <span class="ad-line" aria-hidden="true"><span class="ad-knob"><svg viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span></span>
+        <span class="ad-line" aria-hidden="true"><span class="ad-hint i"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span><span class="ad-knob"><svg viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span><span class="ad-hint d"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></span></span>
         <input class="ad-range" type="range" min="0" max="100" value="50" aria-label="${esc(c.titulo + ': deslizar para comparar')}">
       </div>
       <div class="ad-cap"><h3>${esc(c.titulo)}</h3><p>${esc(c.desc)}</p></div>
