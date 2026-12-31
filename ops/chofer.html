@@ -204,6 +204,7 @@
     import { fabDe, fabMeta, fabsDe, fabInstala, itemsDe, listasFabrica, listasParaRecoger, nadaMarcadoEnFabrica, recibidas, partesDeItem, refItem, labelParte, faltaEnFabrica, restoPorRecoger, estadoEntrega, partesTxt } from './partes.js';   // una sola regla de partes (2026-11-24)
     import { borrarConRegistro } from './papelera.js';
     import { viaDe, envioTxt, VIAS, marcarEntregado, envioVehiculo, envioConductor } from './envios.js';
+    import { abrirEscaner, botonEscaner, parsearEtiqueta, buscarPedido, iidDeCod } from './escaner.js';   // cámara del teléfono: cargar por etiqueta (2026-12-30)
     import { storage } from './firebase-config.js';
     import { montarCompraForm, compraArchivosDe, lblEstado } from './compra-form.js';   // Compras dentro de Transportes (Dylan 2026-12-29)
     import { iniciarVehiculos, vehiculos, vehiculoDeEmail, montarVehiculosAdmin } from './vehiculos.js';   // vehículos de la empresa (2026-12-25)
@@ -255,6 +256,13 @@
         return `<div class="ub-row">${dir ? `<span class="ub-dir">📍 ${esc(dir)}</span>` : ''}${btns}${g && !url ? `<span style="color:#b3261e;font-size:12px">ubicación no reconocida: ${esc(g)}</span>` : ''}</div>`;
     }
     // Qué recoger de un pedido de fábrica, ítem por ítem (listo en fábrica / sigue en fábrica / ya en obra).
+    // Ítems cargados escaneando la etiqueta final del taller (2026-12-30): itemStatus.{iid}.escaneado.
+    function cargadosHTML(o) {
+        const st = o.itemStatus || {}, items = itemsDe(o); if (!items.length || o.entregado === true) return '';
+        const carg = items.filter(iid => st[iid] && st[iid].estado === 'cargado' && st[iid].escaneado);
+        if (!carg.length) return '';
+        return `<div style="margin-top:6px;font-size:13px;color:#1e6b3a;font-weight:bold">📷 Cargados por escaneo: ${carg.length} de ${items.length}${carg.length < items.length ? ' · faltan ' + items.filter(iid => !carg.includes(iid)).map(iid => esc(refItem(o, iid).split(' · ')[0])).join(', ') : ' · todo a bordo'}</div>`;
+    }
     function queRecogerHTML(o) {
         const items = itemsDe(o); if (!items.length) return '';
         const sinMarcar = nadaMarcadoEnFabrica(o) && (o.status === 'listo_para_cargar' || o.enRuta === true);   // (alto 5) listo sin partes marcadas = todo
@@ -390,7 +398,7 @@
             </div>
             ${ubicacionHTML(o)}${vehLine}${viaDe(o) === 'guagua' ? `<div style="background:#eaf6ff;border:1.5px solid #7fb8e6;border-radius:10px;padding:8px 12px;margin:6px 0 4px;font-size:14px;color:#174a7a;font-weight:bold;">🚌 Llega por guagua SDQ–LT${o.envio && o.envio.nota ? ' · ' + esc(o.envio.nota) : ''}<div style="font-weight:normal;font-size:13px;color:#456;margin-top:2px;">Lo recoge en la parada quien pueda y marca «Entregado».</div></div>` : ''}
             ${compraTop}${restoBox}
-            ${!esCompra && !['pendiente_fabrica', 'en_fabrica'].includes(o.status) ? queRecogerHTML(o) : ''}
+            ${!esCompra && !['pendiente_fabrica', 'en_fabrica'].includes(o.status) ? queRecogerHTML(o) + cargadosHTML(o) : ''}
             ${['pendiente_fabrica', 'en_fabrica'].includes(o.status) ? `<div class="checklist-note" style="color:#1f6aa5;background:#eef4fb;">🏭 ${esc(etiquetaPedido(o))} (fábrica interna) — si ya está hecho, «En ruta» lo pasa a ${esc(ESTADO_PEDIDO.listo_para_cargar)}.</div>` : ''}
             ${(enRuta && (!entregado || o.restoEnRuta === true)) ? `<div class="enruta-badge">🚚 En ruta${o.viajeVehiculo ? ' · ' + esc(o.viajeVehiculo) + (o.viajeRuta ? ' · ' + esc(o.viajeRuta) : '') + (o.viajeCosto ? ' · costo de esta obra ' + fmtRD(o.viajeCosto) + (o.viajeObras > 1 ? ' (viaje repartido entre ' + o.viajeObras + ' obras)' : '') : '') : ''}</div>` : ''}
             <div class="actions">
@@ -820,6 +828,47 @@
             }
         } catch (e) { alert('No se pudo marcar entregado: ' + (e && e.message ? e.message : e)); if (btn) { btn.disabled = false; btn.textContent = 'Confirmar entrega'; } }
     };
+    // ───────── 📷 Cargar escaneando la etiqueta del taller (Dylan 2026-12-30: «el chofer escanea el ítem al cargarlo y se marca cargado solo;
+    // así evitamos los fallos al marcar en ruta y entregados») ─────────
+    // Cada lectura de una etiqueta de ÍTEM escribe itemStatus.{iid} = cargado (escaneado) en el pedido; con TODOS los ítems del pedido a bordo
+    // se abre el viaje («Salir en ruta», el mismo modal de siempre). Una etiqueta de CAJA de accesorios marca cajasCargadas.{n}.
+    let escApi = null;
+    async function alEscanearChofer(txt, et, api) {
+        if (!et) { api.mensaje('Ese código no es una etiqueta del taller: ' + esc(txt), 'mal'); return; }
+        let hit = buscarPedido(allDocs, et);
+        if (!hit && et.orderId && et.orderId !== 'local') { try { const sn = await getDoc(doc(db, 'orders', et.orderId)); if (sn.exists()) hit = { id: sn.id, o: sn.data() }; } catch (e) { } }
+        if (!hit) { api.mensaje('No encuentro ese pedido en Transportes (¿todavía no está listo, o ya se entregó?).', 'warn'); return; }
+        const { id, o } = hit, ahoraISO = new Date().toISOString();
+        if (o.entregado === true) { api.mensaje(`${esc(o.cliente || '')} — ${esc(o.obra || '')}: ese pedido ya está entregado.`, 'warn'); return; }
+        if (et.tipo === 'CJ') {
+            const caja = ((o.taller || {}).cajas || {})[et.n] || null;
+            try { await updateDoc(doc(db, 'orders', id), { ['cajasCargadas.' + et.n]: { por: usuario.nombre, email: usuario.email, fecha: ahoraISO } }); } catch (e) { api.mensaje('No se pudo marcar la caja: ' + (e.message || e), 'mal'); return; }
+            api.mensaje(`📦 Caja ${esc(et.n)} de ${esc(o.obra || '')} cargada.`, 'ok');
+            api.cuerpo(caja ? `<h3>Trae</h3><div class="esc-items">${(caja.contenido || []).map(x => `<div><b>${x.n} ×</b>${esc(x.nom)}</div>`).join('')}</div>` : '');
+            return;
+        }
+        const iid = et.iid || iidDeCod(o, et.cod);
+        if (!iid || !itemsDe(o).includes(String(iid))) { api.mensaje(`${esc(et.cod || '')}: ese ítem no está en el pedido de ${esc(o.obra || '')}.`, 'mal'); return; }
+        const st = { ...(o.itemStatus || {}) }, ya = st[iid] && st[iid].estado === 'cargado' && st[iid].escaneado;
+        if (!ya) {
+            st[iid] = { estado: 'cargado', escaneado: true, por: usuario.nombre, fecha: ahoraISO };
+            try { await updateDoc(doc(db, 'orders', id), { ['itemStatus.' + iid]: st[iid] }); } catch (e) { api.mensaje('No se pudo marcar: ' + (e.message || e), 'mal'); return; }
+        }
+        o.itemStatus = st;
+        const items = itemsDe(o), carg = items.filter(x => st[x] && st[x].estado === 'cargado' && st[x].escaneado);
+        api.mensaje(`${ya ? 'Ya estaba cargado' : '✓ Cargado'}: <b>${esc(refItem(o, iid))}</b> · ${esc(o.cliente || '')} — ${esc(o.obra || '')} · ${carg.length} de ${items.length}`, 'ok');
+        api.cuerpo(`<h3>${esc(o.obra || '')} · ${carg.length} de ${items.length} a bordo</h3><div class="esc-items">${items.map(x => `<div class="${carg.includes(x) ? 'si' : ''}">${carg.includes(x) ? '✓ ' : ''}<b>${esc(refItem(o, x).split(' · ')[0])}</b>${esc(refItem(o, x).split(' · ').slice(1).join(' · '))}</div>`).join('')}</div>
+            <div class="esc-acc">${o.enRuta !== true ? `<button class="p" onclick="escSalirEnRuta('${id}')">🚚 ${carg.length >= items.length ? 'Todo cargado · salir en ruta' : 'Salir en ruta con lo cargado'}</button>` : '<span style="align-self:center">Este pedido ya va en ruta.</span>'}</div>`);
+        if (carg.length >= items.length && o.enRuta !== true) { try { if (navigator.vibrate) navigator.vibrate([80, 60, 80]); } catch (e) { } }
+    }
+    window.escSalirEnRuta = function (id) { if (escApi) { escApi.cerrar(); escApi = null; } marcarEnRuta(id); };
+    function abrirEscanerChofer(prim) {
+        if (escApi) return;
+        escApi = abrirEscaner({ titulo: 'Cargar en el camión', ayuda: 'Escanea la etiqueta de cada ítem al subirlo al camión. Con todos a bordo, sale en ruta.', onCodigo: alEscanearChofer, onCerrar: () => { escApi = null; } });
+        if (prim) setTimeout(() => alEscanearChofer(prim, parsearEtiqueta(prim), escApi), 400);
+    }
+    botonEscaner('Escanear para cargar', () => abrirEscanerChofer());
+    { const s0 = new URLSearchParams(location.search).get('s'); if (s0) { history.replaceState(null, '', location.pathname + location.hash); setTimeout(() => abrirEscanerChofer(s0), 600); } }
     // «↩ No va en ruta» (Dylan 2026-11-05, caso Daria — Casa naranjitos marcado por inadvertencia): deshace «En ruta» de UN
     // pedido sin tocar los demás del mismo viaje: el pedido vuelve a «En espera» (o a «resto por recoger» si ya estaba
     // entregado) y sale del viaje; si su obra ya no tiene ningún otro pedido a bordo, el costo del viaje se reparte de

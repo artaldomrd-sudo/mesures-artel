@@ -565,7 +565,8 @@
     import { mismaObra } from './obras-util.js';
     import { idProyectoDe, idsProyectoObra, pryChipHTML } from './proyecto-id.js';   // Nº de proyecto PRY-AAAA-NNN (2026-11-03)
     import { etiquetaPedido, etiquetaTrabajo, ESTADO_PEDIDO, ESTADO_TRABAJO } from './estados.js';   // nombres únicos de estados (auditoría 2026-11-12)
-    import { estadoEntrega, fabsDe, fabMeta, itemsDeFab, partesDeFab, listasFabrica, recibidas } from './partes.js';   // «Entregado en parte · falta …» (2026-11-24) · fabricante por ítem (2026-12-05)
+    import { estadoEntrega, fabsDe, fabMeta, itemsDeFab, partesDeFab, listasFabrica, recibidas, partesDeItem, itemsDe, refItem } from './partes.js';
+    import { abrirEscaner, botonEscaner, parsearEtiqueta, buscarPedido, iidDeCod } from './escaner.js';   // cámara del teléfono: recibir material por etiqueta (2026-12-30)   // «Entregado en parte · falta …» (2026-11-24) · fabricante por ítem (2026-12-05)
     // (2026-12-05, caso Lomita) Una obra con varios fabricantes: una línea por fabricante con su estado (en fábrica / listo, lo recoge
     // Transportes / en la obra / lo trae e instala X), para que el equipo vea de un vistazo qué material depende de quién.
     function fabricantesResumenHTML(o) {
@@ -2867,6 +2868,61 @@
             });
         } catch (e) { alert('No se pudo: ' + e.message); }
     };
+
+    // ───────── 📷 Recibir material escaneando la etiqueta del taller (Dylan 2026-12-30: «el instalador que descarga hará lo mismo con su
+    // celular para validar material recibido») ─────────
+    // Cada etiqueta de ÍTEM leída se apunta en una lista por pedido; «Material recibido» escribe UNA entrega con marcarEntregado (partes de
+    // los ítems escaneados; la misma escritura que Transportes), sin firma: la firma es el escaneo con la cuenta del instalador. Una etiqueta de
+    // CAJA marca cajasRecibidas.{n} y muestra lo que trae.
+    const escRecep = {};   // orderId → { o, iids:Set }
+    let escApiInst = null;
+    async function pedidoDeEtiqueta(et) {
+        let hit = buscarPedido(ordersCache, et);
+        if (!hit && et.orderId && et.orderId !== 'local') { try { const sn = await getDoc(doc(db, 'orders', et.orderId)); if (sn.exists()) hit = { id: sn.id, o: sn.data() }; } catch (e) { } }
+        return hit;
+    }
+    function escPintar(api, id) {
+        const r = escRecep[id]; if (!r) return; const o = r.o, items = itemsDe(o), ya = items.filter(x => partesDeItem(o, x).every(p => recibidas(o, x).includes(p.k)));
+        api.cuerpo(`<h3>${esc(o.cliente || '')} — ${esc(o.obra || '')} · ${r.iids.size} de ${items.length} escaneados</h3><div class="esc-items">${items.map(x => { const si = r.iids.has(x), antes = !si && ya.includes(x); return `<div class="${si || antes ? 'si' : ''}">${si ? '✓ ' : antes ? '✓ (ya recibido) ' : ''}<b>${esc(refItem(o, x).split(' · ')[0])}</b>${esc(refItem(o, x).split(' · ').slice(1).join(' · '))}</div>`; }).join('')}</div>
+            <div class="esc-acc"><button class="p" ${r.iids.size ? '' : 'disabled'} onclick="escConfirmarRecibido('${id}')">✅ Material recibido · ${r.iids.size} de ${items.length}</button></div>
+            <p style="font-size:12px;color:#5b6b7b;margin:8px 0 0">Lo que no escanees queda como pendiente de recibir (Transportes lo ve como «falta»).</p>`);
+    }
+    async function alEscanearInst(txt, et, api) {
+        if (!et) { api.mensaje('Ese código no es una etiqueta del taller: ' + esc(txt), 'mal'); return; }
+        const hit = await pedidoDeEtiqueta(et);
+        if (!hit) { api.mensaje('No encuentro ese pedido (¿es de otra obra, o ya se cerró?).', 'warn'); return; }
+        const { id, o } = hit, ahoraISO = new Date().toISOString();
+        if (et.tipo === 'CJ') {
+            const caja = ((o.taller || {}).cajas || {})[et.n] || null;
+            try { await updateDoc(doc(db, 'orders', id), { ['cajasRecibidas.' + et.n]: { por: usuario.nombre, email: usuario.email, fecha: ahoraISO } }); } catch (e) { api.mensaje('No se pudo marcar la caja: ' + (e.message || e), 'mal'); return; }
+            api.mensaje(`📦 Caja ${esc(et.n)} de ${esc(o.obra || '')} recibida.`, 'ok');
+            api.cuerpo(caja ? `<h3>Trae</h3><div class="esc-items">${(caja.contenido || []).map(x => `<div><b>${x.n} ×</b>${esc(x.nom)}</div>`).join('')}</div><p style="font-size:12px;color:#5b6b7b;margin-top:8px">Accesorios de: ${(caja.items || []).map(esc).join(', ')}</p>` : '<p>Esta caja no tiene contenido registrado en el taller.</p>');
+            return;
+        }
+        const iid = et.iid || iidDeCod(o, et.cod);
+        if (!iid || !itemsDe(o).includes(String(iid))) { api.mensaje(`${esc(et.cod || '')}: ese ítem no está en el pedido de ${esc(o.obra || '')}.`, 'mal'); return; }
+        escRecep[id] = escRecep[id] || { o, iids: new Set() }; escRecep[id].o = o; escRecep[id].iids.add(String(iid));
+        api.mensaje(`✓ <b>${esc(refItem(o, iid))}</b> · ${esc(o.obra || '')}`, 'ok'); escPintar(api, id);
+    }
+    window.escConfirmarRecibido = async function (id) {
+        const r = escRecep[id]; if (!r || !r.iids.size || !escApiInst) return; const o = r.o, partes = {};
+        r.iids.forEach(iid => { partes[iid] = partesDeItem(o, iid).map(p => p.k); });
+        const btn = escApiInst.overlay.querySelector('.esc-acc .p'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Guardando…'; }
+        try {
+            await marcarEntregado(db, id, o, usuario, { partes, firma: null, recibio: usuario.nombre, via: viaDe(o), desde: 'instalacion-escaneo', nota: 'Recibido en la obra escaneando las etiquetas · ' + r.iids.size + ' de ' + itemsDe(o).length + ' ítems · ' + usuario.nombre });
+            const jobs = jobsDeOrden(id).filter(j => ['pendiente', 'en_proceso'].includes(j.estado));
+            if (jobs.length) await addDoc(collection(db, 'movimientosInstalaciones'), { instalacionId: jobs[0].id, cliente: o.cliente || '', obra: o.obra || '', estado: jobs[0].estado, nota: 'Material recibido en la obra escaneando las etiquetas: ' + [...r.iids].map(x => refItem(o, x).split(' · ')[0]).join(', ') + ' (' + r.iids.size + ' de ' + itemsDe(o).length + ')', por: usuario.nombre, porEmail: usuario.email, fecha: serverTimestamp() });
+            delete escRecep[id];
+            escApiInst.mensaje(`✅ Material recibido: ${esc(o.obra || '')}. Transportes y la oficina ya lo ven.`, 'ok'); escApiInst.cuerpo('');
+        } catch (e) { escApiInst.mensaje('No se pudo registrar: ' + (e && e.message || e), 'mal'); if (btn) { btn.disabled = false; btn.textContent = '✅ Material recibido'; } }
+    };
+    function abrirEscanerInst(prim) {
+        if (escApiInst) return;
+        escApiInst = abrirEscaner({ titulo: 'Recibir material en la obra', ayuda: 'Escanea la etiqueta de cada ítem al bajarlo del camión y luego toca «Material recibido». Una caja de accesorios muestra lo que trae.', onCodigo: alEscanearInst, onCerrar: () => { escApiInst = null; } });
+        if (prim) setTimeout(() => alEscanearInst(prim, parsearEtiqueta(prim), escApiInst), 400);
+    }
+    botonEscaner('Escanear material', () => abrirEscanerInst());
+    { const s0 = new URLSearchParams(location.search).get('s'); if (s0) { history.replaceState(null, '', location.pathname + location.hash); setTimeout(() => abrirEscanerInst(s0), 800); } }
 </script>
 
 </body>

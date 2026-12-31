@@ -605,6 +605,18 @@ try {
   A(M.hojaCorte(demo).every(a => a.barraMm === (a.k === 'scr' ? 5900 : 6400)), 'bareta de screen en barra de 5900');
   M.aplicarAjustes({ sanear: 100, series: { E70: { hojaAlto: 72 } } });
   A(M.AJ.sanear === 100 && M.AJ.series.E70.hojaAlto === 72 && M.AJ.series.E70.perf.hoja.cod === 'CXP01' && M.AJ.series.P40.hoja === 49.6, 'aplicarAjustes conserva perfiles');
+  // Flujo por ÍTEM (2026-12-30): código del ítem en corte = cortado; prefijo por escáner; hoja de códigos; etiqueta final y de caja.
+  const pf = M.parsearCodigo('C:IT:AB12:PV1'); A(pf.pared === 'corte' && pf.txt === 'IT:AB12:PV1', 'prefijo de escáner de corte');
+  A(M.parsearCodigo('m:A:APROBADO').pared === 'mesa' && M.parsearCodigo('IT:AB12:PV1').pared === '', 'prefijo mesa / sin prefijo');
+  const p2 = M.pedidoDemo(); p2.taller = {}; const t0 = p2.tipos[0], hc2 = M.hojaCorte(p2);
+  A(M.etapaTipo(t0, hc2, p2) === 0, 'demo: sin marcas, por cortar');
+  M.marcar(p2, 'cor', t0.cod, true); A(M.etapaTipo(t0, hc2, p2) === 1, 'escaneo del ítem en corte = cortado (sin marcar barras)');
+  A(M.H(p2).cor[t0.cod] && M.H(p2).cor[t0.cod].t, 'la marca de cortado lleva firma');
+  const hoja = M.hojaPedidoHTML(p2); A(p2.tipos.every(t => hoja.includes('IT:' + M.ped4(p2) + ':' + t.cod)), 'hoja de códigos: un código por ítem');
+  const etq = M.etqItemHTML({ p: p2, t: t0 }); A(etq.includes('IT:' + M.ped4(p2) + ':' + t0.cod) && etq.includes('lbl item'), 'etiqueta final con código del ítem');
+  A(M.qrSVG('x', 20) === '', 'sin librería QR devuelve vacío (sandbox)');
+  const cj = M.cajaDeTipos(p2.tipos); A(cj.items.length === p2.tipos.length && cj.contenido.length > 0 && !cj.contenido.some(x => /Felpa|Escuadras/.test(x.nom)), 'caja de accesorios: herrajes sin consumibles');
+  A(M.etqCajaHTML({ p: p2, caja: { n: '1', ...cj } }).includes('CJ:' + M.ped4(p2) + ':1'), 'etiqueta de caja con código CJ');
   console.log('TALLER OK (' + r.barras + ' barras, ' + r.piezas + ' cortes en el ejemplo)');
 } catch (e) { fail++; console.error('  TALLER:', e.message); }
 console.log(`RENDER OK: ${ok} FAIL: ${fail}`);

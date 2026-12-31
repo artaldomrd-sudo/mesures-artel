@@ -6,6 +6,7 @@
 <title>Fábrica ARTAL · taller</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <style>
 :root{
   --azul:#0A3D62; --azul-2:#134f7c; --amarillo:#F2B705; --amarillo-2:#d9a200;
@@ -168,6 +169,7 @@ ol.cal{margin:8px 0 0 20px;padding:0;font-size:16px;line-height:1.6}
 .lbl.pieza{width:62mm;height:29mm;padding:1.5mm 2mm}
 .lbl.retal{width:62mm;height:50mm;padding:2mm 2.5mm}
 .lbl.item{width:62mm;height:100mm;padding:2.5mm 3mm}
+.lbl.caja{width:62mm;height:100mm;padding:2.5mm 3mm} .lbl.caja .l4{font-size:10px;line-height:1.25} .lbl .qr{display:block;flex:none}
 .lbl.tarjeta{width:86mm;height:54mm;padding:4mm 5mm;background:#0A3D62;color:#fff;border-radius:3mm;border:0}
 .lbl.tarjeta .l1{font-size:12px;letter-spacing:.08em} .lbl.tarjeta i{width:10mm;height:10mm;border-radius:50%;background:#F2B705;display:block}
 .lbl.tarjeta .cb{background:#fff;border-radius:2mm;padding:1mm 2mm;display:flex;align-items:center;gap:2mm;color:#000} .lbl.tarjeta .cb span{font-size:8px;color:#444}
@@ -175,12 +177,13 @@ ol.cal{margin:8px 0 0 20px;padding:0;font-size:16px;line-height:1.6}
 .tira .lbl.pieza{transform:scale(.85);transform-origin:top left;margin:0 -9mm -4mm 0}
 #print{display:none}
 .hoja-cod{page-break-after:always;padding:10mm;font-family:var(--fb)} .hoja-cod h1{font-size:26px;margin-bottom:4px} .hoja-cod p{color:#444;margin:0 0 10px}
-.hc-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8mm}
+.hc-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8mm} .hc-grid.items{grid-template-columns:repeat(3,1fr);gap:5mm} .hc .mini{font-size:11px;color:#444}
+.items-pared div.si{background:var(--ok-bg);border-color:#b7dfc6} .items-pared div.cal{background:#fff7dc;border-color:#f1d9a0}
 .hc{border:1px solid #333;border-radius:3mm;padding:4mm;display:flex;flex-direction:column;gap:2mm;break-inside:avoid} .hc b{font:700 18px var(--fd)} .hc .cb128{height:44px;max-width:100%;width:100%}
 body[data-print]:not([data-print=""]) #top,body[data-print]:not([data-print=""]) main,body[data-print]:not([data-print=""]) .toast{display:none !important}
 body[data-print]:not([data-print=""]) #print{display:block;background:#fff}
 body[data-print]:not([data-print=""]){background:#fff}
-@media print{body[data-print=pieza] .lbl.pieza,body[data-print=retal] .lbl.retal,body[data-print=item] .lbl.item,body[data-print=tarjeta] .lbl.tarjeta{page-break-after:always;border:0;margin:0}
+@media print{body[data-print=pieza] .lbl.pieza,body[data-print=retal] .lbl.retal,body[data-print=item] .lbl.item,body[data-print=caja] .lbl.caja,body[data-print=tarjeta] .lbl.tarjeta{page-break-after:always;border:0;margin:0}
 @page{margin:0}}
 </style>
 </head>
@@ -207,7 +210,7 @@ const AJ_DEFAULT = {
   barra: 6400, sanear: 80, kerf45: 7, kerf90: 5, retalMin: 1000, vidrioTallerM2: 0.35,
   // Paredes con escáner (2026-12-29): operarios con tarjeta y clave, mensajes de espera, impresión automática de etiquetas al cortar,
   // vidrios que no pasan por el taller (van directo a la obra) y estante donde se guardan los retales.
-  operarios: [], mensajes: {}, autoImprimir: true, vidrioDirecto: ['templado'], estanteRetales: 'A',
+  operarios: [], mensajes: {}, autoImprimir: true, escaneoPiezas: false, vidrioDirecto: ['templado'], estanteRetales: 'A',
   // Fórmulas por serie. E70 / E100 / E200 = hoja de fórmulas del proveedor (17/11/2026): hoja = H − hojaAlto; ancho de hoja =
   // A/n + hoja[n]. P40 deducidas de la hoja de corte real de Euroamerica (23/11/2026): CONFIRMAR antes del primer corte.
   series: {
@@ -229,7 +232,7 @@ let ACCESO = [];   // correos que entran sin el rol `taller` (calculadores/talle
 let USUARIO_ADMIN = false;
 function setAcceso(txt) { ACCESO = String(txt || '').split(/[\s,;]+/).map(e => e.trim().toLowerCase()).filter(e => /@/.test(e)); }
 if (typeof window !== 'undefined') window.setAcceso = setAcceso;
-function aplicarAjustes(obj) { if (!obj || typeof obj !== 'object') return; const base = JSON.parse(JSON.stringify(AJ_DEFAULT)); ['barra', 'sanear', 'kerf45', 'kerf90', 'retalMin', 'vidrioTallerM2'].forEach(k => { if (obj[k] != null && !isNaN(parseFloat(obj[k]))) base[k] = parseFloat(obj[k]); }); if (Array.isArray(obj.operarios)) base.operarios = obj.operarios.filter(o => o && o.codigo); if (obj.mensajes && typeof obj.mensajes === 'object') base.mensajes = { ...obj.mensajes }; if (obj.autoImprimir != null) base.autoImprimir = obj.autoImprimir !== false; if (Array.isArray(obj.vidrioDirecto)) base.vidrioDirecto = obj.vidrioDirecto.map(v => String(v).toLowerCase()); if (obj.estanteRetales) base.estanteRetales = String(obj.estanteRetales); if (obj.series) Object.keys(obj.series).forEach(s => { base.series[s] = Object.assign({}, base.series[s] || {}, obj.series[s]); if (base.series[s] && obj.series[s].perf) base.series[s].perf = Object.assign({}, (AJ_DEFAULT.series[s] || {}).perf || {}, obj.series[s].perf); }); if (Array.isArray(obj.calidad) && obj.calidad.length) base.calidad = obj.calidad.slice(); AJ = base; }
+function aplicarAjustes(obj) { if (!obj || typeof obj !== 'object') return; const base = JSON.parse(JSON.stringify(AJ_DEFAULT)); ['barra', 'sanear', 'kerf45', 'kerf90', 'retalMin', 'vidrioTallerM2'].forEach(k => { if (obj[k] != null && !isNaN(parseFloat(obj[k]))) base[k] = parseFloat(obj[k]); }); if (Array.isArray(obj.operarios)) base.operarios = obj.operarios.filter(o => o && o.codigo); if (obj.mensajes && typeof obj.mensajes === 'object') base.mensajes = { ...obj.mensajes }; if (obj.autoImprimir != null) base.autoImprimir = obj.autoImprimir !== false; if (obj.escaneoPiezas != null) base.escaneoPiezas = obj.escaneoPiezas === true; if (Array.isArray(obj.vidrioDirecto)) base.vidrioDirecto = obj.vidrioDirecto.map(v => String(v).toLowerCase()); if (obj.estanteRetales) base.estanteRetales = String(obj.estanteRetales); if (obj.series) Object.keys(obj.series).forEach(s => { base.series[s] = Object.assign({}, base.series[s] || {}, obj.series[s]); if (base.series[s] && obj.series[s].perf) base.series[s].perf = Object.assign({}, (AJ_DEFAULT.series[s] || {}).perf || {}, obj.series[s].perf); }); if (Array.isArray(obj.calidad) && obj.calidad.length) base.calidad = obj.calidad.slice(); AJ = base; }
 const ETAPAS = ['Corte', 'Ensamble', 'Vidrio', 'Herrajes', 'Calidad', 'Listo'];
 const r1 = v => Math.round(v * 10) / 10;
 const m2 = mm2 => (Math.round(mm2 / 1e4) / 100).toFixed(2);
@@ -361,14 +364,15 @@ let S = { activo: '', vista: 'pedidos', tab: 'montaje', sel: {}, ses: null };
 try { const g = JSON.parse(localStorage.getItem('artal_taller_ui') || 'null'); if (g) S = { ...S, ...g, ses: null }; } catch (e) { }
 function guardarUI() { try { localStorage.setItem('artal_taller_ui', JSON.stringify({ activo: S.activo, vista: S.vista, tab: S.tab, sel: S.sel })); } catch (e) { } }
 const ped = () => (typeof DIA !== 'undefined' && DIA.activo && PEDIDOS.find(p => p.id === DIA.activo)) || PEDIDOS.find(p => p.id === S.activo) || PEDIDOS.find(p => p.estado === 'en_taller') || PEDIDOS[0] || null;
-const H = p => { p = p || ped(); if (!p) return { corte: {}, ens: {}, vid: {}, her: {}, cal: {}, calChk: {}, pz: {}, aviso: {} }; p.taller = p.taller || {}; ['corte', 'ens', 'vid', 'her', 'cal', 'calChk', 'pz', 'aviso'].forEach(k => { p.taller[k] = p.taller[k] || {}; }); return p.taller; };
+const H = p => { p = p || ped(); if (!p) return { corte: {}, cor: {}, ens: {}, vid: {}, her: {}, cal: {}, calChk: {}, pz: {}, aviso: {}, cajas: {} }; p.taller = p.taller || {}; ['corte', 'cor', 'ens', 'vid', 'her', 'cal', 'calChk', 'pz', 'aviso', 'cajas'].forEach(k => { p.taller[k] = p.taller[k] || {}; }); return p.taller; };
 // Escritura del estado de un puesto: el módulo (Firebase) la reemplaza por una que también escribe en el pedido de la nube.
 let persistir = (p, path, val) => { if (p.id === 'demo') { try { localStorage.setItem('artal_taller_demo', JSON.stringify(p.taller)); } catch (e) { } return; } if (p.local) { try { const L = JSON.parse(localStorage.getItem('artal_taller_locales') || '[]'); const q = L.find(x => x.id === p.id); if (q) { q.taller = p.taller; localStorage.setItem('artal_taller_locales', JSON.stringify(L)); } } catch (e) { } } };
 // Una marca lleva quién y cuándo ({por, codigo, t}); `true` a secas = marcas de antes del 2026-12-29 (siguen valiendo: solo se mira si hay algo).
 function marcar(p, grupo, clave, val) { const h = H(p); if (val === true) val = typeof firma === 'function' ? firma() : { t: new Date().toISOString() }; if (val) h[grupo][clave] = val; else delete h[grupo][clave]; persistir(p, grupo + '.' + clave, val || null); }
 function etapaTipo(t, hc, p) {
   const h = H(p), barras = hc.flatMap(a => a.barras.map((b, i) => ({ b, done: !!h.corte[a.art + '_' + i] }))).filter(x => x.b.piezas.some(z => z.tipo === t.cod));
-  const cortado = barras.length ? barras.every(x => x.done) : (t.fam === 'otro' || !despiece(t).P.length);
+  // Cortado = el cortador escaneó el código del ítem (flujo por ítem, 2026-12-30), o todas las barras con piezas suyas están marcadas, o no lleva cortes.
+  const cortado = !!h.cor[t.cod] || (barras.length ? barras.every(x => x.done) : (t.fam === 'otro' || !despiece(t).P.length));
   if (h.cal[t.cod]) return 5; if (h.her[t.cod]) return 4; if (h.vid[t.cod]) return 3; if (h.ens[t.cod]) return 2; if (cortado) return 1; return 0;
 }
 function piezasCortadas(t, hc, p) { const h = H(p); let tot = 0, ok = 0; hc.forEach(a => a.barras.forEach((b, i) => b.piezas.forEach(z => { if (z.tipo === t.cod) { tot++; if (h.corte[a.art + '_' + i]) ok++; } }))); return { tot, ok }; }
@@ -430,7 +434,7 @@ function nav() {
   document.getElementById('modo').innerHTML = `<a href="#pedidos" class="${taller ? '' : 'on'}">Oficina</a><a href="#corte" class="${taller ? 'on' : ''}">Paredes</a>`;
   document.getElementById('sub').innerHTML = (taller ? TAL : OFI).map(x => `<a href="#${x[0]}" class="${x[0] === v ? 'on' : ''}">${x[1]}</a>`).join('') + `<span class="sep"></span>` + (p ? `<span class="chip amar">En el taller: ${esc(p.idProyecto || p.obra)}</span>` : '');
 }
-function ir() { const h = (location.hash || '#pedidos').slice(1); S.vista = [...OFI, ...TAL].some(x => x[0] === h) ? h : 'pedidos'; render(); }
+function ir() { const h = (location.hash || '#pedidos').slice(1); S.vista = [...OFI, ...TAL].some(x => x[0] === h) ? h : 'pedidos'; if (enPared()) S.op = cargarOp(S.vista); render(); }
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('hashchange', ir);
 function render() {
   nav(); const m = document.getElementById('main'); const V = { pedidos: vPedidos, pedido: vPedido, nuevo: vNuevo, ajustes: vAjustes, codigos: vCodigos, corte: vCorte, mesa: vMesa };
@@ -469,7 +473,7 @@ function cabPedido(p, r) {
 }
 function vPedido() {
   const p = ped(); if (!p) return sinPedido();
-  const r = resumenPedido(p), tabs = [['montaje', 'Listado de montaje'], ['corte', 'Hoja de corte'], ['vidrio', 'Vidrios'], ['herrajes', 'Herrajes'], ['etiquetas', 'Etiquetas'], ['avance', 'Avance por etapa']];
+  const r = resumenPedido(p), tabs = [['montaje', 'Listado de montaje'], ['corte', 'Hoja de corte'], ['vidrio', 'Vidrios'], ['herrajes', 'Herrajes'], ['etiquetas', 'Códigos y etiquetas'], ['avance', 'Avance por etapa']];
   let h = cabPedido(p, r) + `<div class="tabs">${tabs.map(t => `<button class="${S.tab === t[0] ? 'on' : ''}" onclick="act(()=>S.tab='${t[0]}')">${t[1]}</button>`).join('')}</div>`;
   if (S.tab === 'montaje') h += tabMontaje(p, r);
   if (S.tab === 'corte') h += tabCorte(p, r);
@@ -507,11 +511,15 @@ function copiar(btn, txt) { try { navigator.clipboard.writeText(txt).then(() => 
 if (typeof window !== 'undefined') window.copiar = copiar;
 function tabHerrajes(p, r) {
   const g = {}; r.d.HER.forEach(x => { (g[x.nom] = g[x.nom] || { nom: x.nom, n: 0, tipos: new Set() }); g[x.nom].n = r1(g[x.nom].n + x.n); g[x.nom].tipos.add(x.tipo); });
-  return `<div class="card scroll"><table><thead><tr><th>Herraje / accesorio</th><th class="n">Cantidad</th><th>Para los tipos</th></tr></thead><tbody>${Object.values(g).sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<tr><td>${esc(x.nom)}</td><td class="n"><b>${x.n}</b></td><td>${[...x.tipos].map(esc).join(', ')}</td></tr>`).join('')}</tbody></table><div class="mini" style="margin-top:8px">Cantidades genéricas por tipo; las referencias por serie se cargan en ⚙️ Ajustes cuando lleguen de Euroamerica. Más adelante esta lista se cruza con el inventario.</div></div>`;
+  return `<div class="card scroll"><table><thead><tr><th>Herraje / accesorio</th><th class="n">Cantidad</th><th>Para los tipos</th></tr></thead><tbody>${Object.values(g).sort((a, b) => a.nom.localeCompare(b.nom)).map(x => `<tr><td>${esc(x.nom)}</td><td class="n"><b>${x.n}</b></td><td>${[...x.tipos].map(esc).join(', ')}</td></tr>`).join('')}</tbody></table><div class="mini" style="margin-top:8px">Cantidades genéricas por tipo; las referencias por serie se cargan en ⚙️ Ajustes cuando lleguen de Euroamerica. Más adelante esta lista se cruza con el inventario.</div><div class="fila" style="margin-top:10px"><button class="btn" onclick="crearCajaPedido()">📦 Etiqueta de la caja de accesorios (todo el pedido)</button></div></div>`;
 }
 function tabEtiquetas(p, r) {
-  const u1 = r.d.P.filter(x => x.u === 1);
-  return `<div class="fila sb" style="margin-bottom:10px"><div class="leyenda">Una etiqueta por pieza cortada: el ensamblador reconoce la pieza sin medir (${r.d.P.length} en este pedido; aquí una unidad de cada tipo).</div><button class="btn" onclick="window.print()">🖨️ Imprimir</button></div><div class="grid g4" style="gap:8px">${u1.map(x => `<div class="etq"><span class="t">${esc(x.tipo)}${x.hoja ? ' · ' + x.hoja : ''}</span><span class="l">${x.largo}</span><span class="c">${esc(x.art)} · ${esc(x.nom)}</span><span class="c" style="text-align:right"><b>${x.pos}</b> · ${x.ang}°/${x.ang}°</span><span class="c">${esc(p.idProyecto || p.obra)} · ${esc(p.color || '')}</span><span class="c" style="text-align:right">${x.serie}</span></div>`).join('')}</div>`;
+  const u1 = r.d.P.filter(x => x.u === 1), cajas = Object.values(H(p).cajas || {}).filter(Boolean);
+  return `<div class="card" style="margin-bottom:12px"><div class="fila sb"><div><h3>Hoja de códigos del pedido</h3><div class="leyenda">Un código por ítem. Imprime dos: una para la sierra y otra para la mesa. El ítem se marca cortado, terminado y aprobado escaneando ese código en cada pared.</div></div><button class="btn p" onclick="imprimir('hojaPedido',[ped()])">🖨 Imprimir hoja de códigos</button></div>
+  <div class="hc-grid items" style="margin-top:10px">${p.tipos.map(t => `<div class="hc"><b>${esc(t.cod)} · ${t.A} × ${t.H}</b><span class="mini">${FAM_NOM[t.fam] || t.fam} · ${t.n} ud</span>${svgCode128('IT:' + ped4(p) + ':' + t.cod, 36)}</div>`).join('')}</div></div>
+  <div class="card" style="margin-bottom:12px"><div class="fila sb"><div><h3>Etiquetas finales (62 × 100)</h3><div class="leyenda">Las imprime calidad al aprobar cada ítem (Brother, película). Llevan QR para el teléfono del chofer y del instalador. Desde aquí se reimprimen.</div></div><button class="btn" onclick="imprimir('item', ped().tipos.map(t=>({p:ped(),t})))">🖨 Todas las etiquetas finales</button></div><div class="fila" style="gap:8px;margin-top:10px;flex-wrap:wrap">${p.tipos.slice(0, 4).map(t => etqItemHTML({ p, t })).join('')}</div></div>
+  <div class="card" style="margin-bottom:12px"><div class="fila sb"><div><h3>Cajas de accesorios</h3><div class="leyenda">Etiqueta con QR y lista de lo que trae la caja: al escanearla en la obra, el instalador ve el contenido. En la mesa se crea una por ítem; aquí una con los herrajes de todo el pedido.</div></div><button class="btn" onclick="crearCajaPedido()">📦 Caja con todo el pedido</button></div>${cajas.length ? `<div class="fila" style="gap:8px;margin-top:10px;flex-wrap:wrap">${cajas.map(c => etqCajaHTML({ p, caja: c })).join('')}</div>` : '<p class="ayuda" style="margin-top:8px">Sin cajas todavía.</p>'}</div>
+  <div class="fila sb" style="margin-bottom:10px"><div class="leyenda">Etiquetas por pieza (opcional, ajuste «escaneo por pieza»): ${r.d.P.length} en este pedido; aquí una unidad de cada tipo.</div><button class="btn" onclick="window.print()">🖨️ Imprimir</button></div><div class="grid g4" style="gap:8px">${u1.map(x => `<div class="etq"><span class="t">${esc(x.tipo)}${x.hoja ? ' · ' + x.hoja : ''}</span><span class="l">${x.largo}</span><span class="c">${esc(x.art)} · ${esc(x.nom)}</span><span class="c" style="text-align:right"><b>${x.pos}</b> · ${x.ang}°/${x.ang}°</span><span class="c">${esc(p.idProyecto || p.obra)} · ${esc(p.color || '')}</span><span class="c" style="text-align:right">${x.serie}</span></div>`).join('')}</div>`;
 }
 function tabAvance(p, r) {
   return `<div class="card scroll"><table><thead><tr><th>Tipo</th><th>Ud.</th>${ETAPAS.slice(0, 5).map(e => `<th>${e}</th>`).join('')}<th>Estado</th></tr></thead><tbody>${p.tipos.map((t, i) => { const e = r.et[i], pc = piezasCortadas(t, r.hc, p); return `<tr><td><b>${esc(t.cod)}</b> <span class="mini">${FAM_NOM[t.fam] || t.fam}</span></td><td>${t.n}</td>${ETAPAS.slice(0, 5).map((_, j) => `<td>${e > j ? '<span class="chip ok">✓</span>' : e === j ? `<span class="chip amar">${j === 0 ? pc.ok + '/' + pc.tot + ' cortes' : 'en curso'}</span>` : '<span class="mini">–</span>'}</td>`).join('')}<td>${e === 5 ? '<span class="chip ok">Listo para cargar</span>' : '<span class="chip">' + ETAPAS[e] + '</span>'}</td></tr>`; }).join('')}</tbody></table></div>`;
@@ -547,7 +555,7 @@ function vAjustes() {
   h += `<div class="card"><h3>Perfiles por serie</h3><div class="scroll"><table><thead><tr><th>Serie</th><th>Sección</th><th>Código</th><th>Artículo</th><th>Papel</th><th class="n">Corte</th><th class="n">Barra</th></tr></thead><tbody>${Object.entries(S_).flatMap(([s, d]) => Object.entries(d.perf || {}).map(([k, p]) => `<tr><td>${s}</td><td>${svgSecc(p.cod)}</td><td><input type="text" value="${esc(p.cod)}" style="width:110px" onchange="setAj('series.${s}.perf.${k}.cod', this.value)"></td><td><input type="text" value="${esc(p.nom)}" style="width:220px" onchange="setAj('series.${s}.perf.${k}.nom', this.value)"></td><td class="mini">${k}</td><td class="n">${p.ang}°</td><td class="n">${p.barra || AJ.barra}</td></tr>`)).join('')}</tbody></table></div><p class="mini" style="margin-top:8px">Secciones = recortes de la hoja de Euroamerica (mismo material). Los códigos «E100-…», «E200-…» y «P92-…» son provisionales hasta tener la lista del proveedor; la hoja exterior de proyectada (PYP02) usa el dibujo de PYP04.</p></div>`;
   h += `<div class="card"><h3>Operarios y tarjetas</h3><p class="ayuda" style="margin:6px 0 8px">Cada persona del taller tiene un código (va en su tarjeta, se escanea al llegar a una pared) y una clave de 4 dígitos por si el escáner falla. Las tarjetas se imprimen en «🏷 Códigos y tarjetas».</p><table><thead><tr><th>Código</th><th>Nombre</th><th>Clave</th><th>Correo (opcional)</th><th>Activo</th><th></th></tr></thead><tbody>${(AJ.operarios || []).map((o, i) => `<tr><td><input type="text" value="${esc(o.codigo)}" style="width:110px" onchange="AJ.operarios[${i}].codigo=this.value.trim().toUpperCase()"></td><td><input type="text" value="${esc(o.nombre || '')}" onchange="AJ.operarios[${i}].nombre=this.value"></td><td><input type="text" value="${esc(o.clave || '')}" style="width:80px" inputmode="numeric" onchange="AJ.operarios[${i}].clave=this.value.trim()"></td><td><input type="text" value="${esc(o.email || '')}" onchange="AJ.operarios[${i}].email=this.value.trim().toLowerCase()"></td><td><input type="checkbox" ${o.activo !== false ? 'checked' : ''} onchange="AJ.operarios[${i}].activo=this.checked"></td><td><button class="btn g" onclick="act(()=>AJ.operarios.splice(${i},1))">✕</button></td></tr>`).join('')}</tbody></table><div class="fila" style="margin-top:8px"><button class="btn" onclick="act(()=>{AJ.operarios=AJ.operarios||[];AJ.operarios.push({codigo:'OP-'+String(AJ.operarios.length+1).padStart(4,'0'),nombre:'',clave:'',activo:true})})">＋ Operario</button></div></div>
   <div class="card"><h3>Paredes: mensajes e impresión</h3><div class="fila" style="gap:12px;margin-top:10px;align-items:flex-start"><label class="f" style="flex:1;min-width:260px">Sin nada que hacer<textarea style="min-height:54px" onchange="AJ.mensajes=AJ.mensajes||{};AJ.mensajes.sinTrabajo=this.value">${esc(msg('sinTrabajo'))}</textarea></label><label class="f" style="flex:1;min-width:260px">Espera vidrio<textarea style="min-height:54px" onchange="AJ.mensajes=AJ.mensajes||{};AJ.mensajes.esperaVidrio=this.value">${esc(msg('esperaVidrio'))}</textarea></label><label class="f" style="flex:1;min-width:260px">Sin pedido en el taller<textarea style="min-height:54px" onchange="AJ.mensajes=AJ.mensajes||{};AJ.mensajes.sinPedido=this.value">${esc(msg('sinPedido'))}</textarea></label></div>
-  <div class="fila" style="gap:14px;margin-top:10px"><label class="f"><span><input type="checkbox" ${AJ.autoImprimir !== false ? 'checked' : ''} onchange="AJ.autoImprimir=this.checked"> Imprimir la tira de etiquetas al marcar «Barra cortada»</span></label><label class="f">Vidrios que van directo a obra (no pasan por el taller)<input type="text" value="${esc((AJ.vidrioDirecto || []).join(', '))}" onchange="AJ.vidrioDirecto=this.value.split(/[,;]/).map(v=>v.trim().toLowerCase()).filter(Boolean)"></label><label class="f">Estante de retales<input type="text" value="${esc(AJ.estanteRetales || 'A')}" style="width:90px" onchange="AJ.estanteRetales=this.value.trim()"></label></div><p class="ayuda" style="margin-top:8px">Impresión silenciosa en la pared: Chrome con <code>--kiosk-printing</code> y la Brother como impresora predeterminada con el rollo de 62 mm. Sin eso, sale el diálogo de imprimir.</p></div>`;
+  <div class="fila" style="gap:14px;margin-top:10px"><label class="f"><span><input type="checkbox" ${AJ.autoImprimir !== false ? 'checked' : ''} onchange="AJ.autoImprimir=this.checked"> Imprimir la tira de etiquetas por pieza al marcar «Barra cortada»</span></label><label class="f"><span><input type="checkbox" ${AJ.escaneoPiezas ? 'checked' : ''} onchange="AJ.escaneoPiezas=this.checked"> Exigir escanear cada pieza en la mesa antes de dar el ítem por terminado</span></label><label class="f">Vidrios que van directo a obra (no pasan por el taller)<input type="text" value="${esc((AJ.vidrioDirecto || []).join(', '))}" onchange="AJ.vidrioDirecto=this.value.split(/[,;]/).map(v=>v.trim().toLowerCase()).filter(Boolean)"></label><label class="f">Estante de retales<input type="text" value="${esc(AJ.estanteRetales || 'A')}" style="width:90px" onchange="AJ.estanteRetales=this.value.trim()"></label></div><p class="ayuda" style="margin-top:8px">Impresión silenciosa en la pared: Chrome con <code>--kiosk-printing</code> y la Brother como impresora predeterminada con el rollo de 62 mm. Sin eso, sale el diálogo de imprimir.</p></div>`;
   if (USUARIO_ADMIN) h += `<div class="card"><h3>Quién entra al taller</h3><p class="ayuda" style="margin:6px 0 8px">Mientras el sistema arranca, entran solo estos correos (uno por línea) y quien tenga el rol «Taller propio» en Usuarios y roles (hoy nadie). Con la lista vacía entra cualquier administrador. Se guarda con «Guardar en la nube».</p><textarea style="width:100%;min-height:70px;border:1px solid var(--linea);border-radius:8px;padding:8px" placeholder="correo@ejemplo.com" onchange="setAcceso(this.value)">${esc(ACCESO.join('\n'))}</textarea></div>`;
   h += `<div class="card"><h3>Control de calidad (10 puntos)</h3><ol style="margin:8px 0 0 18px;padding:0;font-size:14px">${AJ.calidad.map((c, i) => `<li><input type="text" value="${esc(c)}" style="width:100%" onchange="AJ.calidad[${i}]=this.value"></li>`).join('')}</ol></div></div>`;
   return h;
@@ -560,8 +568,10 @@ function vAjustes() {
 // (tallerDia/{fecha}) y aquí solo se avisa si alguien escanea en otra pared. Los clics siguen funcionando por si hay ratón.
 const PUESTOS = { corte: { tit: '🪚 Corte', sub: 'sierra · una barra a la vez' }, mesa: { tit: '🔩 Mesa', sub: 'ensamble · vidrio · herrajes · calidad' } };
 const ACCIONES = {
-  corte: [['BARRA_CORTADA', '✓ Barra cortada · etiquetas puestas', 'ok'], ['RETAL_ESTANTE', 'Retal al estante', 'az'], ['IMPRIMIR', '🖨 Imprimir etiquetas de esta barra', ''], ['MEDIDA_DISTINTA', '⚠ Medida distinta', 'warn'], ['FALTA_MATERIAL', '⚠ Falta material', 'warn'], ['DESHACER', '↩ Deshacer la anterior', 'g'], ['SALIR', 'Cerrar sesión', 'g']],
-  mesa: [['ENSAMBLADO', '✓ Ensamblado · imprime etiqueta', 'ok'], ['VIDRIO_PUESTO', '✓ Vidrio puesto', 'ok'], ['SIN_VIDRIO', 'Sin vidrio en taller · va directo a obra', 'az'], ['HERRAJES_OK', '✓ Herrajes completos y probados', 'ok'], ['APROBADO', '✓ Calidad aprobada · listo', 'ok'], ['RECHAZADO', '✗ Rechazado · vuelve', 'warn'], ['FALTA_MATERIAL', '⚠ Falta material', 'warn'], ['DESHACER', '↩ Deshacer lo último', 'g'], ['SALIR', 'Cerrar sesión', 'g']],
+  // Flujo por ÍTEM (Dylan 2026-12-30): el código de cada ítem (hoja del pedido) es la marca principal: en corte = «cortado, listo para
+  // ensamblar»; en la mesa = «terminado, listo para calidad»; calidad aprueba con A:APROBADO e imprime la etiqueta final (QR + código).
+  corte: [['HOJA', '🖨 Hoja de códigos del pedido', ''], ['BARRA_CORTADA', '✓ Barra cortada (guía de barras)', 'ok'], ['RETAL_ESTANTE', 'Retal al estante', 'az'], ['IMPRIMIR', '🖨 Etiquetas por pieza de esta barra', ''], ['MEDIDA_DISTINTA', '⚠ Medida distinta', 'warn'], ['FALTA_MATERIAL', '⚠ Falta material', 'warn'], ['DESHACER', '↩ Deshacer lo último', 'g'], ['SALIR', 'Cerrar sesión', 'g']],
+  mesa: [['ENSAMBLADO', '✓ Ítem terminado · listo para calidad', 'ok'], ['APROBADO', '✓ Calidad aprobada · imprime etiqueta final', 'ok'], ['RECHAZADO', '✗ Rechazado · vuelve a la mesa', 'warn'], ['ETIQUETA', '🖨 Etiqueta final de este ítem', ''], ['CAJA', '📦 Caja de accesorios · imprime etiqueta', ''], ['HOJA', '🖨 Hoja de códigos del pedido', ''], ['FALTA_MATERIAL', '⚠ Falta material', 'warn'], ['DESHACER', '↩ Deshacer lo último', 'g'], ['SALIR', 'Cerrar sesión', 'g']],
 };
 const MSG_DEFAULT = { sinTrabajo: 'No hay nada que hacer en este puesto ahora. Avisa al encargado o ayuda en la otra pared.', esperaVidrio: 'Este tipo espera vidrio. Si el vidrio va directo a la obra, escanea «Sin vidrio en taller».', sinPedido: 'La oficina todavía no mandó ningún pedido al taller.' };
 const msg = k => (AJ.mensajes && AJ.mensajes[k]) || MSG_DEFAULT[k] || '';
@@ -575,16 +585,18 @@ let alAprobar = () => { };                          // el módulo: al aprobar ca
 const opsActivos = () => (AJ.operarios || []).filter(o => o && o.activo !== false && o.codigo);
 const opPor = txt => { const t = String(txt || '').trim().toUpperCase(); return opsActivos().find(o => String(o.codigo).toUpperCase() === t || (o.clave && String(o.clave) === t)) || null; };
 const opNombre = c => { const o = opsActivos().find(x => x.codigo === c); return o ? o.nombre : c; };
-try { S.op = JSON.parse(localStorage.getItem('artal_taller_op') || 'null'); } catch (e) { S.op = null; }
-if (S.op && S.op.fecha !== hoyYmd()) S.op = null;   // una sesión no pasa de un día al siguiente
+// La sesión del operario se guarda POR PARED (`artal_taller_op_corte` / `_mesa`): con una sola mini PC y dos pantallas, las dos
+// ventanas comparten localStorage y una clave única hacía que la mesa «entrara» con la tarjeta del cortador (2026-12-30).
+function cargarOp(puesto) { let op = null; try { op = JSON.parse(localStorage.getItem('artal_taller_op_' + puesto) || localStorage.getItem('artal_taller_op') || 'null'); } catch (e) { } if (op && (op.fecha !== hoyYmd() || (op.puesto && op.puesto !== puesto))) op = null; return op; }
+S.op = null;
 function entrarOp(op, puesto) {
   S.op = { codigo: op.codigo, nombre: op.nombre, puesto, desde: ahoraISO(), fecha: hoyYmd() };
-  try { localStorage.setItem('artal_taller_op', JSON.stringify(S.op)); } catch (e) { }
+  try { localStorage.setItem('artal_taller_op_' + puesto, JSON.stringify(S.op)); localStorage.removeItem('artal_taller_op'); } catch (e) { }
   registrar({ tipo: 'entrada', codigo: op.codigo, nombre: op.nombre, puesto, fecha: hoyYmd(), t: ahoraISO() });
   const asignado = (DIA[puesto] || []).includes(op.codigo), otro = Object.keys(PUESTOS).find(k => k !== puesto && (DIA[k] || []).includes(op.codigo));
   toast(asignado || !otro ? `Hola, ${op.nombre}. ${PUESTOS[puesto].tit} abierto.` : `${op.nombre}: la oficina te puso hoy en ${PUESTOS[otro].tit}. Puedes seguir aquí, pero avisa.`, asignado || !otro ? 'ok' : 'warn');
 }
-function salirOp() { if (!S.op) return; registrar({ tipo: 'salida', codigo: S.op.codigo, nombre: S.op.nombre, puesto: S.op.puesto, fecha: hoyYmd(), t: ahoraISO() }); S.op = null; try { localStorage.removeItem('artal_taller_op'); } catch (e) { } S.retalPend = null; S.forzar = null; }
+function salirOp() { if (!S.op) return; registrar({ tipo: 'salida', codigo: S.op.codigo, nombre: S.op.nombre, puesto: S.op.puesto, fecha: hoyYmd(), t: ahoraISO() }); const pu = S.op.puesto; S.op = null; try { localStorage.removeItem('artal_taller_op_' + pu); localStorage.removeItem('artal_taller_op'); } catch (e) { } S.retalPend = null; S.forzar = null; }
 const firma = extra => Object.assign({ por: S.op ? S.op.nombre : (typeof window !== 'undefined' && window.tallerUsuario ? window.tallerUsuario.nombre : 'sin sesión'), codigo: S.op ? S.op.codigo : '', t: ahoraISO() }, extra || {});
 // Escáner = teclado: manda el texto y Enter. Lo que se teclea fuera de una casilla se junta y al Enter se interpreta (una clave de 4
 // dígitos tecleada a mano también vale, por si el escáner falla).
@@ -600,7 +612,17 @@ const ped4 = p => String(p.idProyecto || p.id || '').replace(/\W/g, '').slice(-4
 const pzKey = z => [z.tipo, z.u, z.art, z.hoja || '', z.pos, z.largo].join('|');
 function pzIdx(d, z) { const k = pzKey(z); return d.P.findIndex(x => pzKey(x) === k); }
 const enPared = () => S.vista === 'corte' || S.vista === 'mesa';
+// Prefijo por escáner (una sola PC con dos pantallas, 2026-12-30): el escáner de corte manda «C:» y el de mesa «M:» delante de todo
+// (se configura en el propio escáner). Una ventana que recibe un código de la OTRA pared lo reenvía por BroadcastChannel.
+function parsearCodigo(raw) { const t = String(raw || '').trim(); const m = t.match(/^(C|M):(.+)$/i); return m ? { pared: m[1].toUpperCase() === 'C' ? 'corte' : 'mesa', txt: m[2].trim() } : { pared: '', txt: t }; }
+const CANAL = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('artal-taller') : null;
+if (CANAL) CANAL.onmessage = ev => { const d = ev.data || {}; if (d.pared && d.pared === S.vista) procesarCodigoLocal(d.txt); };
 function procesarCodigo(raw) {
+  const q = parsearCodigo(raw);
+  if (q.pared && q.pared !== S.vista) { if (CANAL) CANAL.postMessage({ pared: q.pared, txt: q.txt }); toast(`Código del escáner de ${PUESTOS[q.pared].tit}: va a esa pantalla.`); return; }
+  procesarCodigoLocal(q.txt);
+}
+function procesarCodigoLocal(raw) {
   const txt = String(raw).trim(), up = txt.toUpperCase();
   const op = /^OP:/.test(up) ? opPor(up.slice(3)) : opPor(up);
   if (op) { if (!enPared()) { toast(`${op.nombre}: abre una pared (#corte o #mesa) para entrar.`, 'warn'); return; } if (S.op && S.op.codigo === op.codigo) { toast(`${op.nombre} ya está en este puesto.`); return; } if (S.op) salirOp(); entrarOp(op, S.vista); render(); return; }
@@ -608,7 +630,8 @@ function procesarCodigo(raw) {
   if (!S.op) { toast('Primero escanea tu tarjeta.', 'warn'); return; }
   if (/^A:/.test(up)) { accion(up.slice(2)); return; }
   if (/^PZ:/.test(up)) { const [, p4, idx] = up.split(':'); pieza(p4, parseInt(idx)); return; }
-  if (/^IT:/.test(up)) { const [, p4, cod] = txt.split(':'); const p = ped(); if (p && ped4(p) !== p4.toUpperCase()) { toast('Esa etiqueta es de otro pedido.', 'mal'); return; } if (p && p.tipos.some(t => t.cod === cod)) { S.sel.mesa = cod; render(); } return; }
+  if (/^IT:/.test(up)) { const pt = txt.split(':'); itemEscaneado(pt[1] || '', pt.slice(2).join(':')); return; }
+  if (/^CJ:/.test(up)) { const pt = txt.split(':'); const p = ped(); const c = p && (ped4(p) === String(pt[1] || '').toUpperCase()) ? H(p).cajas[pt[2]] : null; toast(c ? `Caja ${pt[2]}: ${(c.contenido || []).map(x => x.n + ' ' + x.nom).join(' · ')}` : 'Esa caja no es de este pedido.', c ? 'az' : 'warn'); return; }
   if (/^R:/.test(up)) { const r = RETALES.find(x => x.ref === up); toast(r ? `Retal ${r.ref}: ${r.art} ${r.largo} mm · estante ${r.estante || '—'}.` : `Retal ${up} no está en la lista (¿ya se usó?).`, r ? 'az' : 'warn'); return; }
   toast(`Código no reconocido: ${txt}`, 'mal');
 }
@@ -627,6 +650,7 @@ function accion(code) {
   const p = ped(); if (!p) { toast(msg('sinPedido'), 'warn'); return; }
   const r = resumenPedido(p), h = H(p);
   if (code === 'SALIR') { salirOp(); render(); return; }
+  if (code === 'HOJA') { imprimir('hojaPedido', [p]); return; }
   if (code === 'FALTA_MATERIAL' || code === 'MEDIDA_DISTINTA') { const ctx = S.vista === 'corte' ? (barraActual(p, r) || {}) : (tipoActual(p, r) || {}); const txt = S.vista === 'corte' && ctx.a ? `${ctx.a.art} barra ${ctx.idx + 1}` : (ctx.t ? ctx.t.cod : ''); marcar(p, 'aviso', code + '_' + Date.now(), firma({ que: code, txt, puesto: S.vista })); registrar({ tipo: 'incidencia', que: code, detalle: txt, orderId: p.id, idProyecto: p.idProyecto || '', codigo: S.op.codigo, nombre: S.op.nombre, puesto: S.vista, fecha: hoyYmd(), t: ahoraISO() }); toast(code === 'FALTA_MATERIAL' ? 'Avisado a la oficina: falta material. Sigue con lo que puedas.' : 'Avisado a la oficina: medida distinta. No cortes esa pieza hasta que confirmen.', 'warn'); render(); return; }
   if (S.vista === 'corte') {
     const ba = barraActual(p, r);
@@ -637,15 +661,52 @@ function accion(code) {
   } else {
     const x = tipoActual(p, r); if (!x) { toast(msg('sinTrabajo'), 'warn'); return; }
     const t = x.t, cod = t.cod, d = despiece(t), tot = d.P.length, dP = despiecePedido(p), esc_ = Object.keys(h.pz).filter(k => k.startsWith(cod + '|')).length;
-    if (code === 'ENSAMBLADO') { if (h.ens[cod]) { toast(`${cod} ya está ensamblado.`); return; } if (esc_ < tot && !(S.forzar && S.forzar.cod === cod && Date.now() - S.forzar.t < 40000)) { S.forzar = { cod, t: Date.now() }; toast(`Faltan ${tot - esc_} piezas de ${cod} por escanear. Escanéalas, o vuelve a escanear ENSAMBLADO para marcarlo igual.`, 'warn'); render(); return; } marcar(p, 'ens', cod, firma(esc_ < tot ? { forzado: true, escaneadas: esc_, de: tot } : {})); S.forzar = null; imprimir('item', [{ p, t }]); toast(`${cod} ensamblado. Pega la etiqueta grande.`, 'ok'); render(); return; }
+    if (code === 'ENSAMBLADO') { terminarItem(p, t); return; }
+    if (code === 'ETIQUETA') { imprimir('item', [{ p, t }]); return; }
+    if (code === 'CAJA') { crearCaja(p, [t]); return; }
     if (code === 'VIDRIO_PUESTO' || code === 'SIN_VIDRIO') { if (!h.ens[cod]) { toast(`${cod} todavía no está ensamblado.`, 'warn'); return; } marcar(p, 'vid', cod, firma(code === 'SIN_VIDRIO' ? { sinVidrio: true } : {})); toast(code === 'SIN_VIDRIO' ? `${cod}: sin vidrio en taller, va directo a la obra.` : `${cod}: vidrio puesto.`, 'ok'); render(); return; }
     if (code === 'HERRAJES_OK') { if (!h.vid[cod]) { toast(msg('esperaVidrio'), 'warn'); return; } marcar(p, 'her', cod, firma()); toast(`${cod}: herrajes completos.`, 'ok'); render(); return; }
-    if (code === 'APROBADO') { if (!h.her[cod]) { toast(`${cod}: primero herrajes.`, 'warn'); return; } const chk = {}; AJ.calidad.forEach((c, i) => { chk[i] = true; }); h.calChk[cod] = chk; persistir(p, 'calChk.' + cod, chk); marcar(p, 'cal', cod, firma()); alAprobar(p, t); toast(`${cod} aprobado · listo para cargar.`, 'ok'); render(); return; }
+    if (code === 'APROBADO') { if (!h.ens[cod]) { toast(`${cod} todavía no está terminado en la mesa (escanea su código al terminarlo).`, 'warn'); return; } if (!h.her[cod]) { marcar(p, 'vid', cod, h.vid[cod] || firma()); marcar(p, 'her', cod, firma()); } const chk = {}; AJ.calidad.forEach((c, i) => { chk[i] = true; }); h.calChk[cod] = chk; persistir(p, 'calChk.' + cod, chk); marcar(p, 'cal', cod, firma()); alAprobar(p, t); imprimir('item', [{ p, t }]); toast(`${cod} aprobado · pega la etiqueta final. Listo para cargar.`, 'ok'); render(); return; }
     if (code === 'RECHAZADO') { const que = h.cal[cod] ? 'cal' : h.her[cod] ? 'her' : h.vid[cod] ? 'vid' : h.ens[cod] ? 'ens' : ''; if (!que) { toast(`${cod} no tiene nada que rechazar.`); return; } marcar(p, que, cod, null); marcar(p, 'aviso', 'RECHAZADO_' + Date.now(), firma({ que: 'RECHAZADO', txt: cod, puesto: 'mesa' })); registrar({ tipo: 'incidencia', que: 'RECHAZADO', detalle: cod, orderId: p.id, idProyecto: p.idProyecto || '', codigo: S.op.codigo, nombre: S.op.nombre, puesto: 'mesa', fecha: hoyYmd(), t: ahoraISO() }); toast(`${cod} rechazado: vuelve a ${ETAPAS[etapaTipo(t, r.hc, p)]}.`, 'warn'); render(); return; }
     if (code === 'DESHACER') { const que = h.cal[cod] ? 'cal' : h.her[cod] ? 'her' : h.vid[cod] ? 'vid' : h.ens[cod] ? 'ens' : ''; if (!que) { toast('Nada que deshacer en ' + cod); return; } marcar(p, que, cod, null); toast(`Deshecho: ${cod} vuelve a ${ETAPAS[etapaTipo(t, r.hc, p)]}.`); render(); return; }
   }
   toast('Esa acción no es de esta pared.', 'warn');
 }
+// Código de ÍTEM (hoja del pedido o etiqueta final). Corte: «cortado». Mesa: «terminado» si estaba cortado; si ya está terminado, lo
+// deja elegido para calidad.
+function itemEscaneado(p4, cod) {
+  const p = ped(); if (!p) { toast(msg('sinPedido'), 'warn'); return; }
+  if (ped4(p) !== String(p4).toUpperCase()) { toast('Esa etiqueta es de OTRO pedido.', 'mal'); return; }
+  const t = p.tipos.find(x => x.cod === cod); if (!t) { toast(`${cod}: ese ítem no está en este pedido.`, 'mal'); return; }
+  const r = resumenPedido(p), et = r.et[p.tipos.indexOf(t)]; S.sel.mesa = cod;
+  if (S.vista === 'corte') { if (et >= 1) { toast(`${cod} ya estaba cortado${et >= 2 ? ' (y ya está en la mesa)' : ''}.`); render(); return; } marcar(p, 'cor', cod, firma()); toast(`${cod} cortado · listo para ensamblar.`, 'ok'); render(); return; }
+  if (et === 0) { toast(`${cod} todavía no está cortado: lo marca el cortador al escanearlo.`, 'warn'); render(); return; }
+  if (et >= 4) { toast(et === 5 ? `${cod} ya está aprobado.` : `${cod} está terminado: revisa los puntos y escanea «Calidad aprobada».`, 'az'); render(); return; }
+  terminarItem(p, t);
+}
+// «Ítem terminado» en la mesa = ensamble + vidrio + herrajes de una vez (Dylan 2026-12-30: el ensamblador marca el ítem completo; calidad
+// revisa). Con el ajuste «escaneo por pieza» exige las piezas escaneadas (o un segundo escaneo en 40 s para forzar).
+function terminarItem(p, t) {
+  const h = H(p), cod = t.cod, r = resumenPedido(p), et = r.et[p.tipos.indexOf(t)];
+  if (et === 0) { toast(`${cod} todavía no está cortado.`, 'warn'); return; }
+  if (h.her[cod]) { toast(`${cod} ya está terminado${h.cal[cod] ? ' y aprobado' : ''}.`); return; }
+  const tot = despiece(t).P.length, esc_ = Object.keys(h.pz).filter(k => k.startsWith(cod + '|')).length;
+  if (AJ.escaneoPiezas && esc_ < tot && !(S.forzar && S.forzar.cod === cod && Date.now() - S.forzar.t < 40000)) { S.forzar = { cod, t: Date.now() }; toast(`Faltan ${tot - esc_} piezas de ${cod} por escanear. Escanéalas, o vuelve a escanear para marcarlo igual.`, 'warn'); render(); return; }
+  const directo = (AJ.vidrioDirecto || ['templado']).some(v => String(t.vid).toLowerCase().includes(v));
+  if (!h.ens[cod]) marcar(p, 'ens', cod, firma(AJ.escaneoPiezas && esc_ < tot ? { forzado: true, escaneadas: esc_, de: tot } : {}));
+  if (!h.vid[cod]) marcar(p, 'vid', cod, firma(directo ? { sinVidrio: true } : {}));
+  marcar(p, 'her', cod, firma()); S.forzar = null;
+  toast(`${cod} terminado · listo para calidad.${directo ? ' (vidrio directo a obra)' : ''}`, 'ok'); render();
+}
+// Caja de accesorios: una por ítem (mesa) o una del pedido (oficina). Contenido = herrajes del despiece. Se guarda en taller.cajas.{n}
+// y la etiqueta lleva QR + código CJ:<ped4>:<n>; al escanearla en la obra, el instalador ve lo que trae.
+function cajaDeTipos(tipos) { const g = {}; tipos.forEach(t => despiece(t).HER.forEach(x => { if (/Felpa|Escuadras/.test(x.nom)) return; g[x.nom] = g[x.nom] || { n: 0, nom: x.nom }; g[x.nom].n = r1(g[x.nom].n + x.n); })); return { items: tipos.map(t => t.cod), contenido: Object.values(g).sort((a, b) => a.nom.localeCompare(b.nom)) }; }
+function crearCaja(p, tipos) {
+  const h = H(p), c = cajaDeTipos(tipos); if (!c.contenido.length) { toast('Estos ítems no llevan herrajes calculados.', 'warn'); return null; }
+  const n = String(Object.keys(h.cajas).length + 1); const caja = firma({ n, items: c.items, contenido: c.contenido });
+  marcar(p, 'cajas', n, caja); imprimir('caja', [{ p, caja }]); toast(`Caja ${n} creada · pega la etiqueta en la caja.`, 'ok'); render(); return caja;
+}
+if (typeof window !== 'undefined') window.crearCajaPedido = () => { const p = ped(); if (p) crearCaja(p, p.tipos); };
 function pieza(p4, idx) {
   const p = ped(); if (!p) return; if (ped4(p) !== String(p4).toUpperCase()) { toast('Esa pieza es de OTRO pedido. Apártala.', 'mal'); return; }
   const d = despiecePedido(p), z = d.P[idx]; if (!z) { toast('Etiqueta no reconocida en este pedido.', 'mal'); return; }
@@ -658,12 +719,26 @@ function pieza(p4, idx) {
 function etiquetasDeBarra(p, a, b) { const d = despiecePedido(p); return b.piezas.map(z => ({ p, z, idx: pzIdx(d, z), art: a.art, nom: a.nom })); }
 function etqPiezaHTML(e) { const z = e.z; return `<div class="lbl pieza"><div class="l1"><b>${esc(z.tipo)}${z.hoja ? '·' + esc(z.hoja) : ''}</b><b>${esc(z.pos)}</b></div><div class="l2">${z.largo}</div><div class="l3"><span>${esc(e.art)} · ${esc(z.serie)} · ${esc(e.p.color || '')} · ${z.ang}°</span>${svgCode128('PZ:' + ped4(e.p) + ':' + e.idx, 26)}</div></div>`; }
 function etqRetalHTML(r) { return `<div class="lbl retal"><div class="l0">${esc(r.ref)}</div><div class="l1b">${esc(r.art)} · ${esc(r.serie)} · ${esc(r.color || '')}</div><div class="l2">${r.largo} mm</div><div class="l3"><span>estante ${esc(r.estante || '')} · ${hoyYmd()}</span>${svgCode128('R:' + r.ref, 30)}</div></div>`; }
-function etqItemHTML(e) { const p = e.p, t = e.t, d = despiece(t); return `<div class="lbl item"><div class="l1"><b style="font-size:34px">${esc(t.cod)}</b><span>${esc(p.idProyecto || '')}</span></div><div class="l1b">${esc(p.obra)}${t.ubi ? ' · ' + esc(t.ubi) : ''}</div><div class="l4">${FAM_NOM[t.fam] || t.fam}${t.hojas ? ' ' + t.hojas + ' hojas' : ''} · ${esc(t.serie)} ${esc(p.color || '')}<br><b style="font-size:22px">${t.A} × ${t.H}</b> · ${esc(t.vid)} · ${t.n} ud${d.V.length ? '<br>vidrio ' + d.V.map(v => v.w + '×' + v.h).join(' · ') : ''}</div><div class="l3"><span>Fábrica ARTAL · ${hoyYmd()}</span>${svgCode128('IT:' + ped4(p) + ':' + t.cod, 34)}</div></div>`; }
+// QR (qrcode-generator por CDN; sin la librería, p. ej. en verify.mjs, devuelve ''). Lo lee la cámara del teléfono (ops/escaner.js) y
+// cualquier cámara: es una dirección de ops/escanear.html que manda a Transportes o Instalación según quién escanea.
+const BASE_OPS = (typeof location !== 'undefined' && location.href) ? new URL('ops/', location.href).href : 'https://artaldomrd-sudo.github.io/mesures-artel/ops/';
+const qrPayload = partes => BASE_OPS + 'escanear.html?s=' + encodeURIComponent(partes.join('|'));
+const qrItem = (p, t) => qrPayload(['IT', p.local ? 'local' : p.id, t.iid || '', t.cod]);
+const qrCaja = (p, n) => qrPayload(['CJ', p.local ? 'local' : p.id, String(n)]);
+function qrSVG(txt, mm) { if (typeof qrcode === 'undefined') return ''; try { const q = qrcode(0, 'M'); q.addData(String(txt)); q.make(); const n = q.getModuleCount(); let r = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; return `<svg class="qr" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" style="width:${mm}mm;height:${mm}mm"><rect width="${n}" height="${n}" fill="#fff"/><g fill="#000">${r}</g></svg>`; } catch (e) { return ''; } }
+// Etiqueta FINAL del ítem (62 × 100, película): la pone calidad al aprobar; viaja en el camión y la lee el chofer al cargar y el instalador al recibir.
+function etqItemHTML(e) { const p = e.p, t = e.t, d = despiece(t); return `<div class="lbl item"><div class="l1"><b style="font-size:34px">${esc(t.cod)}</b><span>${esc(p.idProyecto || '')}</span></div><div class="l1b">${esc(p.obra)}${t.ubi ? ' · ' + esc(t.ubi) : ''}</div><div class="l4">${FAM_NOM[t.fam] || t.fam}${t.hojas ? ' ' + t.hojas + ' hojas' : ''} · ${esc(t.serie)} ${esc(p.color || '')}<br><b style="font-size:22px">${t.A} × ${t.H}</b> · ${esc(t.vid)} · ${t.n} ud${d.V.length ? '<br>vidrio ' + d.V.map(v => v.w + '×' + v.h).join(' · ') : ''}</div><div class="l3" style="align-items:flex-end">${qrSVG(qrItem(p, t), 24)}<div style="display:flex;flex-direction:column;align-items:flex-end;gap:1mm"><span>Fábrica ARTAL · ${hoyYmd()}</span>${svgCode128('IT:' + ped4(p) + ':' + t.cod, 30)}</div></div></div>`; }
+function etqCajaHTML(e) { const p = e.p, c = e.caja; return `<div class="lbl caja"><div class="l1"><b style="font-size:26px">📦 CAJA ${esc(c.n)}</b><span>${esc(p.idProyecto || '')}</span></div><div class="l1b">${esc(p.obra)} · accesorios de: ${(c.items || []).map(esc).join(', ')}</div><div class="l4">${(c.contenido || []).map(x => `${x.n} × ${esc(x.nom)}`).join('<br>')}</div><div class="l3" style="align-items:flex-end">${qrSVG(qrCaja(p, c.n), 22)}<div style="display:flex;flex-direction:column;align-items:flex-end;gap:1mm"><span>Fábrica ARTAL · ${hoyYmd()}</span>${svgCode128('CJ:' + ped4(p) + ':' + c.n, 28)}</div></div></div>`; }
+// Hoja de códigos del PEDIDO (A4/carta): un código por ítem. El cortador la tiene en la sierra, el ensamblador en la mesa.
+function hojaPedidoHTML(p) {
+  return `<section class="hoja-cod"><h1>${esc(p.idProyecto || p.obra)} · códigos de los ítems</h1><p>${esc(p.obra)}${p.color ? ' · ' + esc(p.color) : ''} · ${p.tipos.length} ítems. <b>Corte</b>: escanea el ítem al TERMINAR de cortarlo (pasa a la mesa). <b>Mesa</b>: escanéalo al terminarlo (pasa a calidad). <b>Calidad</b>: escanéalo, revisa y escanea «Calidad aprobada» (sale la etiqueta final).</p>
+  <div class="hc-grid items">${p.tipos.map(t => `<div class="hc"><b>${esc(t.cod)} · ${t.A} × ${t.H}</b><span class="mini">${FAM_NOM[t.fam] || t.fam}${t.hojas ? ' ' + t.hojas + ' hojas' : ''} · ${esc(t.serie)} · ${t.n} ud${t.ubi ? ' · ' + esc(t.ubi) : ''}</span>${svgCode128('IT:' + ped4(p) + ':' + t.cod, 44)}</div>`).join('')}</div></section>`;
+}
 function etqTarjetaHTML(o) { return `<div class="lbl tarjeta"><div class="l1"><b>ARTAL · FÁBRICA</b><i></i></div><div><div style="font:700 22px var(--fd)">${esc(o.nombre)}</div><div class="mini" style="color:#bcd0e2">Taller</div></div><div class="cb">${svgCode128('OP:' + o.codigo, 34)}<span>${esc(o.codigo)}</span></div></div>`; }
 function imprimir(tipo, items) {
   if (typeof document === 'undefined' || !items || !items.length) return;
   let box = document.getElementById('print'); if (!box) { box = document.createElement('div'); box.id = 'print'; document.body.appendChild(box); }
-  const fn = { pieza: etqPiezaHTML, retal: etqRetalHTML, item: etqItemHTML, tarjeta: etqTarjetaHTML, codigos: hojaCodigosHTML }[tipo];
+  const fn = { pieza: etqPiezaHTML, retal: etqRetalHTML, item: etqItemHTML, caja: etqCajaHTML, tarjeta: etqTarjetaHTML, codigos: hojaCodigosHTML, hojaPedido: hojaPedidoHTML }[tipo];
   box.innerHTML = tipo === 'codigos' ? hojaCodigosHTML() : items.map(fn).join('');
   document.body.dataset.print = tipo;
   const fin = () => { document.body.dataset.print = ''; box.innerHTML = ''; window.removeEventListener('afterprint', fin); };
@@ -704,6 +779,7 @@ function vCorte() {
   html += `<div class="prog am" style="margin-bottom:12px"><i style="width:${Math.round(100 * hechas / Math.max(1, r.barras))}%"></i></div><div class="pared"><div class="cola-l"><div class="eyebrow">${hechas} de ${r.barras} barras cortadas</div>`;
   r.hc.forEach(x => { const hx = x.barras.filter((bb, i) => h.corte[x.art + '_' + i]).length; html += `<button class="${ba && x.art === ba.a.art ? 'on' : ''} ${hx === x.barras.length ? 'done' : ''}" onclick="act(()=>S.sel.corte='${esc(x.art)}')"><span><b>${esc(x.art)}</b> ${esc(x.nom)}<br><small>serie ${x.serie} · ${x.ang}° · ${x.piezas.length} cortes</small></span><span class="chip ${hx === x.barras.length ? 'ok' : hx ? 'amar' : ''}">${hx}/${x.barras.length}</span></button>`; });
   html += `</div><div>`;
+  html += `<div class="fila sb" style="margin-bottom:6px"><div class="eyebrow">Ítems · escanea el código del ítem al terminar de cortarlo</div><button class="btn" onclick="accion('HOJA')">🖨 Hoja de códigos</button></div><div class="pz items-pared">${p.tipos.map((t, i) => `<div class="${r.et[i] >= 1 ? 'si' : ''}"><b>${esc(t.cod)}</b><span class="pos">${t.A} × ${t.H} · ${t.n} ud</span><small>${r.et[i] >= 2 ? '✓ cortado · en la mesa' : r.et[i] === 1 ? '✓ cortado · listo para ensamblar' : 'por cortar'}</small></div>`).join('')}</div>`;
   if (S.retalPend) html += `<div class="nota az grande">📦 <b>Retal de ${S.retalPend.largo} mm</b> (${esc(S.retalPend.nom)}): pega la etiqueta <b>${esc(S.retalPend.ref)}</b> dentro del canal y escanea <b>Retal al estante</b>. Si no hay etiqueta, escanea Imprimir.</div>`;
   if (ba) {
     const d = despiecePedido(p);
@@ -721,20 +797,25 @@ function vMesa() {
   const p = ped(); if (!p) return cabPared('mesa') + `<div class="vac espera">${esc(msg('sinPedido'))}</div>`;
   const r = resumenPedido(p), h = H(p), x = tipoActual(p, r);
   let html = cabPared('mesa') + `<div class="pared"><div class="cola-l"><div class="eyebrow">Tipos del pedido</div>`;
-  p.tipos.forEach((t, i) => { const et = r.et[i], pcs = piezasCortadas(t, r.hc, p); html += `<button class="${x && t.cod === x.t.cod ? 'on' : ''} ${et === 5 ? 'done' : ''}" onclick="act(()=>S.sel.mesa='${esc(t.cod)}')"><span><b>${esc(t.cod)}</b> ${FAM_NOM[t.fam] || t.fam} · ${t.n} ud<br><small>${t.A} × ${t.H} · ${esc(t.serie)}</small></span><span class="chip ${et === 5 ? 'ok' : et ? 'amar' : ''}">${et === 0 ? `corte ${pcs.ok}/${pcs.tot}` : ETAPAS[et]}</span></button>`; });
+  const etTxt = et => et === 0 ? 'por cortar' : et === 1 ? 'para ensamblar' : et < 4 ? 'en la mesa' : et === 4 ? 'para calidad' : 'aprobado';
+  p.tipos.forEach((t, i) => { const et = r.et[i]; html += `<button class="${x && t.cod === x.t.cod ? 'on' : ''} ${et === 5 ? 'done' : ''}" onclick="act(()=>S.sel.mesa='${esc(t.cod)}')"><span><b>${esc(t.cod)}</b> ${FAM_NOM[t.fam] || t.fam} · ${t.n} ud<br><small>${t.A} × ${t.H} · ${esc(t.serie)}</small></span><span class="chip ${et === 5 ? 'ok' : et === 4 ? 'amar' : et ? 'azul' : ''}">${etTxt(et)}</span></button>`; });
+  html += `<button onclick="accion('HOJA')" style="justify-content:center">🖨 Hoja de códigos</button>`;
   html += `</div><div>`;
   const avisos = Object.values(h.aviso || {}).filter(a => a && a.que === 'FALTA_MATERIAL' && a.puesto === 'mesa');
-  if (!x) html += `<div class="ahora espera"><h2>${p.tipos.every((t, i) => r.et[i] === 5) ? '✓ Todo el pedido está aprobado' : 'Nada listo para la mesa todavía'}</h2><p class="ayuda">${p.tipos.every((t, i) => r.et[i] === 5) ? 'Avisa a la oficina: el pedido puede salir.' : 'El corte no ha terminado ningún tipo. ' + esc(msg('sinTrabajo'))}</p></div>`;
+  if (!x) html += `<div class="ahora espera"><h2>${p.tipos.every((t, i) => r.et[i] === 5) ? '✓ Todo el pedido está aprobado' : 'Nada listo para la mesa todavía'}</h2><p class="ayuda">${p.tipos.every((t, i) => r.et[i] === 5) ? 'Avisa a la oficina: el pedido puede salir.' : 'El corte no ha terminado ningún ítem. ' + esc(msg('sinTrabajo'))}</p></div>`;
   else {
     const t = x.t, et = x.et, d = despiece(t), dP = despiecePedido(p), cod = t.cod, esc_ = new Set(Object.keys(h.pz).filter(k => k.startsWith(cod + '|')).map(k => parseInt(k.split('|')[1])));
-    const pasos = [['Ensamble', !!h.ens[cod]], ['Vidrio', !!h.vid[cod]], ['Herrajes', !!h.her[cod]], ['Calidad', !!h.cal[cod]]];
+    const terminado = !!h.her[cod];
+    const pasos = [['Cortado', et >= 1], ['Terminado en la mesa', terminado], ['Calidad', !!h.cal[cod]]];
     const directo = (AJ.vidrioDirecto || ['templado']).some(v => String(t.vid).toLowerCase().includes(v));
     html += `<div class="ahora"><div class="fila sb"><div><div class="eyebrow">Ahora · ${FAM_NOM[t.fam] || t.fam} · ${t.n} ud · ${esc(t.serie)} ${esc(p.color || '')}</div><h2>${esc(cod)} · ${t.A} × ${t.H}</h2><div class="mini">${esc(t.vid)}${t.ubi ? ' · ' + esc(t.ubi) : ''}${t.mosq ? ' · con mosquitera' : ''}</div></div>${svgTipo(t)}</div>
-    <div class="pasos">${pasos.map(([n, ok], i) => `<span class="paso ${ok ? 'ok' : (i === et - 1 ? 'on' : '')}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>`;
-    if (et === 1) html += `<div class="eyebrow" style="margin-top:12px">Piezas · escanea cada una al tomarla (${esc_.size} de ${d.P.length})</div><div class="pz">${dP.map((z, i) => ({ z, i })).filter(q => q.z.tipo === cod).map(q => `<div class="${esc_.has(q.i) ? 'si' : ''}"><b>${q.z.largo}</b><span class="pos">${q.z.hoja ? esc(q.z.hoja) + ' ' : ''}${q.z.pos}</span><small>${esc(q.z.nom)}${q.z.u > 1 ? ' · ud ' + q.z.u : ''}</small></div>`).join('')}</div><div class="mini">Con todas escaneadas, escanea <b>Ensamblado</b>: sale la etiqueta grande del ítem.${S.forzar && S.forzar.cod === cod ? ' <b style="color:var(--warn)">Faltan piezas: vuelve a escanear Ensamblado para marcarlo igual.</b>' : ''}</div>`;
-    if (et === 2) html += `<div class="eyebrow" style="margin-top:12px">Vidrio</div><div class="pz">${d.V.map(v => `<div><b>${v.w} × ${v.h}</b><small>${v.n} ud ${v.nota ? '· ' + esc(v.nota) : ''}</small><br>${origenVidrio(v)}</div>`).join('') || '<div><small>sin vidrio calculado</small></div>'}</div>${directo ? `<div class="nota az">Este vidrio (${esc(t.vid)}) no pasa por el taller: va directo a la obra. Escanea <b>Sin vidrio en taller</b> para seguir.</div>` : `<div class="mini">Coloca el vidrio y escanea <b>Vidrio puesto</b>.</div>`}`;
-    if (et === 3) html += `<div class="eyebrow" style="margin-top:12px">Herrajes y gomas</div><div class="check">${d.HER.map(z => `<label><input type="checkbox"> ${z.n} × ${esc(z.nom)}</label>`).join('') || '<span class="mini">sin herrajes calculados</span>'}</div><div class="mini">Prueba que cierra, abre y corre; escanea <b>Herrajes completos</b>.</div>`;
-    if (et === 4) html += `<div class="eyebrow" style="margin-top:12px">Control de calidad · los ${AJ.calidad.length} puntos</div><ol class="cal">${AJ.calidad.map(c => `<li>${esc(c)}</li>`).join('')}</ol><div class="mini">Todo bien → escanea <b>Calidad aprobada</b> (la etiqueta grande del ítem lo identifica al cargar y al instalar). Algo mal → <b>Rechazado</b>.</div>`;
+    <div class="pasos">${pasos.map(([n, ok], i) => `<span class="paso ${ok ? 'ok' : (!pasos.slice(0, i).some(q => !q[1]) ? 'on' : '')}">${ok ? '✓ ' : ''}${n}</span>`).join('')}</div>`;
+    if (!terminado) {
+      if (AJ.escaneoPiezas) html += `<div class="eyebrow" style="margin-top:12px">Piezas · escanea cada una al tomarla (${esc_.size} de ${d.P.length})</div><div class="pz">${dP.map((z, i) => ({ z, i })).filter(q => q.z.tipo === cod).map(q => `<div class="${esc_.has(q.i) ? 'si' : ''}"><b>${q.z.largo}</b><span class="pos">${q.z.hoja ? esc(q.z.hoja) + ' ' : ''}${q.z.pos}</span><small>${esc(q.z.nom)}${q.z.u > 1 ? ' · ud ' + q.z.u : ''}</small></div>`).join('')}</div>`;
+      html += `<div class="grid g2" style="margin-top:12px;gap:12px"><div><div class="eyebrow">Vidrio</div><div class="pz">${d.V.map(v => `<div><b>${v.w} × ${v.h}</b><small>${v.n} ud ${v.nota ? '· ' + esc(v.nota) : ''}</small><br>${origenVidrio(v)}</div>`).join('') || '<div><small>sin vidrio calculado</small></div>'}</div>${directo ? `<div class="nota az">Este vidrio (${esc(t.vid)}) no pasa por el taller: va directo a la obra.</div>` : ''}</div><div><div class="eyebrow">Herrajes y gomas</div><div class="check">${d.HER.map(z => `<label><input type="checkbox"> ${z.n} × ${esc(z.nom)}</label>`).join('') || '<span class="mini">sin herrajes calculados</span>'}</div></div></div>
+      <div class="mini" style="margin-top:8px">Ensambla, coloca el vidrio y los herrajes, prueba que cierra, abre y corre. Al terminar, <b>escanea el código del ítem</b> (o «Ítem terminado»): pasa a calidad.${S.forzar && S.forzar.cod === cod ? ' <b style="color:var(--warn)">Faltan piezas por escanear: vuelve a escanear para marcarlo igual.</b>' : ''}</div>`;
+    } else if (et === 4) html += `<div class="eyebrow" style="margin-top:12px">Control de calidad · los ${AJ.calidad.length} puntos</div><ol class="cal">${AJ.calidad.map(c => `<li>${esc(c)}</li>`).join('')}</ol><div class="mini">Todo bien → escanea <b>Calidad aprobada</b>: sale la etiqueta final (QR + código) que viaja con el ítem. Algo mal → <b>Rechazado</b>.</div>`;
+    else html += `<div class="nota az" style="margin-top:12px">✓ Aprobado${h.cal[cod] && h.cal[cod].por ? ' por ' + esc(h.cal[cod].por) : ''}. Si la etiqueta final se dañó: <b>Etiqueta final de este ítem</b>. Para la caja de sus accesorios: <b>Caja de accesorios</b>.</div>`;
     html += `</div>`;
   }
   if (avisos.length) html += `<div class="nota" style="margin-top:10px">⚠ Avisado a la oficina: falta material (${avisos.length}).</div>`;
@@ -757,7 +838,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
   ir();
 }
 // Para verify.mjs (sandbox sin window): se exponen las funciones puras del motor.
-if (typeof globalThis !== 'undefined') Object.assign(globalThis, { TALLER_MOTOR: { tiposDeItem, tiposDeOrden, despiece, despiecePedido, hojaCorte, optimizar, aplicarAjustes, pedidoDemo, resumenPedido, code128, svgCode128, pzIdx, pzKey, ped4, opPor, etapaTipo, get AJ() { return AJ; } } });
+if (typeof globalThis !== 'undefined') Object.assign(globalThis, { TALLER_MOTOR: { tiposDeItem, tiposDeOrden, despiece, despiecePedido, hojaCorte, optimizar, aplicarAjustes, pedidoDemo, resumenPedido, code128, svgCode128, pzIdx, pzKey, ped4, opPor, etapaTipo, parsearCodigo, hojaPedidoHTML, etqItemHTML, etqCajaHTML, cajaDeTipos, qrSVG, H, marcar, get AJ() { return AJ; } } });
 </script>
 <script type="module">
 // ───────────── Firebase: sesión, pedidos de fábrica interna, estado por puesto en el pedido, ajustes en la nube ─────────────

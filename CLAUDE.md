@@ -2559,6 +2559,46 @@ punch); Mi espacio es aparte de Mi día e igual para todo empleado; un **punch**
   mosaico «Mi espacio» para el equipo en el Panel de obra. Compras directas siguen naciendo en `compras.html` (convertirlas en pedidos
   normales toca servidor: segundo paso).
 
+## Taller por ÍTEM + etiquetas con QR + escaneo con la cámara en Transportes e Instalación (Dylan 2026-12-30)
+
+Dylan: «el encargado imprime una página con los códigos de barras de las referencias que va a cortar; al terminar de cortar un ítem lo escanea
+y aparece listo para ensamblar; el ensamblador tiene su hoja y marca cada ítem que completa; calidad imprime las etiquetas finales que viajan;
+el chofer escanea al cargar (se marca cargado solo) y el instalador al descargar valida el material recibido; también etiquetas de las cajas
+de accesorios». Compras cerradas: 1 MeLE Quieter 4C sin ventilador para las DOS pantallas, 3 Tera Pro 2D inalámbricos (corte, mesa, inventario
+de la fábrica), 1 Brother QL-820NWBc.
+- **`taller.html`**: el código del ítem `IT:<ped4>:<cod>` es la marca principal. Grupos nuevos en `orders.taller`: `cor.{cod}` (cortado) y
+  `cajas.{n}`. `etapaTipo`: cortado = `cor[cod]` o todas sus barras marcadas o sin cortes. `itemEscaneado(p4, cod)`: en corte → `cor`
+  («listo para ensamblar»); en la mesa → `terminarItem` = `ens` + `vid` (sinVidrio si `AJ.vidrioDirecto`) + `her` de una vez («listo para
+  calidad»); si ya está terminado solo lo deja elegido. `A:APROBADO` exige `ens`, marca `cal`, llama `alAprobar` e IMPRIME la etiqueta final.
+  Acciones: corte `HOJA, BARRA_CORTADA (guía), RETAL_ESTANTE, IMPRIMIR, MEDIDA_DISTINTA, FALTA_MATERIAL, DESHACER, SALIR`; mesa `ENSAMBLADO
+  (= ítem terminado), APROBADO, RECHAZADO, ETIQUETA, CAJA, HOJA, FALTA_MATERIAL, DESHACER, SALIR` (VIDRIO_PUESTO/HERRAJES_OK/SIN_VIDRIO siguen
+  aceptados). `AJ.escaneoPiezas` (apagado) vuelve a exigir las piezas `PZ:` antes de terminar. **Hoja de códigos del pedido**
+  (`hojaPedidoHTML`, `imprimir('hojaPedido',[p])`: A4, un código por ítem; botón en las dos paredes y en Oficina → «Códigos y etiquetas»).
+  **Etiqueta final** 62×100 con QR (`qrcode-generator` por CDN, `qrSVG`; sin librería devuelve '') = `ops/escanear.html?s=IT|<orderId>|<iid>|<cod>`
+  + Code 128 `IT:<ped4>:<cod>`. **Caja de accesorios** (`cajaDeTipos` = herrajes del despiece sin felpa/escuadras; `crearCaja` en la mesa = una
+  por ítem, `crearCajaPedido` en Oficina = todo el pedido; etiqueta `etqCajaHTML` con QR `CJ|<orderId>|<n>` + `CJ:<ped4>:<n>`; escanearla en
+  la pared muestra el contenido). **Una PC, dos pantallas**: `parsearCodigo` quita el prefijo del escáner («C:» corte, «M:» mesa, configurado
+  en el propio escáner) y, si el código es de la otra pared, lo reenvía por `BroadcastChannel('artal-taller')`; la sesión del operario va en
+  `artal_taller_op_<pared>` (`cargarOp` en `ir()`). Pared de corte: lista de ítems (por cortar / cortado) sobre la guía de barras; mesa: pasos
+  Cortado → Terminado en la mesa → Calidad, con vidrio y herrajes a la vista mientras no está terminado. `fabricacion.html` `avanceTaller`
+  cuenta `cor` y `her` («cortados n de m», «terminados n de m · para calidad»). `verify.mjs` (`TALLER OK`): prefijo, `cor` = etapa 1 con firma,
+  hoja, etiqueta final, QR vacío en sandbox, caja.
+- **`ops/escaner.js`**: `parsearEtiqueta(txt)` (URL del QR, `IT|…`/`CJ|…`, `IT:`/`CJ:` cortos, prefijo C:/M:), `buscarPedido(lista, et)` (por
+  orderId o por `ped4De`), `iidDeCod(o, cod)`, `abrirEscaner({titulo, ayuda, onCodigo, onCerrar})` (pantalla completa: `BarcodeDetector` si
+  existe, si no ZXing 0.18.6 por unpkg; casilla manual para teclear o para un escáner en modo teclado; `api.mensaje/cuerpo/cerrar`),
+  `botonEscaner(texto, fn)` (flotante `.esc-fab`, encima del ✉️ de Mensajería). **`ops/escanear.html`** = destino del QR leído con una cámara
+  cualquiera: chofer → `chofer.html?s=`, instalador/ayudante → `instalacion.html?s=`, otros eligen (en `paginas.js`).
+- **Transportes**: botón «📷 Escanear para cargar» (`alEscanearChofer`): ítem → `itemStatus.{iid} = {estado:'cargado', escaneado:true, por,
+  fecha}`; la pantalla del escáner lista los ítems del pedido y «🚚 Salir en ruta» abre `marcarEnRuta(id)` (con todos a bordo vibra); caja →
+  `cajasCargadas.{n}` y muestra el contenido; `cargadosHTML` en la tarjeta («📷 Cargados por escaneo: 3 de 5 · faltan …»). **Instalación**:
+  botón «📷 Escanear material» (`alEscanearInst`): los ítems leídos se apuntan por pedido (`escRecep`) y «✅ Material recibido · n de m» hace
+  UNA `marcarEntregado` con las partes de esos ítems (`desde:'instalacion-escaneo'`, sin firma: la firma es la cuenta que escanea) +
+  movimiento; caja → `cajasRecibidas.{n}` + contenido. `?s=` en la URL abre el escáner con esa etiqueta. Reglas sin cambios (`obra()` ya
+  escribe `itemStatus`, `cajas*`; `taller()` escribe `taller`). Probado en navegador con `?demo=1` (corte, prefijo cruzado, mesa, aprobado con
+  QR, caja, rechazo) y el escáner en 375 px (sin cámara → casilla manual); Transportes e Instalación reales requieren sesión: los verá Dylan.
+- **Pendiente**: inventario de la fábrica con escáner (crear ítem → etiqueta única → escanear para Tomar / Agregar stock); configurar
+  prefijo/sufijo en los Tera Pro al recibirlos; probar la Brother real y el QR con la cámara del teléfono.
+
 ## Compras directas en Transportes + Fabricación v2 (Dylan 2026-12-29, maqueta validada «Construye así»)
 
 Dylan: «¿por qué ya no puedo registrar en Compras directas? … Comprado hecho no debería estar dentro de Fabricación sino en Transportes: ahí
